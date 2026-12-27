@@ -1,0 +1,96 @@
+name: StudyOS Scheduled Sync, Drive Watcher & Notifications
+
+on:
+  schedule:
+    # 07:30 Asia/Bangkok (+07:00) == 00:30 UTC daily (Calendar Sync + Morning Digest + Drive Check)
+    - cron: "30 0 * * *"
+    # Every 3 hours UTC (Deadline 24h/3h Alerts + Drive Check with DB deduplication)
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      job_mode:
+        description: "Which job to run manually"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - morning_and_sync
+          - deadlines
+          - drive
+          - both
+      dry_run:
+        description: "Preview only (do not apply calendar sync, drive updates, or send messages)"
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: study-os-cron
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Bangkok
+  DB_URL: ${{ secrets.DB_URL }}
+  DB_AUTH_TOKEN: ${{ secrets.DB_AUTH_TOKEN }}
+  GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+  GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+  GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+  GOOGLE_CALENDAR_ID: ${{ secrets.GOOGLE_CALENDAR_ID }}
+  SYNC_SELF_STUDY_AS_EVENT: ${{ vars.SYNC_SELF_STUDY_AS_EVENT || 'true' }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+
+jobs:
+  run-study-os:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Morning Calendar Sync & Digest (07:30 +07:00)
+        if: >
+          (github.event_name == 'schedule' && github.event.schedule == '30 0 * * *') ||
+          (github.event_name == 'workflow_dispatch' && (inputs.job_mode == 'morning_and_sync' || inputs.job_mode == 'both'))
+        run: |
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}" = "true" ]; then
+            npm run cli -- sync-calendar
+            npm run cli -- notify morning
+          else
+            npm run cli -- sync-calendar --apply
+            npm run cli -- notify morning --apply
+          fi
+
+      - name: Deadline Alerts (Every 3h — 24h/3h deduped)
+        if: >
+          (github.event_name == 'schedule' && github.event.schedule == '0 */3 * * *') ||
+          (github.event_name == 'workflow_dispatch' && (inputs.job_mode == 'deadlines' || inputs.job_mode == 'both'))
+        run: |
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}" = "true" ]; then
+            npm run cli -- notify deadlines
+          else
+            npm run cli -- notify deadlines --apply
+          fi
+
+      - name: Google Drive Watcher (Morning & Periodic)
+        if: >
+          github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' && (inputs.job_mode == 'drive' || inputs.job_mode == 'morning_and_sync' || inputs.job_mode == 'both'))
+        run: |
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}" = "true" ]; then
+            npm run cli -- drive check
+          else
+            npm run cli -- drive check --apply
+          fi

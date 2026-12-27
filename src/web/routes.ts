@@ -1,0 +1,753 @@
+import { randomBytes } from "node:crypto";
+import { asc, eq, sql } from "drizzle-orm";
+import { z, ZodError } from "zod";
+import type { StudyOsDb } from "../db/client.js";
+import { courses, ingestProposals } from "../db/schema.js";
+import {
+  deleteSession,
+  getAgenda,
+  overrideSession,
+  upsertSession,
+} from "../core/agenda.js";
+import {
+  deleteCourse,
+  listCourses,
+  upsertCourse,
+} from "../core/courses.js";
+import {
+  deleteProject,
+  listProjects,
+  upsertProject,
+} from "../core/projects.js";
+import {
+  manageDriveWatches,
+  manageResources,
+} from "../core/resources.js";
+import {
+  deleteTask,
+  listAllTasks,
+  toggleTaskStatus,
+  upsertTask,
+} from "../core/tasks.js";
+import {
+  BANGKOK_OFFSET,
+  BANGKOK_TIMEZONE,
+  formatBangkokIso,
+  getBangkokWeekRange,
+  todayBangkokDate,
+} from "../core/time.js";
+import {
+  ConflictError,
+  dateStringSchema,
+  isoBangkokDateTimeSchema,
+  nonEmptyIdSchema,
+  NotFoundError,
+  syncCalendarInputSchema,
+  taskPrioritySchema,
+  taskStatusSchema,
+  taskTypeSchema,
+} from "../core/validators.js";
+import { listProposals, reviewProposal } from "../ingest/apply.js";
+import { checkDriveUpdatesInputSchema } from "../ingest/schema.js";
+import {
+  runNotifications,
+  sendCustomNotification,
+} from "../notify/runner.js";
+import {
+  syncGoogleCalendar,
+  type SyncCalendarOptions,
+} from "../sync/google-calendar.js";
+import {
+  checkDriveUpdates,
+  type CheckDriveUpdatesDeps,
+} from "../sync/google-drive.js";
+import {
+  authenticateHeaders,
+  buildLogoutSetCookieHeader,
+  buildSessionSetCookieHeader,
+  constantTimeTokenEqual,
+  isCsrfOriginAllowed,
+  sanitizeNextPath,
+} from "./auth.js";
+import {
+  renderCoursesHubPage,
+  renderLoginPage,
+  renderProposalsPage,
+  renderTasksPage,
+  renderWeekPage,
+} from "./pages.js";
+import { handlePwaAssetRequest } from "./pwa.js";
+
+const MAX_BODY_BYTES = 256 * 1024;
+
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "same-origin",
+  "Content-Security-Policy":
+    "default-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'",
+};
+
+const loginBodySchema = z.object({
+  token: z.string().min(1, "Token is required"),
+  next: z.string().optional(),
+});
+
+const webCreateTaskSchema = z
+  .object({
+    id: nonEmptyIdSchema.optional(),
+    title: z.string().trim().min(1, "Title is required").max(300),
+    type: taskTypeSchema.default("assignment"),
+    status: taskStatusSchema.default("todo"),
+    priority: taskPrioritySchema.default("medium"),
+    course_code: nonEmptyIdSchema.nullable().optional(),
+    project_id: nonEmptyIdSchema.nullable().optional(),
+    due_at: isoBangkokDateTimeSchema.nullable().optional(),
+    weight_pct: z.number().min(0).max(100).nullable().optional(),
+    notes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .strict();
+
+const reviewBodySchema = z
+  .object({
+    note: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+
+const proposalsTabSchema = z.enum(["pending", "history"]).default("pending");
+const hubTabSchema = z.enum(["courses", "projects", "resources"]).default("courses");
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super("Request body exceeds maximum allowed size");
+    this.name = "PayloadTooLargeError";
+  }
+}
+
+export function createHtmlResponse(
+  status: number,
+  html: string,
+  extraHeaders?: Record<string, string>,
+): Response {
+  return new Response(html, {
+    status,
+    headers: {
+      ...SECURITY_HEADERS,
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...extraHeaders,
+    },
+  });
+}
+
+export function createJsonResponse(
+  status: number,
+  body: unknown,
+  extraHeaders?: Record<string, string>,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...SECURITY_HEADERS,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...extraHeaders,
+    },
+  });
+}
+
+export function createRedirectResponse(
+  status: 302 | 303,
+  location: string,
+  extraHeaders?: Record<string, string>,
+): Response {
+  return new Response(null, {
+    status,
+    headers: {
+      ...SECURITY_HEADERS,
+      Location: location,
+      "Cache-Control": "no-store",
+      ...extraHeaders,
+    },
+  });
+}
+
+export function createHealthResponse(now: Date = new Date()): Response {
+  return createJsonResponse(200, {
+    status: "ok",
+    service: "study-os",
+    timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
+    timestamp: formatBangkokIso(now),
+  });
+}
+
+async function readBoundedText(request: Request): Promise<string> {
+  const declared = request.headers.get("content-length");
+  if (declared && Number(declared) > MAX_BODY_BYTES) {
+    throw new PayloadTooLargeError();
+  }
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+    throw new PayloadTooLargeError();
+  }
+  return text;
+}
+
+async function parseJsonBody(request: Request): Promise<unknown> {
+  const raw = (await readBoundedText(request)).trim();
+  if (!raw) {
+    return {};
+  }
+  return JSON.parse(raw) as unknown;
+}
+
+async function parseLoginBody(
+  request: Request,
+): Promise<{ data: unknown; isJson: boolean }> {
+  const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
+  const raw = await readBoundedText(request);
+  if (contentType.includes("application/json")) {
+    return {
+      data: raw.trim() ? (JSON.parse(raw) as unknown) : {},
+      isJson: true,
+    };
+  }
+  const params = new URLSearchParams(raw);
+  return {
+    data: {
+      token: params.get("token") ?? "",
+      next: params.get("next") ?? undefined,
+    },
+    isJson: false,
+  };
+}
+
+function createApiErrorResponse(error: unknown): Response {
+  if (error instanceof PayloadTooLargeError) {
+    return createJsonResponse(413, {
+      error: "PAYLOAD_TOO_LARGE",
+      message: error.message,
+    });
+  }
+  if (error instanceof ZodError) {
+    return createJsonResponse(400, {
+      error: "VALIDATION_ERROR",
+      message: error.issues
+        .map((i) => `${i.path.join(".") || "input"}: ${i.message}`)
+        .join("; "),
+      issues: error.issues.map((i) => ({
+        path: i.path.join("."),
+        message: i.message,
+      })),
+    });
+  }
+  if (error instanceof SyntaxError) {
+    return createJsonResponse(400, {
+      error: "INVALID_JSON",
+      message: "Request body is not valid JSON",
+    });
+  }
+  if (error instanceof NotFoundError) {
+    return createJsonResponse(404, {
+      error: error.code,
+      message: error.message,
+    });
+  }
+  if (error instanceof ConflictError) {
+    return createJsonResponse(409, {
+      error: error.code,
+      message: error.message,
+    });
+  }
+  return createJsonResponse(500, {
+    error: "INTERNAL_ERROR",
+    message: error instanceof Error ? error.message : String(error),
+  });
+}
+
+async function getPendingProposalsCount(db: StudyOsDb): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(ingestProposals)
+    .where(eq(ingestProposals.status, "pending"));
+  return Number(row?.count ?? 0);
+}
+
+function generateQuickTaskId(courseCode: string | null | undefined): string {
+  const prefix = courseCode ? `${courseCode}-` : "task-";
+  return `${prefix}${randomBytes(3).toString("hex")}`;
+}
+
+export interface WebRouterOptions {
+  db: StudyOsDb;
+  authToken: string;
+  nowProvider?: () => Date;
+  env?: Record<string, string | undefined>;
+  syncCalendarDeps?: Omit<SyncCalendarOptions, "dryRun" | "now">;
+  driveCheckDeps?: Omit<CheckDriveUpdatesDeps, "now">;
+}
+
+/**
+ * Web-Standard Request/Response router shared by both Node (`http.ts`) and Cloudflare Workers (`worker.ts`).
+ * Handles `/health`, `/login`, `/logout`, `/`, `/tasks`, `/proposals`, and `/api/*`.
+ * Returns `null` if the pathname is not handled (caller returns 404).
+ */
+export async function handleWebRequest(
+  request: Request,
+  options: WebRouterOptions,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  const method = request.method.toUpperCase();
+  const pathname = url.pathname;
+  const now = (options.nowProvider ?? (() => new Date()))();
+  const today = todayBangkokDate(now);
+
+  // --- Health check (shared across Node & Cloudflare Workers) ---
+  if (pathname === "/health") {
+    if (method !== "GET") {
+      return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+    }
+    return createHealthResponse(now);
+  }
+
+  // --- Public PWA Manifest, Apple Touch Icon, and Favicons (must be public for iOS Add to Home Screen) ---
+  const pwaAsset = handlePwaAssetRequest(request);
+  if (pwaAsset) {
+    return pwaAsset;
+  }
+
+  // --- Auth routes: /login & /logout ---
+  if (pathname === "/login") {
+    if (method === "GET") {
+      const next = sanitizeNextPath(url.searchParams.get("next") ?? undefined);
+      const auth = authenticateHeaders(request.headers, options.authToken);
+      if (auth !== "none") {
+        return createRedirectResponse(302, next);
+      }
+      return createHtmlResponse(
+        200,
+        renderLoginPage({ next, todayLabel: today }),
+      );
+    }
+
+    if (method === "POST") {
+      if (!isCsrfOriginAllowed(request)) {
+        return createJsonResponse(403, {
+          error: "CSRF_FORBIDDEN",
+          message: "Cross-origin POST rejected",
+        });
+      }
+
+      try {
+        const { data, isJson } = await parseLoginBody(request);
+        const parsed = loginBodySchema.safeParse(data);
+        const rawNext = parsed.success ? parsed.data.next : undefined;
+        const next = sanitizeNextPath(rawNext);
+
+        if (
+          !parsed.success ||
+          !constantTimeTokenEqual(parsed.data.token, options.authToken)
+        ) {
+          if (
+            isJson ||
+            (request.headers.get("accept") ?? "").includes("application/json")
+          ) {
+            return createJsonResponse(401, {
+              error: "UNAUTHORIZED",
+              message: "Invalid authentication token",
+            });
+          }
+          return createHtmlResponse(
+            401,
+            renderLoginPage({
+              next,
+              errorMessage: "Token ไม่ถูกต้อง กรุณาลองใหม่",
+              todayLabel: today,
+            }),
+          );
+        }
+
+        const setCookie = buildSessionSetCookieHeader(
+          request,
+          options.authToken,
+        );
+        if (isJson) {
+          return createJsonResponse(
+            200,
+            { ok: true, redirect: next },
+            { "Set-Cookie": setCookie },
+          );
+        }
+        return createRedirectResponse(303, next, { "Set-Cookie": setCookie });
+      } catch (error) {
+        return createApiErrorResponse(error);
+      }
+    }
+
+    return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+  }
+
+  if (pathname === "/logout") {
+    if (method !== "POST") {
+      return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+    }
+    if (!isCsrfOriginAllowed(request)) {
+      return createJsonResponse(403, { error: "CSRF_FORBIDDEN" });
+    }
+    return createRedirectResponse(303, "/login", {
+      "Set-Cookie": buildLogoutSetCookieHeader(request),
+    });
+  }
+
+  // --- SSR HTML pages (require authentication; otherwise 302 -> /login) ---
+  if (
+    pathname === "/" ||
+    pathname === "/tasks" ||
+    pathname === "/courses" ||
+    pathname === "/proposals"
+  ) {
+    if (method !== "GET") {
+      return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+    }
+
+    const auth = authenticateHeaders(request.headers, options.authToken);
+    if (auth === "none") {
+      const nextParam = encodeURIComponent(`${pathname}${url.search}`);
+      return createRedirectResponse(302, `/login?next=${nextParam}`);
+    }
+
+    try {
+      const pendingProposalsCount = await getPendingProposalsCount(options.db);
+
+      if (pathname === "/") {
+        const rawWeek = url.searchParams.get("week");
+        const anchorDate = rawWeek ? dateStringSchema.parse(rawWeek) : today;
+        const week = getBangkokWeekRange(anchorDate);
+        const [agenda, courseRows, allTaskItems] = await Promise.all([
+          getAgenda(options.db, { from: week.monday, to: week.sunday }, { now }),
+          options.db.select().from(courses).orderBy(asc(courses.code)),
+          listAllTasks(options.db, {}, { now }),
+        ]);
+        return createHtmlResponse(
+          200,
+          renderWeekPage({
+            week,
+            today,
+            agenda,
+            courses: courseRows,
+            allTasks: allTaskItems,
+            pendingProposalsCount,
+          }),
+        );
+      }
+
+      if (pathname === "/tasks") {
+        const rawCourse = url.searchParams.get("course");
+        const activeCourse = rawCourse
+          ? nonEmptyIdSchema.parse(rawCourse)
+          : null;
+        const viewProjects = url.searchParams.get("view") === "projects";
+        const viewReminders = url.searchParams.get("view") === "reminders";
+
+        const [courseRows, projectRes, taskItems] = await Promise.all([
+          options.db.select().from(courses).orderBy(asc(courses.code)),
+          listProjects(options.db),
+          listAllTasks(
+            options.db,
+            {
+              course_code: activeCourse ?? undefined,
+              project_only: viewProjects,
+            },
+            { now },
+          ),
+        ]);
+
+        const filteredTasks = viewReminders
+          ? taskItems.filter((t) => t.type === "reminder")
+          : taskItems;
+
+        return createHtmlResponse(
+          200,
+          renderTasksPage({
+            tasks: filteredTasks,
+            courses: courseRows,
+            projects: projectRes.projects,
+            activeCourse,
+            viewProjects,
+            viewReminders,
+            today,
+            pendingProposalsCount,
+          }),
+        );
+      }
+
+      if (pathname === "/courses") {
+        const tab = hubTabSchema.parse(url.searchParams.get("tab") ?? undefined);
+        const [courseList, projectList, resourceRes, watchRes] =
+          await Promise.all([
+            listCourses(options.db),
+            listProjects(options.db),
+            manageResources(options.db, { action: "list" }, { now }),
+            manageDriveWatches(options.db, { action: "list" }),
+          ]);
+
+        return createHtmlResponse(
+          200,
+          renderCoursesHubPage({
+            tab,
+            courses: courseList.courses,
+            projects: projectList.projects,
+            resources: resourceRes.action === "list" ? resourceRes.resources : [],
+            driveWatches: watchRes.action === "list" ? watchRes.folders : [],
+            today,
+            pendingProposalsCount,
+          }),
+        );
+      }
+
+      const tab = proposalsTabSchema.parse(
+        url.searchParams.get("tab") ?? undefined,
+      );
+      const proposals = await listProposals(options.db);
+      return createHtmlResponse(
+        200,
+        renderProposalsPage({ proposals, tab, today, pendingProposalsCount }),
+      );
+    } catch (error) {
+      return createApiErrorResponse(error);
+    }
+  }
+
+  // --- JSON API routes (/api/*) ---
+  if (pathname.startsWith("/api/")) {
+    const auth = authenticateHeaders(request.headers, options.authToken);
+    if (auth === "none") {
+      return createJsonResponse(
+        401,
+        { error: "UNAUTHORIZED", message: "Authentication required" },
+        { "WWW-Authenticate": 'Bearer realm="study-os"' },
+      );
+    }
+
+    if (method !== "POST") {
+      return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+    }
+
+    if (auth === "cookie" && !isCsrfOriginAllowed(request)) {
+      return createJsonResponse(403, {
+        error: "CSRF_FORBIDDEN",
+        message: "Cross-origin POST rejected",
+      });
+    }
+
+    try {
+      if (pathname === "/api/tasks") {
+        const raw = await parseJsonBody(request);
+        const parsed = webCreateTaskSchema.parse(raw);
+        const taskId = parsed.id ?? generateQuickTaskId(parsed.course_code);
+        const result = await upsertTask(
+          options.db,
+          {
+            id: taskId,
+            title: parsed.title,
+            type: parsed.type,
+            status: parsed.status,
+            priority: parsed.priority,
+            course_code: parsed.course_code,
+            project_id: parsed.project_id,
+            due_at: parsed.due_at,
+            weight_pct: parsed.weight_pct,
+            notes: parsed.notes,
+          },
+          { now },
+        );
+        return createJsonResponse(
+          result.action === "created" ? 201 : 200,
+          result,
+        );
+      }
+
+      const toggleMatch = /^\/api\/tasks\/([^/]+)\/toggle$/.exec(pathname);
+      if (toggleMatch && toggleMatch[1]) {
+        const taskId = decodeURIComponent(toggleMatch[1]);
+        const updated = await toggleTaskStatus(
+          options.db,
+          { task_id: taskId },
+          { now },
+        );
+        return createJsonResponse(200, { task: updated });
+      }
+
+      const deleteTaskMatch = /^\/api\/tasks\/([^/]+)\/delete$/.exec(pathname);
+      if (deleteTaskMatch && deleteTaskMatch[1]) {
+        const taskId = decodeURIComponent(deleteTaskMatch[1]);
+        const deleted = await deleteTask(options.db, { id: taskId });
+        return createJsonResponse(200, deleted);
+      }
+
+      if (pathname === "/api/sessions") {
+        const result = await upsertSession(
+          options.db,
+          await parseJsonBody(request),
+          { now },
+        );
+        return createJsonResponse(
+          result.action === "created" ? 201 : 200,
+          result,
+        );
+      }
+
+      if (pathname === "/api/sessions/override") {
+        const result = await overrideSession(
+          options.db,
+          await parseJsonBody(request),
+          { now },
+        );
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/sessions/delete") {
+        const result = await deleteSession(
+          options.db,
+          await parseJsonBody(request),
+        );
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/courses") {
+        const result = await upsertCourse(
+          options.db,
+          await parseJsonBody(request),
+          { now },
+        );
+        return createJsonResponse(
+          result.action === "created" ? 201 : 200,
+          result,
+        );
+      }
+
+      const deleteCourseMatch = /^\/api\/courses\/([^/]+)\/delete$/.exec(
+        pathname,
+      );
+      if (deleteCourseMatch && deleteCourseMatch[1]) {
+        const code = decodeURIComponent(deleteCourseMatch[1]);
+        const result = await deleteCourse(options.db, { code });
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/projects") {
+        const result = await upsertProject(
+          options.db,
+          await parseJsonBody(request),
+          { now },
+        );
+        return createJsonResponse(
+          result.action === "created" ? 201 : 200,
+          result,
+        );
+      }
+
+      const deleteProjectMatch = /^\/api\/projects\/([^/]+)\/delete$/.exec(
+        pathname,
+      );
+      if (deleteProjectMatch && deleteProjectMatch[1]) {
+        const id = decodeURIComponent(deleteProjectMatch[1]);
+        const result = await deleteProject(options.db, { id });
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/resources") {
+        const result = await manageResources(
+          options.db,
+          await parseJsonBody(request),
+          { now },
+        );
+        return createJsonResponse(
+          result.action === "created" ? 201 : 200,
+          result,
+        );
+      }
+
+      if (pathname === "/api/drive-watches") {
+        const result = await manageDriveWatches(
+          options.db,
+          await parseJsonBody(request),
+        );
+        return createJsonResponse(
+          result.action === "created" ? 201 : 200,
+          result,
+        );
+      }
+
+      if (pathname === "/api/notify/run") {
+        const result = await runNotifications(
+          options.db,
+          await parseJsonBody(request),
+          { now, env: options.env },
+        );
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/notify/send") {
+        const result = await sendCustomNotification(
+          options.db,
+          await parseJsonBody(request),
+          { now, env: options.env },
+        );
+        return createJsonResponse(200, result);
+      }
+
+      const proposalMatch =
+        /^\/api\/proposals\/([^/]+)\/(approve|reject)$/.exec(pathname);
+      if (proposalMatch && proposalMatch[1] && proposalMatch[2]) {
+        const proposalId = decodeURIComponent(proposalMatch[1]);
+        const action = proposalMatch[2] as "approve" | "reject";
+        const body = reviewBodySchema.parse(await parseJsonBody(request));
+        const result = await reviewProposal(
+          options.db,
+          {
+            proposal_id: proposalId,
+            action,
+            ...(body.note !== undefined ? { note: body.note } : {}),
+          },
+          { now },
+        );
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/sync/calendar") {
+        const parsed = syncCalendarInputSchema.parse(
+          await parseJsonBody(request),
+        );
+        const result = await syncGoogleCalendar(options.db, {
+          env: options.env,
+          ...options.syncCalendarDeps,
+          dryRun: parsed.dry_run,
+          now,
+        });
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/sync/drive") {
+        const parsed = checkDriveUpdatesInputSchema.parse(
+          await parseJsonBody(request),
+        );
+        const result = await checkDriveUpdates(options.db, parsed, {
+          env: options.env,
+          ...options.driveCheckDeps,
+          now,
+        });
+        return createJsonResponse(200, result);
+      }
+
+      return createJsonResponse(404, {
+        error: "NOT_FOUND",
+        message: `API route "${pathname}" not found`,
+      });
+    } catch (error) {
+      return createApiErrorResponse(error);
+    }
+  }
+
+  return null;
+}

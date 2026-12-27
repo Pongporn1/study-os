@@ -1,0 +1,42 @@
+{
+  "name": "study-os",
+  "version": "0.1.0",
+  "description": "Personal Academic & Project OS — deterministic Single Source of Truth with SQLite/libSQL, Drizzle ORM, MCP Server (stdio & Streamable HTTP), and CLI.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:push": "drizzle-kit push",
+    "db:generate": "drizzle-kit generate",
+    "db:seed": "tsx src/db/seed.ts",
+    "seed": "tsx src/db/seed.ts",
+    "cli": "tsx src/cli.ts",
+    "mcp:stdio": "tsx src/mcp/stdio.ts",
+    "mcp:http": "tsx src/mcp/http.ts",
+    "worker:dev": "wrangler dev",
+    "worker:deploy": "wrangler deploy",
+    "worker:dry-run": "wrangler deploy --dry-run",
+    "d1:migrate": "wrangler d1 migrations apply study-os-db --remote",
+    "d1:seed": "tsx src/db/d1-seed.ts"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "dotenv": "^16.4.7",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "drizzle-kit": "^0.31.1",
+    "tsx": "^4.20.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,28 @@
+name = "study-os"
+main = "src/mcp/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "study-os-db"
+database_id = "6d930635-3fa4-4025-b36d-7a415e7bb6de"
+migrations_dir = "migrations"
+
+[triggers]
+# Unified single cron trigger (uses only 1 of 5 Free-plan slots):
+# Fires at 00:30, 03:30, 06:30, 09:30, 12:30, 15:30, 18:30, 21:30 UTC
+# == 07:30, 10:30, 13:30, 16:30, 19:30, 22:30, 01:30, 04:30 Asia/Bangkok (+07:00)
+# At 07:30 +07:00: runs Calendar Sync + Morning Digest + Deadline Alerts + Drive Check.
+# Other 3h ticks: runs Deadline Alerts + Drive Check.
+crons = ["30 */3 * * *"]
+
+[vars]
+TZ = "Asia/Bangkok"
+SYNC_SELF_STUDY_AS_EVENT = "true"

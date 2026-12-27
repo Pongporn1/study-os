@@ -1,0 +1,280 @@
+import {
+  index,
+  integer,
+  primaryKey,
+  real,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
+
+export const SESSION_STATUSES = [
+  "class",
+  "no_class",
+  "self_study",
+  "exam",
+  "makeup",
+] as const;
+export type SessionStatus = (typeof SESSION_STATUSES)[number];
+
+export const TASK_TYPES = [
+  "assignment",
+  "homework",
+  "quiz",
+  "exam",
+  "project",
+  "reading",
+  "reminder",
+] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+
+export const TASK_STATUSES = ["todo", "in_progress", "done", "blocked"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const TASK_PRIORITIES = ["low", "medium", "high", "critical"] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
+export const PROJECT_STATUSES = ["active", "paused", "done"] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const RESOURCE_KINDS = [
+  "syllabus",
+  "handout",
+  "drive_folder",
+  "repo",
+  "mine_note",
+] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+
+export const SYNC_ENTITY_TYPES = ["session", "task"] as const;
+export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
+
+export const NOTIFICATION_CHANNELS = ["telegram", "discord"] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+export const INGEST_SOURCE_KINDS = [
+  "syllabus_pdf",
+  "syllabus_image",
+  "text",
+  "drive_watch",
+] as const;
+export type IngestSourceKind = (typeof INGEST_SOURCE_KINDS)[number];
+
+export const PROPOSAL_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+  "applied",
+] as const;
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+
+export const courses = sqliteTable("courses", {
+  code: text("code").primaryKey(),
+  name: text("name").notNull(),
+  term: text("term").notNull(),
+  instructor: text("instructor"),
+  instructor_email: text("instructor_email"),
+  room: text("room"),
+  schedule_summary: text("schedule_summary"),
+  lms_url: text("lms_url"),
+  drive_url: text("drive_url"),
+  mine_book_path: text("mine_book_path"),
+  updated_at: text("updated_at").notNull(),
+});
+
+export const projects = sqliteTable(
+  "projects",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    course_code: text("course_code").references(() => courses.code, {
+      onDelete: "set null",
+    }),
+    repo_url: text("repo_url"),
+    status: text("status", { enum: PROJECT_STATUSES }).notNull().default("active"),
+    next_milestone: text("next_milestone"),
+    notes: text("notes"),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [index("idx_projects_status").on(table.status)],
+);
+
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    course_code: text("course_code")
+      .notNull()
+      .references(() => courses.code, { onDelete: "cascade" }),
+    session_no: integer("session_no"),
+    date: text("date").notNull(),
+    start_time: text("start_time"),
+    end_time: text("end_time"),
+    title: text("title").notNull(),
+    readings: text("readings"),
+    status: text("status", { enum: SESSION_STATUSES }).notNull(),
+    override_note: text("override_note"),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("idx_sessions_date").on(table.date),
+    index("idx_sessions_course_date").on(table.course_code, table.date),
+  ],
+);
+
+export const tasks = sqliteTable(
+  "tasks",
+  {
+    id: text("id").primaryKey(),
+    course_code: text("course_code").references(() => courses.code, {
+      onDelete: "set null",
+    }),
+    project_id: text("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    type: text("type", { enum: TASK_TYPES }).notNull(),
+    due_at: text("due_at"),
+    weight_pct: real("weight_pct"),
+    status: text("status", { enum: TASK_STATUSES }).notNull().default("todo"),
+    priority: text("priority", { enum: TASK_PRIORITIES }).notNull().default("medium"),
+    notes: text("notes"),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("idx_tasks_due_at").on(table.due_at),
+    index("idx_tasks_course_code").on(table.course_code),
+    index("idx_tasks_project_id").on(table.project_id),
+    index("idx_tasks_status").on(table.status),
+  ],
+);
+
+export const resources = sqliteTable(
+  "resources",
+  {
+    id: text("id").primaryKey(),
+    course_code: text("course_code").references(() => courses.code, {
+      onDelete: "set null",
+    }),
+    project_id: text("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    kind: text("kind", { enum: RESOURCE_KINDS }).notNull(),
+    url: text("url").notNull(),
+    last_checked_at: text("last_checked_at"),
+  },
+  (table) => [
+    index("idx_resources_course_code").on(table.course_code),
+    index("idx_resources_project_id").on(table.project_id),
+  ],
+);
+
+export const calendarSyncMap = sqliteTable(
+  "calendar_sync_map",
+  {
+    entity_type: text("entity_type", { enum: SYNC_ENTITY_TYPES }).notNull(),
+    entity_id: text("entity_id").notNull(),
+    calendar_id: text("calendar_id").notNull(),
+    calendar_event_id: text("calendar_event_id").notNull(),
+    payload_hash: text("payload_hash").notNull(),
+    synced_at: text("synced_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "pk_calendar_sync_map",
+      columns: [table.entity_type, table.entity_id, table.calendar_id],
+    }),
+    index("idx_calendar_sync_map_calendar").on(table.calendar_id),
+  ],
+);
+
+export const notificationLogs = sqliteTable(
+  "notification_logs",
+  {
+    dedupe_key: text("dedupe_key").notNull(),
+    channel: text("channel", { enum: NOTIFICATION_CHANNELS }).notNull(),
+    sent_at: text("sent_at").notNull(),
+    summary: text("summary").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "pk_notification_logs",
+      columns: [table.dedupe_key, table.channel],
+    }),
+    index("idx_notification_logs_sent_at").on(table.sent_at),
+  ],
+);
+
+export const ingestProposals = sqliteTable(
+  "ingest_proposals",
+  {
+    id: text("id").primaryKey(),
+    source_kind: text("source_kind", { enum: INGEST_SOURCE_KINDS }).notNull(),
+    source_ref: text("source_ref").notNull(),
+    course_code: text("course_code"),
+    payload_json: text("payload_json").notNull(),
+    diff_summary_json: text("diff_summary_json").notNull(),
+    status: text("status", { enum: PROPOSAL_STATUSES }).notNull().default("pending"),
+    created_at: text("created_at").notNull(),
+    decided_at: text("decided_at"),
+    decision_note: text("decision_note"),
+  },
+  (table) => [
+    index("idx_ingest_proposals_status").on(table.status),
+    index("idx_ingest_proposals_created_at").on(table.created_at),
+  ],
+);
+
+export const driveWatchedFolders = sqliteTable(
+  "drive_watched_folders",
+  {
+    id: text("id").primaryKey(),
+    course_code: text("course_code")
+      .notNull()
+      .references(() => courses.code, { onDelete: "cascade" }),
+    folder_id: text("folder_id").notNull(),
+    label: text("label").notNull(),
+    known_file_ids_json: text("known_file_ids_json").notNull().default("[]"),
+    last_checked_at: text("last_checked_at"),
+  },
+  (table) => [index("idx_drive_watched_folders_course").on(table.course_code)],
+);
+
+export const oauthClients = sqliteTable("oauth_clients", {
+  client_id: text("client_id").primaryKey(),
+  client_name: text("client_name").notNull(),
+  redirect_uris_json: text("redirect_uris_json").notNull(),
+  token_endpoint_auth_method: text("token_endpoint_auth_method").notNull(),
+  client_secret_hash: text("client_secret_hash"),
+  created_at: text("created_at").notNull(),
+});
+
+export type CourseRow = typeof courses.$inferSelect;
+export type NewCourseRow = typeof courses.$inferInsert;
+
+export type ProjectRow = typeof projects.$inferSelect;
+export type NewProjectRow = typeof projects.$inferInsert;
+
+export type SessionRow = typeof sessions.$inferSelect;
+export type NewSessionRow = typeof sessions.$inferInsert;
+
+export type TaskRow = typeof tasks.$inferSelect;
+export type NewTaskRow = typeof tasks.$inferInsert;
+
+export type ResourceRow = typeof resources.$inferSelect;
+export type NewResourceRow = typeof resources.$inferInsert;
+
+export type CalendarSyncMapRow = typeof calendarSyncMap.$inferSelect;
+export type NewCalendarSyncMapRow = typeof calendarSyncMap.$inferInsert;
+
+export type NotificationLogRow = typeof notificationLogs.$inferSelect;
+export type NewNotificationLogRow = typeof notificationLogs.$inferInsert;
+
+export type IngestProposalRow = typeof ingestProposals.$inferSelect;
+export type NewIngestProposalRow = typeof ingestProposals.$inferInsert;
+
+export type DriveWatchedFolderRow = typeof driveWatchedFolders.$inferSelect;
+export type NewDriveWatchedFolderRow = typeof driveWatchedFolders.$inferInsert;
+
+export type OAuthClientRow = typeof oauthClients.$inferSelect;
+export type NewOAuthClientRow = typeof oauthClients.$inferInsert;

@@ -1,0 +1,480 @@
+import { and, asc, eq } from "drizzle-orm";
+import { z } from "zod";
+import type { StudyOsDb } from "../db/client.js";
+import {
+  driveWatchedFolders,
+  notificationLogs,
+  resources,
+  type NotificationChannel,
+  type ResourceKind,
+} from "../db/schema.js";
+import {
+  BANGKOK_OFFSET,
+  BANGKOK_TIMEZONE,
+  formatBangkokIso,
+} from "../core/time.js";
+import { checkDriveUpdatesInputSchema } from "../ingest/schema.js";
+import {
+  dispatchToChannel,
+  resolveChannelsFromEnv,
+  type ConfiguredChannel,
+} from "../notify/channels.js";
+import { formatDriveNewFileAlert } from "../notify/formatter.js";
+
+const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const GOOGLE_DRIVE_FILES_ENDPOINT = "https://www.googleapis.com/drive/v3/files";
+
+const googleDriveOAuthEnvSchema = z.object({
+  GOOGLE_CLIENT_ID: z.string().trim().min(1, "GOOGLE_CLIENT_ID is required"),
+  GOOGLE_CLIENT_SECRET: z
+    .string()
+    .trim()
+    .min(1, "GOOGLE_CLIENT_SECRET is required"),
+  GOOGLE_REFRESH_TOKEN: z
+    .string()
+    .trim()
+    .min(1, "GOOGLE_REFRESH_TOKEN is required"),
+});
+
+const oauthTokenResponseSchema = z.object({
+  access_token: z.string().min(1),
+});
+
+const driveFileSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  mimeType: z.string().optional().default("application/octet-stream"),
+  modifiedTime: z.string().optional().default(""),
+  webViewLink: z.string().optional(),
+});
+
+const driveListResponseSchema = z.object({
+  files: z.array(driveFileSchema).default([]),
+  nextPageToken: z.string().optional(),
+});
+
+const knownFileIdsSchema = z.array(z.string());
+
+export interface DriveFileEntry {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedTime: string;
+  webViewLink: string;
+}
+
+export interface DriveApiClient {
+  listFolderFiles(folderId: string): Promise<DriveFileEntry[]>;
+}
+
+export interface GoogleDriveClientConfig {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+  fetchFn?: typeof fetch;
+}
+
+export class GoogleDriveFetchClient implements DriveApiClient {
+  private readonly clientId: string;
+  private readonly clientSecret: string;
+  private readonly refreshToken: string;
+  private readonly fetchFn: typeof fetch;
+  private cachedAccessToken: string | null = null;
+
+  constructor(config: GoogleDriveClientConfig) {
+    this.clientId = config.clientId;
+    this.clientSecret = config.clientSecret;
+    this.refreshToken = config.refreshToken;
+    this.fetchFn = config.fetchFn ?? fetch;
+  }
+
+  private async getAccessToken(): Promise<string> {
+    if (this.cachedAccessToken) {
+      return this.cachedAccessToken;
+    }
+
+    const body = new URLSearchParams({
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      refresh_token: this.refreshToken,
+      grant_type: "refresh_token",
+    });
+
+    const response = await this.fetchFn(GOOGLE_TOKEN_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Google OAuth2 token refresh failed with HTTP ${response.status}`,
+      );
+    }
+
+    const raw: unknown = await response.json();
+    const parsed = oauthTokenResponseSchema.parse(raw);
+    this.cachedAccessToken = parsed.access_token;
+    return parsed.access_token;
+  }
+
+  async listFolderFiles(folderId: string): Promise<DriveFileEntry[]> {
+    const token = await this.getAccessToken();
+    const safeFolderId = folderId.replace(/'/g, "\\'");
+    const allFiles: DriveFileEntry[] = [];
+    let pageToken: string | undefined;
+
+    do {
+      const params = new URLSearchParams({
+        q: `'${safeFolderId}' in parents and trashed = false`,
+        fields:
+          "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink)",
+        orderBy: "modifiedTime desc",
+        pageSize: "100",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+      });
+      if (pageToken) {
+        params.set("pageToken", pageToken);
+      }
+
+      const response = await this.fetchFn(
+        `${GOOGLE_DRIVE_FILES_ENDPOINT}?${params.toString()}`,
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          `Google Drive files.list failed with HTTP ${response.status}`,
+        );
+      }
+
+      const raw: unknown = await response.json();
+      const parsed = driveListResponseSchema.parse(raw);
+
+      for (const f of parsed.files) {
+        allFiles.push({
+          id: f.id,
+          name: f.name,
+          mimeType: f.mimeType,
+          modifiedTime: f.modifiedTime,
+          webViewLink:
+            f.webViewLink ?? `https://drive.google.com/file/d/${f.id}/view`,
+        });
+      }
+
+      pageToken = parsed.nextPageToken;
+    } while (pageToken);
+
+    return allFiles;
+  }
+}
+
+export function createGoogleDriveClientFromEnv(
+  env: Record<string, string | undefined> = process.env,
+  fetchFn?: typeof fetch,
+): GoogleDriveFetchClient {
+  const parsed = googleDriveOAuthEnvSchema.parse({
+    GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
+    GOOGLE_REFRESH_TOKEN: env.GOOGLE_REFRESH_TOKEN,
+  });
+
+  return new GoogleDriveFetchClient({
+    clientId: parsed.GOOGLE_CLIENT_ID,
+    clientSecret: parsed.GOOGLE_CLIENT_SECRET,
+    refreshToken: parsed.GOOGLE_REFRESH_TOKEN,
+    fetchFn,
+  });
+}
+
+function inferResourceKind(fileName: string): ResourceKind {
+  const lower = fileName.toLowerCase();
+  if (lower.includes("syllabus") || lower.includes("outline")) {
+    return "syllabus";
+  }
+  return "handout";
+}
+
+export interface DriveNewFileReport {
+  id: string;
+  name: string;
+  modifiedTime: string;
+  webViewLink: string;
+}
+
+export interface DriveFolderCheckReport {
+  watch_id: string;
+  course_code: string;
+  folder_id: string;
+  label: string;
+  known_count_before: number;
+  known_count_after: number;
+  new_files: DriveNewFileReport[];
+}
+
+export interface DriveNotificationDelivery {
+  dedupe_key: string;
+  channel: NotificationChannel;
+  status: "sent" | "would_send" | "skipped_duplicate";
+}
+
+export interface CheckDriveUpdatesResult {
+  dry_run: boolean;
+  timezone: string;
+  as_of: string;
+  course_code: string | null;
+  checked_folders: number;
+  total_new_files: number;
+  resources_upserted: number;
+  notifications_sent: number;
+  deliveries: DriveNotificationDelivery[];
+  folders: DriveFolderCheckReport[];
+  warnings: string[];
+}
+
+export interface CheckDriveUpdatesDeps {
+  driveClient?: DriveApiClient;
+  channels?: ConfiguredChannel[];
+  env?: Record<string, string | undefined>;
+  now?: Date;
+  fetchFn?: typeof fetch;
+}
+
+/**
+ * Watches configured Google Drive folders for newly uploaded files.
+ * - dry_run=true (default): lists new files without modifying resources, known_file_ids, or sending alerts.
+ * - dry_run=false: upserts new files into `resources`, updates `known_file_ids_json` + `last_checked_at`,
+ *   and sends Telegram/Discord notifications deduplicated by `drive:<file_id>`.
+ */
+export async function checkDriveUpdates(
+  db: StudyOsDb,
+  rawInput: unknown = {},
+  deps: CheckDriveUpdatesDeps = {},
+): Promise<CheckDriveUpdatesResult> {
+  const input = checkDriveUpdatesInputSchema.parse(rawInput ?? {});
+  const now = deps.now ?? new Date();
+  const checkedAt = formatBangkokIso(now);
+  const env = deps.env ?? process.env;
+  const fetchFn = deps.fetchFn ?? fetch;
+
+  const watchedFolders = input.course_code
+    ? await db
+        .select()
+        .from(driveWatchedFolders)
+        .where(eq(driveWatchedFolders.course_code, input.course_code))
+        .orderBy(asc(driveWatchedFolders.id))
+    : await db
+        .select()
+        .from(driveWatchedFolders)
+        .orderBy(asc(driveWatchedFolders.id));
+
+  const warnings: string[] = [];
+  const channels = deps.channels ?? resolveChannelsFromEnv(env);
+  if (channels.length === 0) {
+    warnings.push(
+      "No notification channels configured (set TELEGRAM_BOT_TOKEN+TELEGRAM_CHAT_ID and/or DISCORD_WEBHOOK_URL)",
+    );
+  }
+
+  if (watchedFolders.length === 0) {
+    return {
+      dry_run: input.dry_run,
+      timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
+      as_of: checkedAt,
+      course_code: input.course_code ?? null,
+      checked_folders: 0,
+      total_new_files: 0,
+      resources_upserted: 0,
+      notifications_sent: 0,
+      deliveries: [],
+      folders: [],
+      warnings,
+    };
+  }
+
+  const driveClient =
+    deps.driveClient ?? createGoogleDriveClientFromEnv(env, fetchFn);
+
+  const folderReports: DriveFolderCheckReport[] = [];
+  const deliveries: DriveNotificationDelivery[] = [];
+  let totalNewFiles = 0;
+  let resourcesUpserted = 0;
+  let notificationsSent = 0;
+
+  for (const folder of watchedFolders) {
+    const knownIds = knownFileIdsSchema.parse(
+      JSON.parse(folder.known_file_ids_json) as unknown,
+    );
+    const knownSet = new Set<string>(knownIds);
+
+    const remoteFiles = await driveClient.listFolderFiles(folder.folder_id);
+    const newFiles: DriveNewFileReport[] = [];
+
+    for (const file of remoteFiles) {
+      if (knownSet.has(file.id)) {
+        continue;
+      }
+      newFiles.push({
+        id: file.id,
+        name: file.name,
+        modifiedTime: file.modifiedTime,
+        webViewLink: file.webViewLink,
+      });
+    }
+
+    totalNewFiles += newFiles.length;
+
+    const updatedKnownIds = Array.from(
+      new Set([...knownIds, ...newFiles.map((f) => f.id)]),
+    );
+
+    if (input.dry_run) {
+      for (const file of newFiles) {
+        const dedupeKey = `drive:${file.id}`;
+        for (const ch of channels) {
+          const [existingLog] = await db
+            .select({ dedupe_key: notificationLogs.dedupe_key })
+            .from(notificationLogs)
+            .where(
+              and(
+                eq(notificationLogs.dedupe_key, dedupeKey),
+                eq(notificationLogs.channel, ch.channel),
+              ),
+            )
+            .limit(1);
+
+          deliveries.push({
+            dedupe_key: dedupeKey,
+            channel: ch.channel,
+            status: existingLog ? "skipped_duplicate" : "would_send",
+          });
+        }
+      }
+
+      folderReports.push({
+        watch_id: folder.id,
+        course_code: folder.course_code,
+        folder_id: folder.folder_id,
+        label: folder.label,
+        known_count_before: knownIds.length,
+        known_count_after: knownIds.length,
+        new_files: newFiles,
+      });
+      continue;
+    }
+
+    // Apply mode: upsert resources, notify with dedupe `drive:<file_id>`, update folder state
+    for (const file of newFiles) {
+      const resourceId = `drive-${file.id}`;
+      const kind = inferResourceKind(file.name);
+
+      await db
+        .insert(resources)
+        .values({
+          id: resourceId,
+          course_code: folder.course_code,
+          project_id: null,
+          title: file.name,
+          kind,
+          url: file.webViewLink,
+          last_checked_at: checkedAt,
+        })
+        .onConflictDoUpdate({
+          target: resources.id,
+          set: {
+            course_code: folder.course_code,
+            title: file.name,
+            kind,
+            url: file.webViewLink,
+            last_checked_at: checkedAt,
+          },
+        });
+      resourcesUpserted++;
+
+      const dedupeKey = `drive:${file.id}`;
+      const alertText = formatDriveNewFileAlert({
+        course_code: folder.course_code,
+        folder_label: folder.label,
+        file_name: file.name,
+        modified_time: file.modifiedTime || checkedAt,
+        web_view_link: file.webViewLink,
+      });
+
+      for (const ch of channels) {
+        const [existingLog] = await db
+          .select({ dedupe_key: notificationLogs.dedupe_key })
+          .from(notificationLogs)
+          .where(
+            and(
+              eq(notificationLogs.dedupe_key, dedupeKey),
+              eq(notificationLogs.channel, ch.channel),
+            ),
+          )
+          .limit(1);
+
+        if (existingLog) {
+          deliveries.push({
+            dedupe_key: dedupeKey,
+            channel: ch.channel,
+            status: "skipped_duplicate",
+          });
+          continue;
+        }
+
+        await dispatchToChannel(ch, alertText, fetchFn);
+        await db
+          .insert(notificationLogs)
+          .values({
+            dedupe_key: dedupeKey,
+            channel: ch.channel,
+            sent_at: checkedAt,
+            summary: `Drive new file [${folder.course_code}]: ${file.name}`,
+          })
+          .onConflictDoNothing();
+
+        notificationsSent++;
+        deliveries.push({
+          dedupe_key: dedupeKey,
+          channel: ch.channel,
+          status: "sent",
+        });
+      }
+    }
+
+    await db
+      .update(driveWatchedFolders)
+      .set({
+        known_file_ids_json: JSON.stringify(updatedKnownIds),
+        last_checked_at: checkedAt,
+      })
+      .where(eq(driveWatchedFolders.id, folder.id));
+
+    folderReports.push({
+      watch_id: folder.id,
+      course_code: folder.course_code,
+      folder_id: folder.folder_id,
+      label: folder.label,
+      known_count_before: knownIds.length,
+      known_count_after: updatedKnownIds.length,
+      new_files: newFiles,
+    });
+  }
+
+  return {
+    dry_run: input.dry_run,
+    timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
+    as_of: checkedAt,
+    course_code: input.course_code ?? null,
+    checked_folders: watchedFolders.length,
+    total_new_files: totalNewFiles,
+    resources_upserted: resourcesUpserted,
+    notifications_sent: notificationsSent,
+    deliveries,
+    folders: folderReports,
+    warnings,
+  };
+}
