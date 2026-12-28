@@ -1,0 +1,329 @@
+import { asc, desc, eq } from "drizzle-orm";
+import type { StudyOsDb } from "../db/client.js";
+import {
+  calendarSyncMap,
+  courses,
+  driveWatchedFolders,
+  ingestProposals,
+  notificationLogs,
+  resources,
+  sessions,
+  type CourseRow,
+  type DriveWatchedFolderRow,
+  type SessionRow,
+  type SessionStatus,
+} from "../db/schema.js";
+import {
+  getAgenda,
+  type AgendaResult,
+  type CoreOptions,
+} from "./agenda.js";
+import { listProjects, type ProjectWithOpenTasks } from "./projects.js";
+import { listAllTasks, type TaskOverviewItem } from "./tasks.js";
+import {
+  currentBangkokTimeHHMM,
+  getBangkokWeekRange,
+  todayBangkokDate,
+  type BangkokWeekRange,
+} from "./time.js";
+
+const URGENT_WINDOW_MS = 72 * 60 * 60 * 1000;
+const REAL_SESSION_STATUSES = new Set<SessionStatus>([
+  "class",
+  "exam",
+  "makeup",
+]);
+
+export interface DashboardNextSession {
+  id: string;
+  course_code: string;
+  course_name: string;
+  room: string | null;
+  date: string;
+  start_time: string | null;
+  end_time: string | null;
+  title: string;
+  status: SessionStatus;
+  is_today: boolean;
+}
+
+export interface DashboardCourseItem extends CourseRow {
+  total_sessions: number;
+  remaining_sessions: number;
+  open_tasks_count: number;
+  done_tasks_count: number;
+  total_tasks_count: number;
+  completion_pct: number;
+  next_session: SessionRow | null;
+  next_deadline: TaskOverviewItem | null;
+}
+
+export interface DashboardSyncTelemetry {
+  calendar_synced_count: number;
+  last_calendar_sync_at: string | null;
+  drive_watch_count: number;
+  last_drive_check_at: string | null;
+  notifications_sent_count: number;
+  last_notification_at: string | null;
+}
+
+export interface DashboardOverview {
+  today: string;
+  now_time: string;
+  week: BangkokWeekRange;
+  agenda: AgendaResult;
+  today_agenda: AgendaResult;
+  next_session: DashboardNextSession | null;
+  courses: DashboardCourseItem[];
+  all_tasks: TaskOverviewItem[];
+  urgent_tasks: TaskOverviewItem[];
+  upcoming_tasks: TaskOverviewItem[];
+  upcoming_exams: TaskOverviewItem[];
+  task_stats: {
+    total: number;
+    open: number;
+    done: number;
+    overdue: number;
+    urgent: number;
+    completion_pct: number;
+  };
+  projects: ProjectWithOpenTasks[];
+  resources_count: number;
+  drive_watches: DriveWatchedFolderRow[];
+  pending_proposals_count: number;
+  sync_telemetry: DashboardSyncTelemetry;
+}
+
+function isUpcomingSession(
+  s: SessionRow,
+  today: string,
+  nowTime: string,
+): boolean {
+  if (s.date > today) return true;
+  if (s.date === today) {
+    return s.end_time === null || s.end_time > nowTime;
+  }
+  return false;
+}
+
+function maxIso(values: Array<string | null | undefined>): string | null {
+  let latest: string | null = null;
+  for (const v of values) {
+    if (!v) continue;
+    if (latest === null || v > latest) {
+      latest = v;
+    }
+  }
+  return latest;
+}
+
+/**
+ * Aggregates complete deterministic academic, project, proposal, and sync state
+ * for the StudyOS Operate Dashboard in a single parallel batch of queries.
+ */
+export async function getDashboardOverview(
+  db: StudyOsDb,
+  params: { anchorDate?: string } = {},
+  options: CoreOptions = {},
+): Promise<DashboardOverview> {
+  const now = options.now ?? new Date();
+  const today = todayBangkokDate(now);
+  const nowTime = currentBangkokTimeHHMM(now);
+  const week = getBangkokWeekRange(params.anchorDate ?? today);
+
+  const [
+    agenda,
+    todayAgenda,
+    courseRows,
+    allSessionRows,
+    allTasks,
+    projectRes,
+    resourceRows,
+    watchRows,
+    pendingProposalRows,
+    calendarRows,
+    notificationRows,
+  ] = await Promise.all([
+    getAgenda(db, { from: week.monday, to: week.sunday }, { now }),
+    getAgenda(db, { date: today }, { now }),
+    db.select().from(courses).orderBy(asc(courses.code)),
+    db
+      .select()
+      .from(sessions)
+      .orderBy(asc(sessions.date), asc(sessions.start_time)),
+    listAllTasks(db, {}, { now }),
+    listProjects(db),
+    db.select({ id: resources.id }).from(resources),
+    db
+      .select()
+      .from(driveWatchedFolders)
+      .orderBy(asc(driveWatchedFolders.course_code), asc(driveWatchedFolders.label)),
+    db
+      .select({ id: ingestProposals.id })
+      .from(ingestProposals)
+      .where(eq(ingestProposals.status, "pending")),
+    db.select({ synced_at: calendarSyncMap.synced_at }).from(calendarSyncMap),
+    db
+      .select({ sent_at: notificationLogs.sent_at })
+      .from(notificationLogs)
+      .orderBy(desc(notificationLogs.sent_at)),
+  ]);
+
+  const courseByCode = new Map<string, CourseRow>();
+  for (const c of courseRows) {
+    courseByCode.set(c.code, c);
+  }
+
+  // Build per-course session counts & find next real class/exam/makeup session
+  const totalSessionsByCourse = new Map<string, number>();
+  const remainingSessionsByCourse = new Map<string, number>();
+  const nextSessionByCourse = new Map<string, SessionRow>();
+  let globalNextSession: DashboardNextSession | null = null;
+
+  for (const s of allSessionRows) {
+    totalSessionsByCourse.set(
+      s.course_code,
+      (totalSessionsByCourse.get(s.course_code) ?? 0) + 1,
+    );
+    if (
+      REAL_SESSION_STATUSES.has(s.status) &&
+      isUpcomingSession(s, today, nowTime)
+    ) {
+      remainingSessionsByCourse.set(
+        s.course_code,
+        (remainingSessionsByCourse.get(s.course_code) ?? 0) + 1,
+      );
+      if (!nextSessionByCourse.has(s.course_code)) {
+        nextSessionByCourse.set(s.course_code, s);
+      }
+      if (globalNextSession === null) {
+        const c = courseByCode.get(s.course_code);
+        globalNextSession = {
+          id: s.id,
+          course_code: s.course_code,
+          course_name: c?.name ?? s.course_code,
+          room: c?.room ?? null,
+          date: s.date,
+          start_time: s.start_time,
+          end_time: s.end_time,
+          title: s.title,
+          status: s.status,
+          is_today: s.date === today,
+        };
+      }
+    }
+  }
+
+  // Classify tasks and compute per-course workload metrics
+  const urgentTasks: TaskOverviewItem[] = [];
+  const upcomingTasks: TaskOverviewItem[] = [];
+  const upcomingExams: TaskOverviewItem[] = [];
+  const openCountByCourse = new Map<string, number>();
+  const doneCountByCourse = new Map<string, number>();
+  const nextDeadlineByCourse = new Map<string, TaskOverviewItem>();
+
+  let doneCount = 0;
+  let openCount = 0;
+  let overdueCount = 0;
+
+  for (const t of allTasks) {
+    if (t.status === "done") {
+      doneCount += 1;
+      if (t.course_code) {
+        doneCountByCourse.set(
+          t.course_code,
+          (doneCountByCourse.get(t.course_code) ?? 0) + 1,
+        );
+      }
+      continue;
+    }
+
+    openCount += 1;
+    if (t.is_overdue) {
+      overdueCount += 1;
+    }
+
+    if (t.course_code) {
+      openCountByCourse.set(
+        t.course_code,
+        (openCountByCourse.get(t.course_code) ?? 0) + 1,
+      );
+      if (t.due_at && !nextDeadlineByCourse.has(t.course_code)) {
+        nextDeadlineByCourse.set(t.course_code, t);
+      }
+    }
+
+    if (t.type === "exam" && t.due_at !== null) {
+      upcomingExams.push(t);
+    }
+
+    if (
+      t.is_overdue ||
+      (t.ms_remaining !== null && t.ms_remaining <= URGENT_WINDOW_MS)
+    ) {
+      urgentTasks.push(t);
+    } else {
+      upcomingTasks.push(t);
+    }
+  }
+
+  const enrichedCourses: DashboardCourseItem[] = courseRows.map((c) => {
+    const openForCourse = openCountByCourse.get(c.code) ?? 0;
+    const doneForCourse = doneCountByCourse.get(c.code) ?? 0;
+    const totalForCourse = openForCourse + doneForCourse;
+    const completionPct =
+      totalForCourse > 0
+        ? Math.round((doneForCourse / totalForCourse) * 100)
+        : 0;
+
+    return {
+      ...c,
+      total_sessions: totalSessionsByCourse.get(c.code) ?? 0,
+      remaining_sessions: remainingSessionsByCourse.get(c.code) ?? 0,
+      open_tasks_count: openForCourse,
+      done_tasks_count: doneForCourse,
+      total_tasks_count: totalForCourse,
+      completion_pct: completionPct,
+      next_session: nextSessionByCourse.get(c.code) ?? null,
+      next_deadline: nextDeadlineByCourse.get(c.code) ?? null,
+    };
+  });
+
+  const totalTasks = allTasks.length;
+  const completionPct =
+    totalTasks > 0 ? Math.round((doneCount / totalTasks) * 100) : 0;
+
+  return {
+    today,
+    now_time: nowTime,
+    week,
+    agenda,
+    today_agenda: todayAgenda,
+    next_session: globalNextSession,
+    courses: enrichedCourses,
+    all_tasks: allTasks,
+    urgent_tasks: urgentTasks,
+    upcoming_tasks: upcomingTasks,
+    upcoming_exams: upcomingExams,
+    task_stats: {
+      total: totalTasks,
+      open: openCount,
+      done: doneCount,
+      overdue: overdueCount,
+      urgent: urgentTasks.length,
+      completion_pct: completionPct,
+    },
+    projects: projectRes.projects,
+    resources_count: resourceRows.length,
+    drive_watches: watchRows,
+    pending_proposals_count: pendingProposalRows.length,
+    sync_telemetry: {
+      calendar_synced_count: calendarRows.length,
+      last_calendar_sync_at: maxIso(calendarRows.map((r) => r.synced_at)),
+      drive_watch_count: watchRows.length,
+      last_drive_check_at: maxIso(watchRows.map((w) => w.last_checked_at)),
+      notifications_sent_count: notificationRows.length,
+      last_notification_at: notificationRows[0]?.sent_at ?? null,
+    },
+  };
+}

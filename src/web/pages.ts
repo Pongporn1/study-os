@@ -1,16 +1,12 @@
-import type {
-  AgendaResult,
-  AgendaSessionItem,
-  AgendaTaskItem,
-} from "../core/agenda.js";
+import type { AgendaSessionItem, AgendaTaskItem } from "../core/agenda.js";
 import type { CourseListItem } from "../core/courses.js";
+import type {
+  DashboardCourseItem,
+  DashboardOverview,
+} from "../core/dashboard.js";
 import type { ProjectWithOpenTasks } from "../core/projects.js";
 import type { TaskOverviewItem } from "../core/tasks.js";
-import {
-  extractBangkokDate,
-  getDayOfWeek,
-  type BangkokWeekRange,
-} from "../core/time.js";
+import { extractBangkokDate, getDayOfWeek } from "../core/time.js";
 import {
   PROJECT_STATUSES,
   RESOURCE_KINDS,
@@ -42,6 +38,16 @@ const THAI_WEEKDAYS = [
   "เสาร์",
 ] as const;
 
+const THAI_WEEKDAYS_SHORT = [
+  "อา.",
+  "จ.",
+  "อ.",
+  "พ.",
+  "พฤ.",
+  "ศ.",
+  "ส.",
+] as const;
+
 const THAI_MONTHS_SHORT = [
   "ม.ค.",
   "ก.พ.",
@@ -70,6 +76,12 @@ function formatThaiDateShort(dateStr: string): string {
 function formatThaiDayHeading(dateStr: string): string {
   const dow = getDayOfWeek(dateStr);
   const weekday = THAI_WEEKDAYS[dow] ?? "";
+  return `${weekday} ${formatThaiDateShort(dateStr)}`;
+}
+
+function formatThaiDayShort(dateStr: string): string {
+  const dow = getDayOfWeek(dateStr);
+  const weekday = THAI_WEEKDAYS_SHORT[dow] ?? "";
   return `${weekday} ${formatThaiDateShort(dateStr)}`;
 }
 
@@ -136,7 +148,7 @@ export function renderLoginPage(input: LoginPageInput): string {
 <div class="panel">
   <div class="panel-head">
     <span class="panel-title">ปลดล็อกพื้นที่ทำงาน</span>
-    <button type="button" class="btn btn-ghost btn-icon" data-toggle-theme aria-label="สลับธีมสี">${icons.moon(16)}</button>
+    <button type="button" class="btn btn-ghost btn-icon" data-toggle-theme aria-label="สลับธีมสี"><span data-theme-ico>${icons.moon(16)}</span></button>
   </div>
   <div class="panel-body">
     ${errorBanner}
@@ -162,13 +174,97 @@ export function renderLoginPage(input: LoginPageInput): string {
   });
 }
 
-export interface WeekPageInput {
-  week: BangkokWeekRange;
-  today: string;
-  agenda: AgendaResult;
-  courses: CourseRow[];
-  allTasks: TaskOverviewItem[];
-  pendingProposalsCount: number;
+export type WeekPageInput = DashboardOverview;
+
+function renderDashboardCourseRowHtml(c: DashboardCourseItem): string {
+  const nextSessionHtml = c.next_session
+    ? `<div class="tabular">${escapeHtml(formatThaiDayShort(c.next_session.date))}</div>
+       <div class="mono muted">${escapeHtml(c.next_session.start_time ?? "TBA")}</div>`
+    : `<span class="muted small">ไม่มีคาบถัดไป</span>`;
+
+  const progressHtml =
+    c.total_tasks_count > 0
+      ? `<div class="tabular" style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.8125rem">
+           <a href="/tasks?course=${encodeURIComponent(c.code)}" style="font-weight:600">ค้าง ${escapeHtml(c.open_tasks_count)}</a>
+           <span class="muted">${escapeHtml(c.done_tasks_count)}/${escapeHtml(c.total_tasks_count)}</span>
+         </div>
+         <div class="progress-track" aria-hidden="true"><div class="progress-fill${c.completion_pct === 100 ? " is-ok" : ""}" style="width:${escapeHtml(c.completion_pct)}%"></div></div>`
+      : `<span class="muted small">ไม่มีงาน</span>`;
+
+  const links: string[] = [];
+  if (c.lms_url && isSafeExternalUrl(c.lms_url)) {
+    links.push(
+      `<a href="${escapeHtml(c.lms_url)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:3px;font-weight:600">${icons.externalLink(12)}<span>LMS</span></a>`,
+    );
+  }
+  if (c.drive_url && isSafeExternalUrl(c.drive_url)) {
+    links.push(
+      `<a href="${escapeHtml(c.drive_url)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:3px;font-weight:600">${icons.cloud(12)}<span>Drive</span></a>`,
+    );
+  }
+
+  return `<tr>
+  <td>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px">
+      <span class="badge badge-class mono">${escapeHtml(c.code)}</span>
+      ${c.room ? `<span class="badge badge-muted">ห้อง ${escapeHtml(c.room)}</span>` : ""}
+    </div>
+    <div style="font-weight:600;color:var(--text)">${escapeHtml(c.name)}</div>
+    ${c.instructor ? `<div class="muted small">${escapeHtml(c.instructor)}</div>` : ""}
+  </td>
+  <td>
+    <div class="secondary small">${escapeHtml(c.schedule_summary ?? "ไม่ระบุเวลา")}</div>
+    <div class="muted small tabular">เหลือ ${escapeHtml(c.remaining_sessions)} จาก ${escapeHtml(c.total_sessions)} คาบ</div>
+  </td>
+  <td>${nextSessionHtml}</td>
+  <td style="min-width:128px">${progressHtml}</td>
+  <td>
+    <div style="display:flex;flex-direction:column;gap:4px;font-size:0.8125rem">
+      ${links.length > 0 ? links.join("") : `<span class="muted small">-</span>`}
+    </div>
+  </td>
+</tr>`;
+}
+
+function renderDashboardTaskRowHtml(t: TaskOverviewItem): string {
+  const isDone = t.status === "done";
+  const courseBadge = t.course_code
+    ? `<span class="badge badge-class">${escapeHtml(t.course_code)}</span>`
+    : t.project_id
+      ? `<span class="badge badge-makeup">${escapeHtml(t.project_id)}</span>`
+      : "";
+  const weightBadge =
+    t.weight_pct !== null
+      ? `<span class="muted small tabular">${escapeHtml(t.weight_pct)}%</span>`
+      : "";
+
+  let dueBadge = `<span class="muted small">ไม่ระบุกำหนด</span>`;
+  if (t.due_at) {
+    const dtLabel = formatThaiShortDateTime(t.due_at);
+    if (isDone) {
+      dueBadge = `<span class="muted small tabular">ส่ง ${escapeHtml(dtLabel)}</span>`;
+    } else if (t.is_overdue) {
+      dueBadge = `<span class="badge badge-danger">เกินกำหนด ${escapeHtml(dtLabel)}</span>`;
+    } else if (t.ms_remaining !== null && t.ms_remaining <= URGENT_WINDOW_MS) {
+      dueBadge = `<span class="badge badge-warn">${escapeHtml(formatRemainingThai(t.ms_remaining))}</span>`;
+    } else if (t.days_remaining !== null) {
+      dueBadge = `<span class="muted small tabular">อีก ${escapeHtml(t.days_remaining)} วัน (${escapeHtml(dtLabel)})</span>`;
+    }
+  }
+
+  return `<div class="row-item is-compact${isDone ? " is-done" : ""}" data-dash-task-row data-task-id="${escapeHtml(t.id)}" data-urgent="${t.is_overdue || (t.ms_remaining !== null && t.ms_remaining <= URGENT_WINDOW_MS) ? "1" : "0"}">
+  <div class="task-item">
+    <button type="button" class="task-check-btn" data-toggle-task="${escapeHtml(t.id)}" aria-label="สลับสถานะ ${escapeHtml(t.title)}" aria-pressed="${isDone ? "true" : "false"}">${icons.check(13)}</button>
+    <div class="task-body">
+      <div class="item-title" style="font-size:0.875rem">${escapeHtml(t.title)}</div>
+      <div class="meta-row">
+        ${courseBadge}
+        ${dueBadge}
+        ${weightBadge}
+      </div>
+    </div>
+  </div>
+</div>`;
 }
 
 export function renderWeekPage(input: WeekPageInput): string {
@@ -199,21 +295,6 @@ export function renderWeekPage(input: WeekPageInput): string {
     tasksByDate.set(d, list);
   }
 
-  const urgentCount = input.allTasks.filter(
-    (t) =>
-      t.status !== "done" &&
-      (t.is_overdue ||
-        (t.ms_remaining !== null && t.ms_remaining <= URGENT_WINDOW_MS)),
-  ).length;
-
-  const nearestExam = input.allTasks.find(
-    (t) =>
-      t.type === "exam" &&
-      t.status !== "done" &&
-      t.due_at !== null &&
-      !t.is_overdue,
-  );
-
   const courseOptions = input.courses
     .map(
       (c) =>
@@ -221,11 +302,70 @@ export function renderWeekPage(input: WeekPageInput): string {
     )
     .join("");
 
+  const optionalCourseOptions = [
+    `<option value="">— ไม่ระบุวิชา —</option>`,
+    ...input.courses.map(
+      (c) =>
+        `<option value="${escapeHtml(c.code)}">${escapeHtml(c.code)} ${escapeHtml(c.name)}</option>`,
+    ),
+  ].join("");
+
+  const optionalProjectOptions = [
+    `<option value="">— ไม่ระบุโปรเจกต์ —</option>`,
+    ...input.projects.map(
+      (p) =>
+        `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`,
+    ),
+  ].join("");
+
   const statusOptions = SESSION_STATUSES.map(
     (st) =>
       `<option value="${escapeHtml(st)}">${escapeHtml(sessionStatusLabel(st))}</option>`,
   ).join("");
 
+  const taskTypeOptions = TASK_TYPES.map(
+    (ty) =>
+      `<option value="${escapeHtml(ty)}">${escapeHtml(taskTypeLabel(ty))} (${escapeHtml(ty)})</option>`,
+  ).join("");
+
+  const taskPriorityOptions = TASK_PRIORITIES.map(
+    (pr) =>
+      `<option value="${escapeHtml(pr)}"${pr === "medium" ? " selected" : ""}>${escapeHtml(pr)}</option>`,
+  ).join("");
+
+  // 7-day jump strip
+  const weekStripHtml = input.week.days
+    .map((dateStr) => {
+      const isToday = dateStr === input.today;
+      const daySessions = sessionsByDate.get(dateStr) ?? [];
+      const dayTasks = tasksByDate.get(dateStr) ?? [];
+      const hasExam = daySessions.some((s) => s.status === "exam");
+      const hasClass = daySessions.some(
+        (s) => s.has_class && s.status !== "exam",
+      );
+      const hasNonClass = daySessions.some((s) => !s.has_class);
+      const hasDue = dayTasks.some((t) => t.status !== "done");
+      const isQuiet = !isToday && daySessions.length === 0 && dayTasks.length === 0;
+      const dow = THAI_WEEKDAYS_SHORT[getDayOfWeek(dateStr)] ?? "";
+      const dayNum = Number(dateStr.slice(8, 10));
+
+      const dots: string[] = [];
+      if (hasExam) dots.push(`<span class="day-dot day-dot-exam" title="สอบ"></span>`);
+      if (hasClass) dots.push(`<span class="day-dot day-dot-class" title="มีเรียน"></span>`);
+      if (hasDue) dots.push(`<span class="day-dot day-dot-due" title="ครบกำหนดส่งงาน"></span>`);
+      if (!hasExam && !hasClass && hasNonClass) {
+        dots.push(`<span class="day-dot day-dot-muted" title="งด/อ่านเอง"></span>`);
+      }
+
+      return `<a href="#day-${escapeHtml(dateStr)}" class="day-chip${isToday ? " is-today" : ""}${isQuiet ? " is-quiet" : ""}" aria-label="${escapeHtml(formatThaiDayHeading(dateStr))}">
+  <span class="day-chip-dow">${escapeHtml(dow)}</span>
+  <span class="day-chip-num">${escapeHtml(dayNum)}</span>
+  <span class="day-chip-dots" aria-hidden="true">${dots.join("")}</span>
+</a>`;
+    })
+    .join("\n");
+
+  // 7-day schedule cards (compact quiet days so active days stay effortless to scan)
   const dayPanelsHtml = input.week.days
     .map((dateStr) => {
       const isToday = dateStr === input.today;
@@ -233,13 +373,24 @@ export function renderWeekPage(input: WeekPageInput): string {
       const dayTasks = tasksByDate.get(dateStr) ?? [];
       const hasRealClass = daySessions.some((s) => s.has_class);
 
+      if (!isToday && daySessions.length === 0 && dayTasks.length === 0) {
+        return `<div class="day-quiet-row" id="day-${escapeHtml(dateStr)}" data-date="${escapeHtml(dateStr)}">
+  <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap">
+    <span style="font-weight:600;color:var(--text-secondary)">${escapeHtml(formatThaiDayHeading(dateStr))}</span>
+    <span class="mono muted">${escapeHtml(dateStr)}</span>
+    <span class="muted small">ไม่มีคาบเรียน</span>
+  </div>
+  <button type="button" class="btn btn-ghost btn-sm" data-open-add-session="${escapeHtml(dateStr)}">${icons.plus(14)}<span>เพิ่มคาบ</span></button>
+</div>`;
+      }
+
       const statusChip = isToday
         ? `<span class="badge badge-today">วันนี้</span>`
         : hasRealClass
           ? `<span class="badge badge-class">มีเรียน</span>`
           : daySessions.length > 0
             ? `<span class="badge badge-no_class">ไม่มีคาบปกติ</span>`
-            : `<span class="muted small">ว่าง</span>`;
+            : `<span class="badge badge-warn">มีกำหนดส่งงาน</span>`;
 
       const sessionsHtml =
         daySessions.length === 0
@@ -312,7 +463,7 @@ export function renderWeekPage(input: WeekPageInput): string {
   <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap">
     ${icons.clock(14)}
     ${course}
-    <strong style="font-weight:600;word-break:break-word">${escapeHtml(t.title)}</strong>
+    <strong style="font-weight:600;overflow-wrap:break-word">${escapeHtml(t.title)}</strong>
     ${weight}
   </div>
   ${badge}
@@ -320,13 +471,16 @@ export function renderWeekPage(input: WeekPageInput): string {
         })
         .join("\n");
 
-      return `<section class="panel${isToday ? " is-today" : ""}" data-date="${escapeHtml(dateStr)}">
+      return `<section class="panel${isToday ? " is-today" : ""}" id="day-${escapeHtml(dateStr)}" data-date="${escapeHtml(dateStr)}">
   <div class="panel-head">
     <div class="panel-title">
       <span>${escapeHtml(formatThaiDayHeading(dateStr))}</span>
       <span class="mono muted">${escapeHtml(dateStr)}</span>
     </div>
-    ${statusChip}
+    <div style="display:inline-flex;align-items:center;gap:6px">
+      ${statusChip}
+      <button type="button" class="btn btn-ghost btn-icon" data-open-add-session="${escapeHtml(dateStr)}" aria-label="เพิ่มคาบวันที่ ${escapeHtml(dateStr)}" title="เพิ่มคาบ">${icons.plus(14)}</button>
+    </div>
   </div>
   <div class="row-list">
     ${sessionsHtml}
@@ -336,136 +490,401 @@ export function renderWeekPage(input: WeekPageInput): string {
     })
     .join("\n");
 
-  const weekRangeLabel = `${formatThaiDateShort(input.week.monday)} – ${formatThaiDateShort(input.week.sunday)} (${input.week.monday.slice(0, 4)})`;
-  const examSummaryText = nearestExam
+  // High-signal metric strip values (every metric includes real context/comparison)
+  const nextSessionMain = input.next_session
+    ? `${input.next_session.course_code} ${input.next_session.start_time ?? ""}`.trim()
+    : `${input.agenda.summary.class_count} คาบสัปดาห์นี้`;
+  const nextSessionSub = input.next_session
+    ? `${input.next_session.is_today ? "วันนี้" : formatThaiDayShort(input.next_session.date)}${input.next_session.room ? ` ห้อง ${input.next_session.room}` : ""} (สัปดาห์นี้ ${input.agenda.summary.class_count} คาบ)`
+    : input.agenda.summary.non_class_count > 0
+      ? `งด/อ่านเอง ${input.agenda.summary.non_class_count} คาบ`
+      : "ไม่มีคาบที่กำลังจะถึง";
+
+  const urgentCount = input.task_stats.urgent;
+  const urgentTone =
+    input.task_stats.overdue > 0
+      ? " is-danger"
+      : urgentCount > 0
+        ? " is-warn"
+        : " is-ok";
+  const topUrgent = input.urgent_tasks[0];
+  const urgentSub = topUrgent
+    ? `${topUrgent.course_code ? `${topUrgent.course_code} ` : ""}${topUrgent.title}`
+    : "ไม่มีงานด่วนภายใน 72 ชม.";
+
+  const nearestExam = input.upcoming_exams[0] ?? null;
+  const examMain = nearestExam
     ? `${nearestExam.course_code ?? "สอบ"} อีก ${nearestExam.days_remaining ?? 0} วัน`
     : "ยังไม่มีกำหนดสอบ";
+  const examSub = nearestExam
+    ? `${nearestExam.title}${nearestExam.weight_pct !== null ? ` (${nearestExam.weight_pct}%)` : ""}`
+    : "ยังไม่มีตารางสอบที่ค้างอยู่";
+
+  // Pending HITL banner (shown prominently only when AI proposals are waiting)
+  const hitlBannerHtml =
+    input.pending_proposals_count > 0
+      ? `<div class="hitl-banner" role="region" aria-label="แจ้งเตือนคิวอนุมัติ">
+  <div class="hitl-banner-copy">
+    ${icons.inbox(18)}
+    <span>มี ${escapeHtml(input.pending_proposals_count)} Proposal จาก AI รอตรวจสอบ diff ก่อนเขียนลงฐานข้อมูล</span>
+  </div>
+  <a href="/proposals" class="btn btn-sm btn-primary">ตรวจสอบคิวอนุมัติ</a>
+</div>`
+      : "";
+
+  // Right rail: Actionable Deadlines (urgent first, then upcoming up to 8 items)
+  const railTasks = [...input.urgent_tasks, ...input.upcoming_tasks].slice(0, 8);
+  const railTasksHtml =
+    railTasks.length === 0
+      ? `<div class="empty-state"><span>ไม่มีงานค้างอยู่ ยอดเยี่ยมมาก</span><button type="button" class="btn btn-sm" data-open-quick-task>${icons.plus(14)}<span>เพิ่มงานใหม่</span></button></div>`
+      : railTasks.map(renderDashboardTaskRowHtml).join("\n");
+
+  // Right rail: Exam Countdown
+  const examRowsHtml =
+    input.upcoming_exams.length === 0
+      ? `<div class="row-item muted small">ยังไม่มีกำหนดสอบที่กำลังจะถึง</div>`
+      : input.upcoming_exams
+          .slice(0, 6)
+          .map((ex) => {
+            const days = ex.days_remaining ?? 0;
+            const daysTone =
+              ex.is_overdue || days <= 7
+                ? "badge-danger"
+                : days <= 21
+                  ? "badge-warn"
+                  : "badge-class";
+            const dtStr = ex.due_at ? formatThaiShortDateTime(ex.due_at) : "-";
+            return `<div class="row-item is-compact">
+  <div class="exam-row">
+    <div style="min-width:0">
+      <div class="meta-row" style="margin-top:0;margin-bottom:2px">
+        ${ex.course_code ? `<span class="badge badge-exam mono">${escapeHtml(ex.course_code)}</span>` : ""}
+        ${ex.weight_pct !== null ? `<span class="muted small tabular">${escapeHtml(ex.weight_pct)}%</span>` : ""}
+      </div>
+      <div class="item-title" style="font-size:0.875rem">${escapeHtml(ex.title)}</div>
+      <div class="muted small tabular">${escapeHtml(dtStr)}${ex.notes ? ` (${escapeHtml(ex.notes)})` : ""}</div>
+    </div>
+    <span class="badge ${daysTone} tabular">${ex.is_overdue ? "ผ่านแล้ว" : `อีก ${escapeHtml(days)} วัน`}</span>
+  </div>
+</div>`;
+          })
+          .join("\n");
+
+  // Right rail: Active Projects
+  const activeProjects = input.projects.filter((p) => p.status !== "done");
+  const projectsRowsHtml =
+    activeProjects.length === 0
+      ? `<div class="row-item muted small">ยังไม่มีโปรเจกต์ที่กำลังทำ</div>`
+      : activeProjects
+          .map((p) => {
+            const repoLink =
+              p.repo_url && isSafeExternalUrl(p.repo_url)
+                ? `<a href="${escapeHtml(p.repo_url)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:3px;font-weight:600">${icons.externalLink(12)}<span>GitHub</span></a>`
+                : "";
+            const statusBadge =
+              p.status === "paused"
+                ? `<span class="badge badge-warn">paused</span>`
+                : `<span class="badge badge-ok">active</span>`;
+            return `<div class="row-item is-compact">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+    <div class="item-title" style="font-size:0.875rem">${escapeHtml(p.name)}</div>
+    <span class="badge ${p.open_tasks_count > 0 ? "badge-warn" : "badge-muted"} tabular">ค้าง ${escapeHtml(p.open_tasks_count)}</span>
+  </div>
+  <div class="meta-row">
+    ${statusBadge}
+    ${p.course_code ? `<span class="badge badge-class">${escapeHtml(p.course_code)}</span>` : ""}
+    ${p.next_milestone ? `<span>เป้าหมาย: ${escapeHtml(p.next_milestone)}</span>` : ""}
+    ${repoLink}
+  </div>
+</div>`;
+          })
+          .join("\n");
+
+  // Courses table rows
+  const coursesTableRows =
+    input.courses.length === 0
+      ? `<tr><td colspan="5" class="muted small">ยังไม่มีรายวิชาในเทอมนี้</td></tr>`
+      : input.courses.map(renderDashboardCourseRowHtml).join("\n");
+
+  const weekRangeLabel = `${formatThaiDateShort(input.week.monday)} – ${formatThaiDateShort(input.week.sunday)} (${input.week.monday.slice(0, 4)})`;
 
   const bodyHtml = `
 <div class="page-head">
   <div>
-    <h1 class="page-title">ตารางสัปดาห์</h1>
-    <p class="page-subtitle">${escapeHtml(weekRangeLabel)}</p>
+    <h1 class="page-title">ภาพรวมการเรียน</h1>
+    <p class="page-subtitle">
+      <span>สัปดาห์ ${escapeHtml(weekRangeLabel)}</span>
+      <span class="mono">เวลา ${escapeHtml(input.now_time)} (+07)</span>
+    </p>
   </div>
-  <div class="week-nav-group">
-    <a class="btn btn-sm" href="/?week=${escapeHtml(input.week.prev_week)}" aria-label="สัปดาห์ก่อน">${icons.chevronLeft(15)}<span>ก่อนหน้า</span></a>
-    <a class="btn btn-sm btn-primary" href="/">วันนี้</a>
-    <a class="btn btn-sm" href="/?week=${escapeHtml(input.week.next_week)}" aria-label="สัปดาห์หน้า"><span>ถัดไป</span>${icons.chevronRight(15)}</a>
+  <div class="head-actions">
+    <div class="week-nav-group">
+      <a class="btn btn-sm" href="/?week=${escapeHtml(input.week.prev_week)}" aria-label="สัปดาห์ก่อน">${icons.chevronLeft(15)}<span>ก่อนหน้า</span></a>
+      <a class="btn btn-sm btn-primary" href="/">วันนี้</a>
+      <a class="btn btn-sm" href="/?week=${escapeHtml(input.week.next_week)}" aria-label="สัปดาห์หน้า"><span>ถัดไป</span>${icons.chevronRight(15)}</a>
+    </div>
+    <div class="week-nav-group">
+      <button type="button" class="btn btn-sm" data-open-quick-task>${icons.plus(14)}<span>เพิ่มงาน</span></button>
+      <button type="button" class="btn btn-sm" data-open-add-session="${escapeHtml(input.today)}">${icons.calendar(14)}<span>เพิ่มคาบ</span></button>
+    </div>
   </div>
 </div>
 
-<div class="status-strip" aria-label="สรุปภาพรวม">
-  <div class="status-cell">
-    <div class="status-label">คาบเรียนสัปดาห์นี้</div>
-    <div class="status-value">${escapeHtml(input.agenda.summary.class_count)} คาบ${input.agenda.summary.non_class_count > 0 ? ` (${escapeHtml(input.agenda.summary.non_class_count)} งด/อ่านเอง)` : ""}</div>
+${hitlBannerHtml}
+
+<section class="metric-strip" aria-label="สรุปสถานะสำคัญ">
+  <div class="metric-cell">
+    <div class="metric-label"><span>คาบเรียนถัดไป</span>${icons.calendar(14)}</div>
+    <div class="metric-value">${escapeHtml(nextSessionMain)}</div>
+    <div class="metric-sub">${escapeHtml(nextSessionSub)}</div>
   </div>
-  <a href="/tasks" class="status-cell" style="text-decoration:none">
-    <div class="status-label">งานด่วนใน 72 ชม.</div>
-    <div class="status-value" style="${urgentCount > 0 ? "color:var(--warn-text)" : ""}">${escapeHtml(urgentCount)} รายการ</div>
+  <a href="/tasks" class="metric-cell">
+    <div class="metric-label"><span>งานด่วน ≤ 72 ชม.</span>${icons.clock(14)}</div>
+    <div class="metric-value${urgentTone}" data-metric-urgent>${escapeHtml(urgentCount)} รายการ</div>
+    <div class="metric-sub">${escapeHtml(urgentSub)}</div>
   </a>
-  <div class="status-cell">
-    <div class="status-label">สอบที่ใกล้ที่สุด</div>
-    <div class="status-value">${escapeHtml(examSummaryText)}</div>
+  <a href="/tasks" class="metric-cell">
+    <div class="metric-label"><span>ความคืบหน้างาน</span><span class="tabular" data-metric-pct>${escapeHtml(input.task_stats.completion_pct)}%</span></div>
+    <div class="metric-value" data-metric-progress>${escapeHtml(input.task_stats.done)} / ${escapeHtml(input.task_stats.total)} เสร็จแล้ว</div>
+    <div class="progress-track" aria-hidden="true"><div class="progress-fill${input.task_stats.completion_pct === 100 ? " is-ok" : ""}" data-metric-bar style="width:${escapeHtml(input.task_stats.completion_pct)}%"></div></div>
+  </a>
+  <div class="metric-cell">
+    <div class="metric-label"><span>สอบที่ใกล้ที่สุด</span>${icons.alert(14)}</div>
+    <div class="metric-value">${escapeHtml(examMain)}</div>
+    <div class="metric-sub">${escapeHtml(examSub)}</div>
   </div>
+</section>
+
+<div class="dash-grid">
+  <div class="dash-main">
+    <nav class="week-strip" aria-label="เลือกดูวันในสัปดาห์">
+      ${weekStripHtml}
+    </nav>
+
+    <div class="week-days-stack">
+      ${dayPanelsHtml}
+    </div>
+
+    <section class="panel" aria-labelledby="courses-overview-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="courses-overview-title">${icons.bookOpen(16)}<span>รายวิชาทั้งหมด (${escapeHtml(input.courses.length)})</span></h2>
+        <a href="/courses" class="panel-link">จัดการวิชาและเอกสาร</a>
+      </div>
+      <div class="table-wrap" role="region" tabindex="0" aria-label="ตารางภาพรวมรายวิชา">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>รายวิชา</th>
+              <th>เวลาเรียน</th>
+              <th>คาบถัดไป</th>
+              <th>งานและเดดไลน์</th>
+              <th>ลิงก์</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${coursesTableRows}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <aside class="dash-rail" aria-label="งานด่วน ตารางสอบ และสถานะระบบ">
+    <section class="panel" aria-labelledby="rail-tasks-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="rail-tasks-title">${icons.checkSquare(16)}<span>งานด่วนและกำลังจะถึง</span></h2>
+        <a href="/tasks" class="panel-link">ทั้งหมด (${escapeHtml(input.task_stats.open)})</a>
+      </div>
+      <div class="row-list" id="dash-task-list">
+        ${railTasksHtml}
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="rail-exams-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="rail-exams-title">${icons.clock(16)}<span>ตารางสอบ (${escapeHtml(input.upcoming_exams.length)})</span></h2>
+        <a href="/tasks" class="panel-link">ดูในหน้างาน</a>
+      </div>
+      <div class="row-list">
+        ${examRowsHtml}
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="rail-projects-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="rail-projects-title">${icons.folder(16)}<span>โปรเจกต์ที่กำลังทำ (${escapeHtml(activeProjects.length)})</span></h2>
+        <a href="/courses?tab=projects" class="panel-link">จัดการ</a>
+      </div>
+      <div class="row-list">
+        ${projectsRowsHtml}
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="rail-sync-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="rail-sync-title">${icons.refresh(16)}<span>ซิงก์และระบบอัตโนมัติ</span></h2>
+        <span class="muted small tabular">เอกสาร ${escapeHtml(input.resources_count)}</span>
+      </div>
+      <div class="sync-grid">
+        <div class="sync-cell">
+          <div class="sync-label">Calendar</div>
+          <div class="sync-val">${escapeHtml(input.sync_telemetry.calendar_synced_count)} อีเวนต์</div>
+        </div>
+        <div class="sync-cell">
+          <div class="sync-label">Drive Watch</div>
+          <div class="sync-val">${escapeHtml(input.sync_telemetry.drive_watch_count)} โฟลเดอร์</div>
+        </div>
+        <div class="sync-cell">
+          <div class="sync-label">แจ้งเตือนแล้ว</div>
+          <div class="sync-val">${escapeHtml(input.sync_telemetry.notifications_sent_count)} ครั้ง</div>
+        </div>
+      </div>
+      <details class="disclosure" id="ops-panel" style="border:0;border-radius:0;box-shadow:none">
+        <summary>
+          <span class="panel-title" style="font-size:0.875rem"><span>สั่งซิงก์ปฏิทิน ตรวจ Drive หรือส่งแจ้งเตือน</span></span>
+          <span class="chev">${icons.chevronDown(15)}</span>
+        </summary>
+        <div class="disclosure-body">
+          <p class="muted small" style="margin:0 0 10px">พรีวิวด้วย Dry-Run ก่อนทุกครั้ง แล้วค่อยกดยืนยัน Apply</p>
+          <div class="action-row" style="margin-top:0">
+            <button type="button" class="btn btn-sm" id="btn-sync-dry">${icons.calendar(14)}<span>Sync Calendar</span></button>
+            <button type="button" class="btn btn-sm" id="btn-drive-dry">${icons.cloud(14)}<span>Check Drive</span></button>
+            <button type="button" class="btn btn-sm" id="btn-notify-morning">${icons.bell(14)}<span>Morning Digest</span></button>
+          </div>
+          <div class="action-row" id="apply-row" style="display:none">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-sync-apply" style="display:none">ยืนยัน Apply Sync Calendar</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-drive-apply" style="display:none">ยืนยัน Apply Drive Check</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-morning-apply" style="display:none">ยืนยันส่ง Morning Digest</button>
+          </div>
+          <div id="utility-output" class="utility-output" style="display:none"></div>
+
+          <form id="custom-alert-form" class="form-grid" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
+            <div class="form-full" style="font-weight:600;font-size:0.84rem">ส่งข้อความแจ้งเตือนด่วนเข้า Telegram / Discord</div>
+            <label class="field">
+              <span>หัวข้อ (ไม่บังคับ)</span>
+              <input type="text" name="title" placeholder="เช่น เตือนส่งงานคืนนี้">
+            </label>
+            <label class="field">
+              <span>ช่องทาง</span>
+              <select name="channel">
+                <option value="all">ทุกช่องทางที่ตั้งค่าไว้</option>
+                <option value="discord">Discord</option>
+                <option value="telegram">Telegram</option>
+              </select>
+            </label>
+            <label class="field form-full">
+              <span>ข้อความ</span>
+              <input type="text" name="message" required placeholder="พิมพ์ข้อความแจ้งเตือน...">
+            </label>
+            <div class="form-full action-row" style="margin-top:0">
+              <button type="submit" class="btn btn-sm btn-primary">${icons.bell(14)}<span>ส่งแจ้งเตือนตอนนี้</span></button>
+            </div>
+          </form>
+        </div>
+      </details>
+    </section>
+  </aside>
 </div>
 
-<details class="disclosure" id="add-session-box">
-  <summary>
-    <span class="panel-title">${icons.plus(16)}<span>เพิ่มหรือแก้ไขคาบเรียน</span></span>
-    ${icons.chevronDown(15)}
-  </summary>
-  <div class="disclosure-body">
-    <form id="add-session-form" class="form-grid">
-      <label class="field">
-        <span>รายวิชา</span>
-        <select name="course_code" required>${courseOptions}</select>
-      </label>
-      <label class="field">
-        <span>สถานะคาบ</span>
-        <select name="status">${statusOptions}</select>
-      </label>
-      <label class="field">
-        <span>วันที่ (+07:00)</span>
-        <input type="date" name="date" required value="${escapeHtml(input.today)}">
-      </label>
-      <div class="form-grid" style="gap:8px">
-        <label class="field">
-          <span>เริ่ม</span>
-          <input type="time" name="start_time" value="09:30">
-        </label>
-        <label class="field">
-          <span>สิ้นสุด</span>
-          <input type="time" name="end_time" value="11:00">
-        </label>
-      </div>
-      <label class="field form-full">
-        <span>หัวข้อคาบเรียน</span>
-        <input type="text" name="title" required placeholder="เช่น Lecture 14: Integration Testing">
-      </label>
-      <label class="field">
-        <span>เอกสารประกอบ</span>
-        <input type="text" name="readings" placeholder="เช่น Handout #12 (ถ้ามี)">
-      </label>
-      <label class="field">
-        <span>หมายเหตุ</span>
-        <input type="text" name="override_note" placeholder="เหตุผลงดคลาสหรือชดเชย (ถ้ามี)">
-      </label>
-      <div class="form-full">
-        <button type="submit" class="btn btn-primary">บันทึกคาบเรียน</button>
-      </div>
-    </form>
-  </div>
-</details>
-
-${dayPanelsHtml}
-
-<details class="disclosure" id="ops-panel">
-  <summary>
-    <span class="panel-title">${icons.refresh(16)}<span>ซิงก์ปฏิทิน ตรวจ Drive และส่งแจ้งเตือน</span></span>
-    ${icons.chevronDown(15)}
-  </summary>
-  <div class="disclosure-body">
-    <p class="muted" style="margin:0 0 12px">พรีวิวด้วย Dry-Run ก่อนทุกครั้ง แล้วค่อยกดยืนยัน Apply</p>
-    <div class="action-row" style="margin-top:0">
-      <button type="button" class="btn" id="btn-sync-dry">${icons.calendar(15)}<span>Sync Calendar (Dry-Run)</span></button>
-      <button type="button" class="btn" id="btn-drive-dry">${icons.cloud(15)}<span>Check Drive (Dry-Run)</span></button>
-      <button type="button" class="btn" id="btn-notify-morning">${icons.bell(15)}<span>พรีวิว Morning Digest</span></button>
-    </div>
-    <div class="action-row" id="apply-row" style="display:none">
-      <button type="button" class="btn btn-primary" id="btn-sync-apply" style="display:none">ยืนยัน Apply Sync Calendar</button>
-      <button type="button" class="btn btn-primary" id="btn-drive-apply" style="display:none">ยืนยัน Apply Drive Check</button>
-      <button type="button" class="btn btn-primary" id="btn-morning-apply" style="display:none">ยืนยันส่ง Morning Digest</button>
-    </div>
-    <div id="utility-output" class="utility-output" style="display:none"></div>
-
-    <form id="custom-alert-form" class="form-grid" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
-      <div class="form-full" style="font-weight:600;font-size:0.875rem">ส่งข้อความแจ้งเตือนด่วนเข้า Telegram / Discord</div>
-      <label class="field">
-        <span>หัวข้อ (ไม่บังคับ)</span>
-        <input type="text" name="title" placeholder="เช่น เตือนส่งงานคืนนี้">
-      </label>
-      <label class="field">
-        <span>ช่องทาง</span>
-        <select name="channel">
-          <option value="all">ทุกช่องทางที่ตั้งค่าไว้</option>
-          <option value="discord">Discord</option>
-          <option value="telegram">Telegram</option>
-        </select>
-      </label>
-      <label class="field form-full">
-        <span>ข้อความ</span>
-        <input type="text" name="message" required placeholder="พิมพ์ข้อความแจ้งเตือน...">
-      </label>
-      <div class="form-full action-row" style="margin-top:0">
-        <button type="submit" class="btn btn-primary">${icons.bell(15)}<span>ส่งแจ้งเตือนตอนนี้</span></button>
-      </div>
-    </form>
-  </div>
-</details>
-
-<dialog class="modal" id="override-dialog" aria-labelledby="override-dialog-title">
+<dialog class="modal" id="quick-task-dialog" closedby="any" aria-labelledby="quick-task-dialog-title">
   <div class="panel-head">
-    <span class="panel-title" id="override-dialog-title">เปลี่ยนสถานะคาบเรียน</span>
+    <h1 class="panel-title" id="quick-task-dialog-title">เพิ่มงานหรือตั้งเตือนความจำ</h1>
+    <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="quick-task-dialog" aria-label="ปิดหน้าต่าง">${icons.x(16)}</button>
+  </div>
+  <form id="dash-quick-task-form" class="panel-body form-grid">
+    <label class="field form-full">
+      <span>ชื่องาน / สิ่งที่ต้องเตือน</span>
+      <input type="text" name="title" required placeholder="เช่น HW 07 หรือ เตือนส่งเอกสารก่อนเที่ยง" autofocus>
+    </label>
+    <label class="field">
+      <span>ประเภท</span>
+      <select name="type">${taskTypeOptions}</select>
+    </label>
+    <label class="field">
+      <span>ความสำคัญ</span>
+      <select name="priority">${taskPriorityOptions}</select>
+    </label>
+    <label class="field">
+      <span>รายวิชา</span>
+      <select name="course_code">${optionalCourseOptions}</select>
+    </label>
+    <label class="field">
+      <span>โปรเจกต์</span>
+      <select name="project_id">${optionalProjectOptions}</select>
+    </label>
+    <label class="field">
+      <span>วันครบกำหนด (+07:00)</span>
+      <input type="date" name="due_date" value="${escapeHtml(input.today)}">
+    </label>
+    <label class="field">
+      <span>เวลา</span>
+      <input type="time" name="due_time" value="23:59">
+    </label>
+    <label class="field">
+      <span>น้ำหนักคะแนน (%)</span>
+      <input type="number" name="weight_pct" min="0" max="100" step="0.5" placeholder="เช่น 5">
+    </label>
+    <label class="field">
+      <span>โน้ตเพิ่มเติม</span>
+      <input type="text" name="notes" placeholder="รายละเอียด (ไม่บังคับ)">
+    </label>
+    <div class="form-full action-row" style="justify-content:flex-end;margin-top:4px">
+      <button type="button" class="btn" data-close-dialog="quick-task-dialog">ยกเลิก</button>
+      <button type="submit" class="btn btn-primary">บันทึกงาน</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="add-session-dialog" closedby="any" aria-labelledby="add-session-dialog-title">
+  <div class="panel-head">
+    <h1 class="panel-title" id="add-session-dialog-title">เพิ่มหรือแก้ไขคาบเรียน</h1>
+    <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="add-session-dialog" aria-label="ปิดหน้าต่าง">${icons.x(16)}</button>
+  </div>
+  <form id="add-session-form" class="panel-body form-grid">
+    <label class="field">
+      <span>รายวิชา</span>
+      <select name="course_code" required>${courseOptions}</select>
+    </label>
+    <label class="field">
+      <span>สถานะคาบ</span>
+      <select name="status">${statusOptions}</select>
+    </label>
+    <label class="field">
+      <span>วันที่ (+07:00)</span>
+      <input type="date" name="date" required value="${escapeHtml(input.today)}">
+    </label>
+    <div class="form-grid" style="gap:8px">
+      <label class="field">
+        <span>เริ่ม</span>
+        <input type="time" name="start_time" value="09:30">
+      </label>
+      <label class="field">
+        <span>สิ้นสุด</span>
+        <input type="time" name="end_time" value="11:00">
+      </label>
+    </div>
+    <label class="field form-full">
+      <span>หัวข้อคาบเรียน</span>
+      <input type="text" name="title" required placeholder="เช่น Lecture 14: Integration Testing" autofocus>
+    </label>
+    <label class="field">
+      <span>เอกสารประกอบ</span>
+      <input type="text" name="readings" placeholder="เช่น Handout #12 (ถ้ามี)">
+    </label>
+    <label class="field">
+      <span>หมายเหตุ</span>
+      <input type="text" name="override_note" placeholder="เหตุผลงดคลาสหรือชดเชย (ถ้ามี)">
+    </label>
+    <div class="form-full action-row" style="justify-content:flex-end;margin-top:4px">
+      <button type="button" class="btn" data-close-dialog="add-session-dialog">ยกเลิก</button>
+      <button type="submit" class="btn btn-primary">บันทึกคาบเรียน</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="override-dialog" closedby="any" aria-labelledby="override-dialog-title">
+  <div class="panel-head">
+    <h1 class="panel-title" id="override-dialog-title">เปลี่ยนสถานะคาบเรียน</h1>
     <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="override-dialog" aria-label="ปิดหน้าต่าง">${icons.x(16)}</button>
   </div>
   <form id="override-form" class="panel-body form-grid">
@@ -478,7 +897,7 @@ ${dayPanelsHtml}
     </label>
     <label class="field form-full">
       <span>หมายเหตุ / เหตุผล</span>
-      <input type="text" name="override_note" required placeholder="เช่น อาจารย์แจ้งงดคลาส">
+      <input type="text" name="override_note" required placeholder="เช่น อาจารย์แจ้งงดคลาส" autofocus>
     </label>
     <div class="form-full action-row" style="justify-content:flex-end;margin-top:4px">
       <button type="button" class="btn" data-close-dialog="override-dialog">ยกเลิก</button>
@@ -489,6 +908,25 @@ ${dayPanelsHtml}
 
   const scriptJs = `
 (function () {
+  var totalTasks = ${JSON.stringify(input.task_stats.total)};
+  var doneTasks = ${JSON.stringify(input.task_stats.done)};
+  var urgentTasks = ${JSON.stringify(input.task_stats.urgent)};
+
+  function syncMetricDisplay() {
+    var pct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+    var progEl = document.querySelector('[data-metric-progress]');
+    var pctEl = document.querySelector('[data-metric-pct]');
+    var barEl = document.querySelector('[data-metric-bar]');
+    var urgEl = document.querySelector('[data-metric-urgent]');
+    if (progEl) progEl.textContent = doneTasks + ' / ' + totalTasks + ' เสร็จแล้ว';
+    if (pctEl) pctEl.textContent = pct + '%';
+    if (barEl) {
+      barEl.style.width = pct + '%';
+      barEl.classList.toggle('is-ok', pct === 100);
+    }
+    if (urgEl) urgEl.textContent = Math.max(0, urgentTasks) + ' รายการ';
+  }
+
   var out = document.getElementById('utility-output');
   var applyRow = document.getElementById('apply-row');
   var btnSyncDry = document.getElementById('btn-sync-dry');
@@ -499,88 +937,102 @@ ${dayPanelsHtml}
   var btnMorningApply = document.getElementById('btn-morning-apply');
 
   function showOut(text) {
+    if (!out) return;
     out.style.display = 'block';
     out.textContent = text;
   }
   function showApply(which) {
+    if (!applyRow) return;
     applyRow.style.display = 'flex';
     btnSyncApply.style.display = which === 'sync' ? 'inline-flex' : 'none';
     btnDriveApply.style.display = which === 'drive' ? 'inline-flex' : 'none';
     btnMorningApply.style.display = which === 'morning' ? 'inline-flex' : 'none';
   }
 
-  btnSyncDry.addEventListener('click', async function () {
-    btnSyncDry.disabled = true;
-    try {
-      var d = await apiPost('/api/sync/calendar', { dry_run: true });
-      var changes = (d.actions || []).filter(function (a) { return a.action !== 'skip'; });
-      var lines = ['[Calendar Dry-Run] created=' + d.created + ' updated=' + d.updated + ' deleted=' + d.deleted + ' skipped=' + d.skipped];
-      changes.slice(0, 8).forEach(function (a) { lines.push('- [' + a.action.toUpperCase() + '] ' + a.summary); });
-      if (changes.length > 8) lines.push('... และอีก ' + (changes.length - 8) + ' รายการ');
-      showOut(lines.join('\\n'));
-      showApply('sync');
-    } catch (e) { showOut('Error: ' + e.message); }
-    finally { btnSyncDry.disabled = false; }
-  });
+  if (btnSyncDry) {
+    btnSyncDry.addEventListener('click', async function () {
+      btnSyncDry.disabled = true;
+      try {
+        var d = await apiPost('/api/sync/calendar', { dry_run: true });
+        var changes = (d.actions || []).filter(function (a) { return a.action !== 'skip'; });
+        var lines = ['[Calendar Dry-Run] created=' + d.created + ' updated=' + d.updated + ' deleted=' + d.deleted + ' skipped=' + d.skipped];
+        changes.slice(0, 8).forEach(function (a) { lines.push('- [' + a.action.toUpperCase() + '] ' + a.summary); });
+        if (changes.length > 8) lines.push('... และอีก ' + (changes.length - 8) + ' รายการ');
+        showOut(lines.join('\\n'));
+        showApply('sync');
+      } catch (e) { showOut('Error: ' + e.message); }
+      finally { btnSyncDry.disabled = false; }
+    });
+  }
 
-  btnSyncApply.addEventListener('click', async function () {
-    btnSyncApply.disabled = true;
-    try {
-      var d = await apiPost('/api/sync/calendar', { dry_run: false });
-      showOut('[Calendar APPLIED] created=' + d.created + ' updated=' + d.updated + ' deleted=' + d.deleted + ' skipped=' + d.skipped);
-      btnSyncApply.style.display = 'none';
-      showToast('ซิงก์ Google Calendar สำเร็จ');
-    } catch (e) { showOut('Error: ' + e.message); }
-    finally { btnSyncApply.disabled = false; }
-  });
+  if (btnSyncApply) {
+    btnSyncApply.addEventListener('click', async function () {
+      btnSyncApply.disabled = true;
+      try {
+        var d = await apiPost('/api/sync/calendar', { dry_run: false });
+        showOut('[Calendar APPLIED] created=' + d.created + ' updated=' + d.updated + ' deleted=' + d.deleted + ' skipped=' + d.skipped);
+        btnSyncApply.style.display = 'none';
+        showToast('ซิงก์ Google Calendar สำเร็จ');
+      } catch (e) { showOut('Error: ' + e.message); }
+      finally { btnSyncApply.disabled = false; }
+    });
+  }
 
-  btnDriveDry.addEventListener('click', async function () {
-    btnDriveDry.disabled = true;
-    try {
-      var d = await apiPost('/api/sync/drive', { dry_run: true });
-      var lines = ['[Drive Dry-Run] folders=' + d.checked_folders + ' new_files=' + d.total_new_files];
-      (d.folders || []).forEach(function (f) {
-        (f.new_files || []).forEach(function (file) { lines.push('- [' + f.course_code + '] ' + file.name); });
-      });
-      showOut(lines.join('\\n'));
-      showApply('drive');
-    } catch (e) { showOut('Error: ' + e.message); }
-    finally { btnDriveDry.disabled = false; }
-  });
+  if (btnDriveDry) {
+    btnDriveDry.addEventListener('click', async function () {
+      btnDriveDry.disabled = true;
+      try {
+        var d = await apiPost('/api/sync/drive', { dry_run: true });
+        var lines = ['[Drive Dry-Run] folders=' + d.checked_folders + ' new_files=' + d.total_new_files];
+        (d.folders || []).forEach(function (f) {
+          (f.new_files || []).forEach(function (file) { lines.push('- [' + f.course_code + '] ' + file.name); });
+        });
+        showOut(lines.join('\\n'));
+        showApply('drive');
+      } catch (e) { showOut('Error: ' + e.message); }
+      finally { btnDriveDry.disabled = false; }
+    });
+  }
 
-  btnDriveApply.addEventListener('click', async function () {
-    btnDriveApply.disabled = true;
-    try {
-      var d = await apiPost('/api/sync/drive', { dry_run: false });
-      showOut('[Drive APPLIED] new_files=' + d.total_new_files + ' resources=' + d.resources_upserted + ' notifications=' + d.notifications_sent);
-      btnDriveApply.style.display = 'none';
-      showToast('ตรวจ Drive สำเร็จ');
-    } catch (e) { showOut('Error: ' + e.message); }
-    finally { btnDriveApply.disabled = false; }
-  });
+  if (btnDriveApply) {
+    btnDriveApply.addEventListener('click', async function () {
+      btnDriveApply.disabled = true;
+      try {
+        var d = await apiPost('/api/sync/drive', { dry_run: false });
+        showOut('[Drive APPLIED] new_files=' + d.total_new_files + ' resources=' + d.resources_upserted + ' notifications=' + d.notifications_sent);
+        btnDriveApply.style.display = 'none';
+        showToast('ตรวจ Drive สำเร็จ');
+      } catch (e) { showOut('Error: ' + e.message); }
+      finally { btnDriveApply.disabled = false; }
+    });
+  }
 
-  btnMorningDry.addEventListener('click', async function () {
-    btnMorningDry.disabled = true;
-    try {
-      var d = await apiPost('/api/notify/run', { mode: 'morning', dry_run: true });
-      var preview = (d.messages || []).map(function (m) { return m.text; }).join('\\n---\\n');
-      var warn = (d.warnings || []).length ? ('\\n[Warning] ' + d.warnings.join('; ')) : '';
-      showOut((preview || 'ไม่มีข้อความ') + warn);
-      showApply('morning');
-    } catch (e) { showOut('Error: ' + e.message); }
-    finally { btnMorningDry.disabled = false; }
-  });
+  if (btnMorningDry) {
+    btnMorningDry.addEventListener('click', async function () {
+      btnMorningDry.disabled = true;
+      try {
+        var d = await apiPost('/api/notify/run', { mode: 'morning', dry_run: true });
+        var preview = (d.messages || []).map(function (m) { return m.text; }).join('\\n---\\n');
+        var warn = (d.warnings || []).length ? ('\\n[Warning] ' + d.warnings.join('; ')) : '';
+        showOut((preview || 'ไม่มีข้อความ') + warn);
+        showApply('morning');
+      } catch (e) { showOut('Error: ' + e.message); }
+      finally { btnMorningDry.disabled = false; }
+    });
+  }
 
-  btnMorningApply.addEventListener('click', async function () {
-    btnMorningApply.disabled = true;
-    try {
-      var d = await apiPost('/api/notify/run', { mode: 'morning', dry_run: false });
-      showOut('[Morning Sent] sent=' + d.sent_count + ' skipped_dup=' + d.skipped_duplicate_count + ((d.warnings || []).length ? (' | ' + d.warnings.join('; ')) : ''));
-      btnMorningApply.style.display = 'none';
-      showToast('ส่ง Morning Digest แล้ว');
-    } catch (e) { showOut('Error: ' + e.message); }
-    finally { btnMorningApply.disabled = false; }
-  });
+  if (btnMorningApply) {
+    btnMorningApply.addEventListener('click', async function () {
+      btnMorningApply.disabled = true;
+      try {
+        var d = await apiPost('/api/notify/run', { mode: 'morning', dry_run: false });
+        showOut('[Morning Sent] sent=' + d.sent_count + ' skipped_dup=' + d.skipped_duplicate_count + ((d.warnings || []).length ? (' | ' + d.warnings.join('; ')) : ''));
+        btnMorningApply.style.display = 'none';
+        showToast('ส่ง Morning Digest แล้ว');
+      } catch (e) { showOut('Error: ' + e.message); }
+      finally { btnMorningApply.disabled = false; }
+    });
+  }
 
   var alertForm = document.getElementById('custom-alert-form');
   if (alertForm) {
@@ -603,6 +1055,36 @@ ${dayPanelsHtml}
     });
   }
 
+  var quickTaskDialog = document.getElementById('quick-task-dialog');
+  var quickTaskForm = document.getElementById('dash-quick-task-form');
+  if (quickTaskForm) {
+    quickTaskForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var fd = new FormData(quickTaskForm);
+      var dueDate = String(fd.get('due_date') || '').trim();
+      var dueTime = String(fd.get('due_time') || '23:59').trim();
+      var weightRaw = String(fd.get('weight_pct') || '').trim();
+      var payload = {
+        title: String(fd.get('title') || '').trim(),
+        type: String(fd.get('type') || 'assignment'),
+        status: 'todo',
+        priority: String(fd.get('priority') || 'medium'),
+        course_code: String(fd.get('course_code') || '').trim() || null,
+        project_id: String(fd.get('project_id') || '').trim() || null,
+        due_at: dueDate ? (dueDate + 'T' + (dueTime || '23:59') + ':00+07:00') : null,
+        weight_pct: weightRaw ? Number(weightRaw) : null,
+        notes: String(fd.get('notes') || '').trim() || null
+      };
+      try {
+        await apiPost('/api/tasks', payload);
+        if (quickTaskDialog) quickTaskDialog.close();
+        showToast('เพิ่มงานเรียบร้อย');
+        window.location.reload();
+      } catch (e) { showToast('เพิ่มงานไม่สำเร็จ: ' + e.message); }
+    });
+  }
+
+  var addSessionDialog = document.getElementById('add-session-dialog');
   var addSessionForm = document.getElementById('add-session-form');
   if (addSessionForm) {
     addSessionForm.addEventListener('submit', async function (ev) {
@@ -620,10 +1102,45 @@ ${dayPanelsHtml}
       };
       try {
         await apiPost('/api/sessions', payload);
+        if (addSessionDialog) addSessionDialog.close();
         showToast('บันทึกคาบเรียนเรียบร้อย');
         window.location.reload();
       } catch (e) { showToast('บันทึกไม่สำเร็จ: ' + e.message); }
     });
+  }
+
+  async function toggleDashTask(toggleBtn, showUndo) {
+    var taskId = toggleBtn.getAttribute('data-toggle-task');
+    var row = toggleBtn.closest('[data-dash-task-row]');
+    var wasDone = row ? row.classList.contains('is-done') : false;
+    var isUrgentRow = row && row.getAttribute('data-urgent') === '1';
+    toggleBtn.disabled = true;
+    try {
+      var data = await apiPost('/api/tasks/' + encodeURIComponent(taskId) + '/toggle', {});
+      var isDone = data.task && data.task.status === 'done';
+      if (row) {
+        row.classList.toggle('is-done', isDone);
+        toggleBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
+      }
+      if (isDone !== wasDone) {
+        doneTasks += isDone ? 1 : -1;
+        if (isUrgentRow) urgentTasks += isDone ? -1 : 1;
+        syncMetricDisplay();
+      }
+      if (showUndo) {
+        showToast(isDone ? 'ติ๊กงานเสร็จแล้ว' : 'ย้อนกลับเป็นค้างทำ', {
+          undoLabel: 'เลิกทำ',
+          durationMs: 8000,
+          onUndo: function () { toggleDashTask(toggleBtn, false); }
+        });
+      } else {
+        showToast('ย้อนกลับสถานะแล้ว');
+      }
+    } catch (e) {
+      showToast('ผิดพลาด: ' + e.message);
+    } finally {
+      toggleBtn.disabled = false;
+    }
   }
 
   var ovDialog = document.getElementById('override-dialog');
@@ -637,33 +1154,43 @@ ${dayPanelsHtml}
       return;
     }
 
+    var openTaskBtn = ev.target.closest('[data-open-quick-task]');
+    if (openTaskBtn && quickTaskDialog) {
+      quickTaskDialog.showModal();
+      return;
+    }
+
+    var openSessBtn = ev.target.closest('[data-open-add-session]');
+    if (openSessBtn && addSessionDialog && addSessionForm) {
+      var presetDate = openSessBtn.getAttribute('data-open-add-session');
+      if (presetDate && addSessionForm.elements.date) {
+        addSessionForm.elements.date.value = presetDate;
+      }
+      addSessionDialog.showModal();
+      return;
+    }
+
+    var toggleBtn = ev.target.closest('[data-toggle-task]');
+    if (toggleBtn) {
+      toggleDashTask(toggleBtn, true);
+      return;
+    }
+
     var ovBtn = ev.target.closest('[data-open-override]');
     if (ovBtn && ovDialog && ovForm) {
       ovForm.elements.course_code.value = ovBtn.getAttribute('data-course') || '';
       ovForm.elements.date.value = ovBtn.getAttribute('data-date') || '';
       ovForm.elements.status.value = ovBtn.getAttribute('data-status') || 'class';
       ovForm.elements.override_note.value = ovBtn.getAttribute('data-note') || '';
-      ovMeta.textContent = (ovBtn.getAttribute('data-course') || '') + ' (' + (ovBtn.getAttribute('data-date') || '') + ') — ' + (ovBtn.getAttribute('data-title') || '');
+      ovMeta.textContent = (ovBtn.getAttribute('data-course') || '') + ' (' + (ovBtn.getAttribute('data-date') || '') + ') ' + (ovBtn.getAttribute('data-title') || '');
       ovDialog.showModal();
       return;
     }
 
     var delBtn = ev.target.closest('[data-delete-session]');
     if (delBtn) {
+      if (!armTwoStepButton(delBtn, 'ยืนยันลบ?')) return;
       var sid = delBtn.getAttribute('data-delete-session');
-      if (delBtn.getAttribute('data-armed') !== '1') {
-        delBtn.setAttribute('data-armed', '1');
-        delBtn.classList.remove('btn-ghost', 'btn-icon');
-        delBtn.classList.add('btn-danger', 'btn-sm');
-        delBtn.textContent = 'ยืนยันลบ?';
-        setTimeout(function () {
-          if (delBtn.isConnected && delBtn.getAttribute('data-armed') === '1') {
-            delBtn.removeAttribute('data-armed');
-            window.location.reload();
-          }
-        }, 4000);
-        return;
-      }
       delBtn.disabled = true;
       try {
         await apiPost('/api/sessions/delete', { id: sid });
@@ -697,9 +1224,9 @@ ${dayPanelsHtml}
 })();`;
 
   return renderLayout({
-    title: "สัปดาห์นี้",
+    title: "ภาพรวมการเรียน",
     activeTab: "week",
-    pendingProposalsCount: input.pendingProposalsCount,
+    pendingProposalsCount: input.pending_proposals_count,
     todayLabel: input.today,
     authenticated: true,
     bodyHtml,
@@ -761,7 +1288,8 @@ function renderTaskRowHtml(t: TaskOverviewItem): string {
     ? `<div class="muted small" style="margin-top:4px">${escapeHtml(t.notes)}</div>`
     : "";
 
-  const searchBlob = `${t.title} ${t.course_code ?? ""} ${t.project_id ?? ""} ${t.notes ?? ""} ${t.type}`.toLowerCase();
+  const searchBlob =
+    `${t.title} ${t.course_code ?? ""} ${t.project_id ?? ""} ${t.notes ?? ""} ${t.type}`.toLowerCase();
   const dueDatePart = t.due_at ? extractBangkokDate(t.due_at) : "";
   const dueTimePart = t.due_at ? t.due_at.slice(11, 16) : "";
 
@@ -804,7 +1332,8 @@ function renderTaskRowHtml(t: TaskOverviewItem): string {
 }
 
 export function renderTasksPage(input: TasksPageInput): string {
-  const isAll = !input.activeCourse && !input.viewProjects && !input.viewReminders;
+  const isAll =
+    !input.activeCourse && !input.viewProjects && !input.viewReminders;
   const pillsHtml = [
     `<a class="pill${isAll ? " active" : ""}" href="/tasks">ทั้งหมด</a>`,
     `<a class="pill${input.viewReminders ? " active" : ""}" href="/tasks?view=reminders">${icons.bell(14)}<span>เตือนความจำ</span></a>`,
@@ -875,7 +1404,7 @@ export function renderTasksPage(input: TasksPageInput): string {
   </div>
   <div class="meta-row">
     ${p.course_code ? `<span class="badge badge-class">${escapeHtml(p.course_code)}</span>` : ""}
-    ${p.next_milestone ? `<span>Next: ${escapeHtml(p.next_milestone)}</span>` : ""}
+    ${p.next_milestone ? `<span>เป้าหมาย: ${escapeHtml(p.next_milestone)}</span>` : ""}
     ${repo}
   </div>
 </div>`;
@@ -891,7 +1420,10 @@ export function renderTasksPage(input: TasksPageInput): string {
 <div class="page-head">
   <div>
     <h1 class="page-title">งานและเตือนความจำ</h1>
-    <p class="page-subtitle">ค้าง ${escapeHtml(openTotal)} รายการ · เสร็จแล้ว ${escapeHtml(doneTasks.length)} รายการ</p>
+    <p class="page-subtitle">
+      <span id="tasks-open-summary">ค้าง ${escapeHtml(openTotal)} รายการ</span>
+      <span id="tasks-done-summary">เสร็จแล้ว ${escapeHtml(doneTasks.length)} รายการ</span>
+    </p>
   </div>
 </div>
 
@@ -900,6 +1432,7 @@ export function renderTasksPage(input: TasksPageInput): string {
     ${icons.search(15)}
     <input type="search" id="task-search" placeholder="ค้นหางาน รหัสวิชา หรือโน้ต..." aria-label="ค้นหางาน">
   </div>
+  <span id="search-match-count" class="filter-count-pill" style="display:none"></span>
 </div>
 
 <div class="pills" role="navigation" aria-label="กรองรายการงาน">${pillsHtml}</div>
@@ -907,7 +1440,7 @@ export function renderTasksPage(input: TasksPageInput): string {
 <details class="disclosure" id="quick-add-box">
   <summary>
     <span class="panel-title">${icons.plus(16)}<span>เพิ่มงานหรือตั้งเตือนความจำ</span></span>
-    ${icons.chevronDown(15)}
+    <span class="chev">${icons.chevronDown(15)}</span>
   </summary>
   <div class="disclosure-body">
     <form id="quick-add-form" class="form-grid">
@@ -954,11 +1487,18 @@ export function renderTasksPage(input: TasksPageInput): string {
   </div>
 </details>
 
+<div id="search-empty-box" class="panel" style="display:none">
+  <div class="empty-state">
+    <span id="search-empty-text">ไม่พบงานที่ตรงกับคำค้นหา</span>
+    <button type="button" class="btn btn-sm" id="btn-clear-search">ล้างคำค้น</button>
+  </div>
+</div>
+
 ${projectsOverviewHtml}
 
 <div class="section-heading">
   <span>ด่วน / เกินกำหนด (≤ 72 ชม.)</span>
-  <span class="tabular">${escapeHtml(urgentTasks.length)}</span>
+  <span class="tabular" id="urgent-section-count">${escapeHtml(urgentTasks.length)}</span>
 </div>
 <div class="panel" id="urgent-list">
   <div class="row-list">
@@ -968,7 +1508,7 @@ ${projectsOverviewHtml}
 
 <div class="section-heading">
   <span>กำลังจะถึง</span>
-  <span class="tabular">${escapeHtml(upcomingTasks.length)}</span>
+  <span class="tabular" id="upcoming-section-count">${escapeHtml(upcomingTasks.length)}</span>
 </div>
 <div class="panel" id="upcoming-list">
   <div class="row-list">
@@ -979,16 +1519,16 @@ ${projectsOverviewHtml}
 <details class="disclosure">
   <summary>
     <span class="panel-title"><span>เสร็จแล้ว</span><span class="badge badge-ok tabular" id="done-count">${escapeHtml(doneTasks.length)}</span></span>
-    ${icons.chevronDown(15)}
+    <span class="chev">${icons.chevronDown(15)}</span>
   </summary>
   <div class="row-list" id="done-list">
     ${doneTasks.length === 0 ? `<div class="row-item muted small">ยังไม่มีงานที่เสร็จแล้ว</div>` : doneTasks.map(renderTaskRowHtml).join("\n")}
   </div>
 </details>
 
-<dialog class="modal" id="edit-task-dialog" aria-labelledby="edit-task-title">
+<dialog class="modal" id="edit-task-dialog" closedby="any" aria-labelledby="edit-task-title">
   <div class="panel-head">
-    <span class="panel-title" id="edit-task-title">แก้ไขงาน / เตือนความจำ</span>
+    <h1 class="panel-title" id="edit-task-title">แก้ไขงาน / เตือนความจำ</h1>
     <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="edit-task-dialog" aria-label="ปิดหน้าต่าง">${icons.x(16)}</button>
   </div>
   <form id="edit-task-form" class="panel-body form-grid">
@@ -996,7 +1536,7 @@ ${projectsOverviewHtml}
     <input type="hidden" name="status">
     <label class="field form-full">
       <span>ชื่องาน</span>
-      <input type="text" name="title" required>
+      <input type="text" name="title" required autofocus>
     </label>
     <label class="field">
       <span>ประเภท</span>
@@ -1039,15 +1579,103 @@ ${projectsOverviewHtml}
 
   const scriptJs = `
 (function () {
+  var openCount = ${JSON.stringify(openTotal)};
+  var doneCount = ${JSON.stringify(doneTasks.length)};
+
+  function syncTaskCounts() {
+    var openEl = document.getElementById('tasks-open-summary');
+    var doneEl = document.getElementById('tasks-done-summary');
+    var doneBadge = document.getElementById('done-count');
+    if (openEl) openEl.textContent = 'ค้าง ' + Math.max(0, openCount) + ' รายการ';
+    if (doneEl) doneEl.textContent = 'เสร็จแล้ว ' + Math.max(0, doneCount) + ' รายการ';
+    if (doneBadge) doneBadge.textContent = String(Math.max(0, doneCount));
+  }
+
   var searchInput = document.getElementById('task-search');
-  if (searchInput) {
-    searchInput.addEventListener('input', function () {
-      var q = searchInput.value.trim().toLowerCase();
-      document.querySelectorAll('[data-task-row]').forEach(function (row) {
-        var hay = row.getAttribute('data-search') || '';
-        row.style.display = (!q || hay.indexOf(q) !== -1) ? '' : 'none';
-      });
+  var matchCountEl = document.getElementById('search-match-count');
+  var emptyBox = document.getElementById('search-empty-box');
+  var emptyText = document.getElementById('search-empty-text');
+  var clearBtn = document.getElementById('btn-clear-search');
+
+  function applySearchFilter(syncUrl) {
+    if (!searchInput) return;
+    var q = searchInput.value.trim().toLowerCase();
+    var rows = document.querySelectorAll('[data-task-row]');
+    var total = rows.length;
+    var shown = 0;
+    rows.forEach(function (row) {
+      var hay = row.getAttribute('data-search') || '';
+      var match = !q || hay.indexOf(q) !== -1;
+      row.style.display = match ? '' : 'none';
+      if (match) shown += 1;
     });
+    if (matchCountEl) {
+      if (q) {
+        matchCountEl.textContent = 'แสดง ' + shown + ' จาก ' + total;
+        matchCountEl.style.display = 'inline-block';
+      } else {
+        matchCountEl.style.display = 'none';
+      }
+    }
+    if (emptyBox) {
+      emptyBox.style.display = q && shown === 0 ? 'block' : 'none';
+      if (emptyText && q) emptyText.textContent = 'ไม่พบงานที่ตรงกับ "' + searchInput.value.trim() + '"';
+    }
+    if (syncUrl && window.history && window.history.replaceState) {
+      var u = new URL(window.location.href);
+      if (q) u.searchParams.set('q', searchInput.value.trim());
+      else u.searchParams.delete('q');
+      window.history.replaceState(null, '', u.toString());
+    }
+  }
+
+  if (searchInput) {
+    var initQ = new URLSearchParams(window.location.search).get('q');
+    if (initQ) {
+      searchInput.value = initQ;
+      applySearchFilter(false);
+    }
+    searchInput.addEventListener('input', function () { applySearchFilter(true); });
+  }
+  if (clearBtn && searchInput) {
+    clearBtn.addEventListener('click', function () {
+      searchInput.value = '';
+      applySearchFilter(true);
+      searchInput.focus();
+    });
+  }
+
+  async function toggleTaskRow(toggleBtn, showUndo) {
+    var taskId = toggleBtn.getAttribute('data-toggle-task');
+    var row = toggleBtn.closest('[data-task-row]');
+    var wasDone = row ? row.classList.contains('is-done') : false;
+    toggleBtn.disabled = true;
+    try {
+      var data = await apiPost('/api/tasks/' + encodeURIComponent(taskId) + '/toggle', {});
+      var isDone = data.task && data.task.status === 'done';
+      if (row) {
+        row.classList.toggle('is-done', isDone);
+        toggleBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
+      }
+      if (isDone !== wasDone) {
+        doneCount += isDone ? 1 : -1;
+        openCount += isDone ? -1 : 1;
+        syncTaskCounts();
+      }
+      if (showUndo) {
+        showToast(isDone ? 'ติ๊กเสร็จแล้ว' : 'ย้อนกลับเป็นค้างทำ', {
+          undoLabel: 'เลิกทำ',
+          durationMs: 8000,
+          onUndo: function () { toggleTaskRow(toggleBtn, false); }
+        });
+      } else {
+        showToast('ย้อนกลับสถานะแล้ว');
+      }
+    } catch (e) {
+      showToast('ผิดพลาด: ' + e.message);
+    } finally {
+      toggleBtn.disabled = false;
+    }
   }
 
   var editDialog = document.getElementById('edit-task-dialog');
@@ -1063,22 +1691,7 @@ ${projectsOverviewHtml}
 
     var toggleBtn = ev.target.closest('[data-toggle-task]');
     if (toggleBtn) {
-      var taskId = toggleBtn.getAttribute('data-toggle-task');
-      var row = toggleBtn.closest('[data-task-row]');
-      toggleBtn.disabled = true;
-      try {
-        var data = await apiPost('/api/tasks/' + encodeURIComponent(taskId) + '/toggle', {});
-        var isDone = data.task && data.task.status === 'done';
-        if (row) {
-          row.classList.toggle('is-done', isDone);
-          toggleBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
-        }
-        showToast(isDone ? 'ติ๊กเสร็จแล้ว' : 'ย้อนกลับเป็นค้างทำ');
-      } catch (e) {
-        showToast('ผิดพลาด: ' + e.message);
-      } finally {
-        toggleBtn.disabled = false;
-      }
+      toggleTaskRow(toggleBtn, true);
       return;
     }
 
@@ -1101,24 +1714,18 @@ ${projectsOverviewHtml}
 
     var delBtn = ev.target.closest('[data-delete-task]');
     if (delBtn) {
+      if (!armTwoStepButton(delBtn, 'ยืนยันลบ?')) return;
       var tid = delBtn.getAttribute('data-delete-task');
-      if (delBtn.getAttribute('data-armed') !== '1') {
-        delBtn.setAttribute('data-armed', '1');
-        delBtn.classList.remove('btn-ghost', 'btn-icon');
-        delBtn.classList.add('btn-danger', 'btn-sm');
-        delBtn.textContent = 'ยืนยันลบ?';
-        setTimeout(function () {
-          if (delBtn.isConnected && delBtn.getAttribute('data-armed') === '1') {
-            window.location.reload();
-          }
-        }, 4000);
-        return;
-      }
       delBtn.disabled = true;
       try {
         await apiPost('/api/tasks/' + encodeURIComponent(tid) + '/delete', {});
         var trow = delBtn.closest('[data-task-row]');
-        if (trow) trow.remove();
+        if (trow) {
+          var wasDone = trow.classList.contains('is-done');
+          trow.remove();
+          if (wasDone) doneCount -= 1; else openCount -= 1;
+          syncTaskCounts();
+        }
         showToast('ลบงานเรียบร้อย');
       } catch (e) {
         delBtn.disabled = false;
@@ -1221,7 +1828,8 @@ export function renderCoursesHubPage(input: CoursesHubPageInput): string {
   const projectSelectOptions = [
     `<option value="">— ไม่ระบุโปรเจกต์ —</option>`,
     ...input.projects.map(
-      (p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`,
+      (p) =>
+        `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`,
     ),
   ].join("");
 
@@ -1268,7 +1876,7 @@ export function renderCoursesHubPage(input: CoursesHubPageInput): string {
       </div>
     </div>
     <div class="row-actions">
-      <button type="button" class="btn btn-ghost btn-icon" data-delete-course="${escapeHtml(c.code)}" aria-label="ลบวิชา ${escapeHtml(c.code)}" title="ลบวิชา">${icons.trash(15)}</button>
+      <button type="button" class="btn btn-ghost btn-icon" data-delete-course="${escapeHtml(c.code)}" data-course-name="${escapeHtml(c.name)}" aria-label="ลบวิชา ${escapeHtml(c.code)}" title="ลบวิชา">${icons.trash(15)}</button>
     </div>
   </div>
 </div>`;
@@ -1279,7 +1887,7 @@ export function renderCoursesHubPage(input: CoursesHubPageInput): string {
 <details class="disclosure">
   <summary>
     <span class="panel-title">${icons.plus(16)}<span>เพิ่มหรือแก้ไขรายวิชา</span></span>
-    ${icons.chevronDown(15)}
+    <span class="chev">${icons.chevronDown(15)}</span>
   </summary>
   <div class="disclosure-body">
     <form id="course-form" class="form-grid">
@@ -1349,13 +1957,13 @@ export function renderCoursesHubPage(input: CoursesHubPageInput): string {
       </div>
       <div class="item-title">${escapeHtml(p.name)}</div>
       <div class="meta-row">
-        ${p.next_milestone ? `<span>Next: ${escapeHtml(p.next_milestone)}</span>` : ""}
+        ${p.next_milestone ? `<span>เป้าหมาย: ${escapeHtml(p.next_milestone)}</span>` : ""}
         ${repo}
       </div>
       ${p.notes ? `<div class="muted small" style="margin-top:4px">${escapeHtml(p.notes)}</div>` : ""}
     </div>
     <div class="row-actions">
-      <button type="button" class="btn btn-ghost btn-icon" data-delete-project="${escapeHtml(p.id)}" aria-label="ลบโปรเจกต์ ${escapeHtml(p.name)}" title="ลบโปรเจกต์">${icons.trash(15)}</button>
+      <button type="button" class="btn btn-ghost btn-icon" data-delete-project="${escapeHtml(p.id)}" data-project-name="${escapeHtml(p.name)}" aria-label="ลบโปรเจกต์ ${escapeHtml(p.name)}" title="ลบโปรเจกต์">${icons.trash(15)}</button>
     </div>
   </div>
 </div>`;
@@ -1366,7 +1974,7 @@ export function renderCoursesHubPage(input: CoursesHubPageInput): string {
 <details class="disclosure">
   <summary>
     <span class="panel-title">${icons.plus(16)}<span>เพิ่มหรือแก้ไขโปรเจกต์</span></span>
-    ${icons.chevronDown(15)}
+    <span class="chev">${icons.chevronDown(15)}</span>
   </summary>
   <div class="disclosure-body">
     <form id="project-form" class="form-grid">
@@ -1456,7 +2064,7 @@ export function renderCoursesHubPage(input: CoursesHubPageInput): string {
 <details class="disclosure">
   <summary>
     <span class="panel-title">${icons.link(16)}<span>เพิ่มลิงก์เอกสาร / โน้ต</span></span>
-    ${icons.chevronDown(15)}
+    <span class="chev">${icons.chevronDown(15)}</span>
   </summary>
   <div class="disclosure-body">
     <form id="resource-form" class="form-grid">
@@ -1493,7 +2101,7 @@ export function renderCoursesHubPage(input: CoursesHubPageInput): string {
 <details class="disclosure">
   <summary>
     <span class="panel-title">${icons.cloud(16)}<span>เพิ่มโฟลเดอร์ Google Drive ที่เฝ้าดูไฟล์ใหม่</span></span>
-    ${icons.chevronDown(15)}
+    <span class="chev">${icons.chevronDown(15)}</span>
   </summary>
   <div class="disclosure-body">
     <form id="watch-form" class="form-grid">
@@ -1590,18 +2198,7 @@ ${sectionHtml}`;
   }, 'เพิ่มโฟลเดอร์ติดตามแล้ว');
 
   async function handleTwoStepDelete(btn, endpoint, payload, okMsg) {
-    if (btn.getAttribute('data-armed') !== '1') {
-      btn.setAttribute('data-armed', '1');
-      btn.classList.remove('btn-ghost', 'btn-icon');
-      btn.classList.add('btn-danger', 'btn-sm');
-      btn.textContent = 'ยืนยันลบ?';
-      setTimeout(function () {
-        if (btn.isConnected && btn.getAttribute('data-armed') === '1') {
-          window.location.reload();
-        }
-      }, 4000);
-      return;
-    }
+    if (!armTwoStepButton(btn, 'ยืนยันลบ?')) return;
     btn.disabled = true;
     try {
       await apiPost(endpoint, payload);
@@ -1614,19 +2211,53 @@ ${sectionHtml}`;
     }
   }
 
-  document.addEventListener('click', function (ev) {
+  document.addEventListener('click', async function (ev) {
     var dc = ev.target.closest('[data-delete-course]');
     if (dc) {
       var code = dc.getAttribute('data-delete-course');
-      handleTwoStepDelete(dc, '/api/courses/' + encodeURIComponent(code) + '/delete', {}, 'ลบรายวิชาแล้ว');
+      var cname = dc.getAttribute('data-course-name') || code;
+      var ok = await confirmDestructive({
+        title: 'ลบรายวิชา ' + code + '?',
+        body: 'การลบรายวิชา "' + cname + '" จะลบคาบเรียนและโฟลเดอร์ Drive ที่ผูกกับวิชานี้ทั้งหมด และไม่สามารถย้อนกลับได้',
+        confirmLabel: 'ลบรายวิชา'
+      });
+      if (!ok) return;
+      dc.disabled = true;
+      try {
+        await apiPost('/api/courses/' + encodeURIComponent(code) + '/delete', {});
+        var crow = dc.closest('.row-item');
+        if (crow) crow.remove();
+        showToast('ลบรายวิชาแล้ว');
+      } catch (e) {
+        dc.disabled = false;
+        showToast('ลบไม่สำเร็จ: ' + e.message);
+      }
       return;
     }
+
     var dp = ev.target.closest('[data-delete-project]');
     if (dp) {
       var pid = dp.getAttribute('data-delete-project');
-      handleTwoStepDelete(dp, '/api/projects/' + encodeURIComponent(pid) + '/delete', {}, 'ลบโปรเจกต์แล้ว');
+      var pname = dp.getAttribute('data-project-name') || pid;
+      var okProj = await confirmDestructive({
+        title: 'ลบโปรเจกต์ ' + pname + '?',
+        body: 'โปรเจกต์ "' + pname + '" จะถูกลบถาวร (งานที่เคยผูกไว้จะยังอยู่แต่ไม่เชื่อมกับโปรเจกต์นี้)',
+        confirmLabel: 'ลบโปรเจกต์'
+      });
+      if (!okProj) return;
+      dp.disabled = true;
+      try {
+        await apiPost('/api/projects/' + encodeURIComponent(pid) + '/delete', {});
+        var prow = dp.closest('.row-item');
+        if (prow) prow.remove();
+        showToast('ลบโปรเจกต์แล้ว');
+      } catch (e) {
+        dp.disabled = false;
+        showToast('ลบไม่สำเร็จ: ' + e.message);
+      }
       return;
     }
+
     var dr = ev.target.closest('[data-delete-resource]');
     if (dr) {
       var rid = dr.getAttribute('data-delete-resource');
@@ -1678,6 +2309,25 @@ function renderProposalCardHtml(p: IngestProposalRow): string {
         ? `<span class="badge badge-ok">APPLIED</span>`
         : `<span class="badge badge-danger">${escapeHtml(p.status.toUpperCase())}</span>`;
 
+  const summaryChips: string[] = [];
+  if (diff) {
+    if (diff.counts.create > 0) {
+      summaryChips.push(
+        `<span class="badge badge-ok tabular">+${escapeHtml(diff.counts.create)} create</span>`,
+      );
+    }
+    if (diff.counts.update > 0) {
+      summaryChips.push(
+        `<span class="badge badge-class tabular">~${escapeHtml(diff.counts.update)} update</span>`,
+      );
+    }
+    if (diff.counts.protected_done_status > 0) {
+      summaryChips.push(
+        `<span class="badge badge-warn tabular">${escapeHtml(diff.counts.protected_done_status)} protected</span>`,
+      );
+    }
+  }
+
   const protectedWarning =
     diff && diff.counts.protected_done_status > 0
       ? `<div class="notice-box notice-warn">${icons.alert(16)}<span>protected_done_status: พบ ${escapeHtml(diff.counts.protected_done_status)} งานที่เสร็จแล้ว (done) ระบบจะไม่ย้อนกลับเป็น todo</span></div>`
@@ -1685,7 +2335,7 @@ function renderProposalCardHtml(p: IngestProposalRow): string {
 
   const diffRows =
     diff && diff.entries.length > 0
-      ? `<div class="table-wrap"><table class="diff-table">
+      ? `<div class="table-wrap" role="region" tabindex="0" aria-label="ตารางเปรียบเทียบการเปลี่ยนแปลง"><table class="diff-table">
   <thead>
     <tr><th>การเปลี่ยน</th><th>รายการ</th><th>รายละเอียด (before → after)</th></tr>
   </thead>
@@ -1707,7 +2357,7 @@ function renderProposalCardHtml(p: IngestProposalRow): string {
             : entry.changes
                 .map(
                   (c) =>
-                    `<div><span class="mono">${escapeHtml(c.field)}</span>: <span class="muted">${escapeHtml(c.before ?? "null")}</span> → <strong>${escapeHtml(c.after ?? "null")}</strong></div>`,
+                    `<div><span class="mono">${escapeHtml(c.field)}</span>: <span class="diff-before">${escapeHtml(c.before ?? "null")}</span> → <span class="diff-after">${escapeHtml(c.after ?? "null")}</span></div>`,
                 )
                 .join("");
         return `<tr>
@@ -1723,17 +2373,33 @@ function renderProposalCardHtml(p: IngestProposalRow): string {
 
   const reviewControls = isPending
     ? `<div style="margin-top:14px" data-review-controls="${escapeHtml(p.id)}">
-  <input type="text" data-note-for="${escapeHtml(p.id)}" placeholder="หมายเหตุสั้นๆ (ไม่บังคับ)" aria-label="Decision note">
-  <div class="action-row">
-    <button type="button" class="btn btn-ok" data-proposal-action="approve" data-proposal-id="${escapeHtml(p.id)}">${icons.check(15)}<span>Approve &amp; Apply</span></button>
-    <button type="button" class="btn btn-danger" data-proposal-action="reject" data-proposal-id="${escapeHtml(p.id)}">${icons.x(15)}<span>Reject</span></button>
+  <label class="field">
+    <span>หมายเหตุการตัดสินใจ (ไม่บังคับ)</span>
+    <input type="text" data-note-for="${escapeHtml(p.id)}" placeholder="เช่น ตรวจเทียบกับ Mango แล้วตรงกัน">
+  </label>
+  <div class="action-row" style="justify-content:flex-end">
+    <button type="button" class="btn btn-danger" data-proposal-action="reject" data-proposal-id="${escapeHtml(p.id)}">
+      <span class="btn-swap">
+        <span class="swap-idle">${icons.x(15)}<span>Reject</span></span>
+        <span class="swap-busy">กำลังปฏิเสธ...</span>
+      </span>
+    </button>
+    <button type="button" class="btn btn-ok" data-proposal-action="approve" data-proposal-id="${escapeHtml(p.id)}">
+      <span class="btn-swap">
+        <span class="swap-idle">${icons.check(15)}<span>Approve &amp; Apply</span></span>
+        <span class="swap-busy">กำลังบันทึก...</span>
+      </span>
+    </button>
   </div>
 </div>`
     : `<div class="meta-row" style="margin-top:12px"><span>ตัดสินใจเมื่อ: ${escapeHtml(p.decided_at ?? "-")}</span>${p.decision_note ? `<span>โน้ต: ${escapeHtml(p.decision_note)}</span>` : ""}</div>`;
 
-  return `<article class="panel" data-proposal-card="${escapeHtml(p.id)}">
+  return `<article class="panel" data-proposal-card="${escapeHtml(p.id)}" tabindex="0">
   <div class="panel-head">
-    <span class="mono" style="font-weight:600">${escapeHtml(p.id)}</span>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">
+      <span class="mono" style="font-weight:600">${escapeHtml(p.id)}</span>
+      ${summaryChips.join("")}
+    </div>
     <span data-proposal-status-badge="${escapeHtml(p.id)}">${statusBadge}</span>
   </div>
   <div class="panel-body">
@@ -1778,16 +2444,21 @@ ${cardsHtml}`;
 
   const scriptJs = `
 (function () {
-  document.addEventListener('click', async function (ev) {
-    var btn = ev.target.closest('[data-proposal-action]');
-    if (!btn) return;
+  var inFlight = new Set();
+
+  async function submitProposal(btn) {
     var action = btn.getAttribute('data-proposal-action');
     var id = btn.getAttribute('data-proposal-id');
+    if (!id || inFlight.has(id)) return;
+    inFlight.add(id);
+
     var noteEl = document.querySelector('[data-note-for="' + id + '"]');
     var note = noteEl ? noteEl.value.trim() : '';
     var controls = document.querySelector('[data-review-controls="' + id + '"]');
+    var siblingBtns = controls ? controls.querySelectorAll('[data-proposal-action]') : [btn];
 
-    btn.disabled = true;
+    btn.classList.add('is-busy');
+    siblingBtns.forEach(function (b) { b.disabled = true; });
     try {
       var data = await apiPost('/api/proposals/' + encodeURIComponent(id) + '/' + action, note ? { note: note } : {});
       var badgeWrap = document.querySelector('[data-proposal-status-badge="' + id + '"]');
@@ -1797,14 +2468,25 @@ ${cardsHtml}`;
           : '<span class="badge badge-danger">REJECTED</span>';
       }
       if (controls) {
-        controls.innerHTML = '<div class="muted small">' + (data.status === 'applied' ? 'อนุมัติและอัปเดตฐานข้อมูลแล้ว' : 'ปฏิเสธเรียบร้อย (ไม่แก้ตารางหลัก)') + '</div>';
+        var noteSummary = note ? (' (โน้ต: ' + note.replace(/</g, '&lt;') + ')') : '';
+        controls.innerHTML = '<div class="meta-row" style="margin-top:4px"><span class="secondary">' +
+          (data.status === 'applied' ? 'อนุมัติและอัปเดตฐานข้อมูลแล้ว' : 'ปฏิเสธเรียบร้อย (ไม่แก้ตารางหลัก)') +
+          noteSummary + '</span></div>';
       }
       updatePendingBadges(-1);
       showToast(data.status === 'applied' ? 'Approve & Apply สำเร็จ' : 'Reject เรียบร้อย');
     } catch (e) {
-      btn.disabled = false;
+      btn.classList.remove('is-busy');
+      siblingBtns.forEach(function (b) { b.disabled = false; });
       showToast('ผิดพลาด: ' + e.message);
+    } finally {
+      inFlight.delete(id);
     }
+  }
+
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('[data-proposal-action]');
+    if (btn) submitProposal(btn);
   });
 })();`;
 

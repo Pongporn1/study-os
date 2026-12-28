@@ -548,4 +548,72 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     expect(loginHtml).toContain('apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"');
     expect(loginHtml).toContain('name="apple-mobile-web-app-title" content="StudyOS"');
   });
+
+  it("renders complete Operate dashboard on GET / with metrics, week strip, courses table, deadlines, exams, projects, HITL banner, and sync telemetry", async () => {
+    const cookie = await loginAndGetCookie();
+
+    // Mark one task done so completion percentage is non-zero and stage one pending proposal
+    await markTaskDone(handle.db, { task_id: "261449-a1" }, { now: fixedNow });
+    await proposeIngest(
+      handle.db,
+      {
+        source_kind: "text",
+        source_ref: "midterm-update.md",
+        course_code: "261449",
+        payload: {
+          tasks: [
+            {
+              id: "261449-review-note",
+              course_code: "261449",
+              title: "Review Test Doubles",
+              type: "reading",
+              status: "todo",
+            },
+          ],
+        },
+      },
+      { now: fixedNow },
+    );
+
+    const res = await fetch(`${baseUrl}/?week=2026-12-28`, {
+      headers: { Cookie: cookie },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    // Modern Web Guidance & mobile-native craft hooks
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html).toContain("interactive-widget=resizes-content");
+    expect(html).toContain('id="confirm-dialog"');
+
+    // Pending HITL banner
+    expect(html).toContain("Proposal จาก AI รอตรวจสอบ");
+    expect(html).toContain("ตรวจสอบคิวอนุมัติ");
+
+    // 4-cell contextual metrics + 7-day jump strip
+    expect(html).toContain("คาบเรียนถัดไป");
+    expect(html).toContain("ความคืบหน้างาน");
+    expect(html).toContain("สอบที่ใกล้ที่สุด");
+    expect(html).toContain('href="#day-2026-12-28"');
+
+    // Course workload table (all 4 seeded courses)
+    expect(html).toContain("รายวิชาทั้งหมด (4)");
+    expect(html).toContain("Probability and Statistics");
+    expect(html).toContain("Software Testing for CPE");
+    expect(html).toContain("IoT and Big Data");
+    expect(html).toContain("Calculus 2");
+
+    // Actionable deadlines rail + exam countdown + active projects + sync telemetry
+    expect(html).toContain("งานด่วนและกำลังจะถึง");
+    expect(html).toContain("data-toggle-task=");
+    expect(html).toContain("ตารางสอบ");
+    expect(html).toContain("Midterm Exam");
+    expect(html).toContain("Final Exam");
+    expect(html).toContain("โปรเจกต์ที่กำลังทำ");
+    expect(html).toContain("icn_freeze");
+    expect(html).toContain("piggynote");
+    expect(html).toContain("ซิงก์และระบบอัตโนมัติ");
+    expect(html).toContain("1 โฟลเดอร์");
+  });
 });
+

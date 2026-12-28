@@ -5,7 +5,6 @@ import type { StudyOsDb } from "../db/client.js";
 import { courses, ingestProposals } from "../db/schema.js";
 import {
   deleteSession,
-  getAgenda,
   overrideSession,
   upsertSession,
 } from "../core/agenda.js";
@@ -14,6 +13,7 @@ import {
   listCourses,
   upsertCourse,
 } from "../core/courses.js";
+import { getDashboardOverview } from "../core/dashboard.js";
 import {
   deleteProject,
   listProjects,
@@ -33,7 +33,6 @@ import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
   formatBangkokIso,
-  getBangkokWeekRange,
   todayBangkokDate,
 } from "../core/time.js";
 import {
@@ -417,29 +416,18 @@ export async function handleWebRequest(
     }
 
     try {
-      const pendingProposalsCount = await getPendingProposalsCount(options.db);
-
       if (pathname === "/") {
         const rawWeek = url.searchParams.get("week");
         const anchorDate = rawWeek ? dateStringSchema.parse(rawWeek) : today;
-        const week = getBangkokWeekRange(anchorDate);
-        const [agenda, courseRows, allTaskItems] = await Promise.all([
-          getAgenda(options.db, { from: week.monday, to: week.sunday }, { now }),
-          options.db.select().from(courses).orderBy(asc(courses.code)),
-          listAllTasks(options.db, {}, { now }),
-        ]);
-        return createHtmlResponse(
-          200,
-          renderWeekPage({
-            week,
-            today,
-            agenda,
-            courses: courseRows,
-            allTasks: allTaskItems,
-            pendingProposalsCount,
-          }),
+        const overview = await getDashboardOverview(
+          options.db,
+          { anchorDate },
+          { now },
         );
+        return createHtmlResponse(200, renderWeekPage(overview));
       }
+
+      const pendingProposalsCount = await getPendingProposalsCount(options.db);
 
       if (pathname === "/tasks") {
         const rawCourse = url.searchParams.get("course");
