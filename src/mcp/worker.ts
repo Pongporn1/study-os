@@ -71,6 +71,7 @@ function isBangkokMorningWindow(now: Date): boolean {
 
 export interface WorkerEnv {
   DB?: D1Database;
+  ASSETS?: Fetcher;
   DB_URL?: string;
   DB_AUTH_TOKEN?: string;
   MCP_AUTH_TOKEN: string;

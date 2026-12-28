@@ -21,6 +21,10 @@
     "worker:dev": "wrangler dev",
     "worker:deploy": "wrangler deploy",
     "worker:dry-run": "wrangler deploy --dry-run",
+    "web:dev": "npm --prefix web run dev",
+    "web:typecheck": "npm --prefix web run typecheck",
+    "web:build": "npm --prefix web run build",
+    "deploy": "npm run web:build && wrangler deploy",
     "d1:migrate": "wrangler d1 migrations apply study-os-db --remote",
     "d1:seed": "tsx src/db/d1-seed.ts"
   },

@@ -5,11 +5,13 @@ import type { StudyOsDb } from "../db/client.js";
 import { courses, ingestProposals } from "../db/schema.js";
 import {
   deleteSession,
+  getAgenda,
   overrideSession,
   upsertSession,
 } from "../core/agenda.js";
 import {
   deleteCourse,
+  getCourseOverview,
   listCourses,
   upsertCourse,
 } from "../core/courses.js";
@@ -20,6 +22,7 @@ import {
   upsertProject,
 } from "../core/projects.js";
 import {
+  listProposalsSummary,
   manageDriveWatches,
   manageResources,
 } from "../core/resources.js";
@@ -33,6 +36,7 @@ import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
   formatBangkokIso,
+  getBangkokWeekRange,
   todayBangkokDate,
 } from "../core/time.js";
 import {
@@ -41,6 +45,7 @@ import {
   isoBangkokDateTimeSchema,
   nonEmptyIdSchema,
   NotFoundError,
+  proposalStatusSchema,
   syncCalendarInputSchema,
   taskPrioritySchema,
   taskStatusSchema,
@@ -508,6 +513,73 @@ export async function handleWebRequest(
 
   // --- JSON API routes (/api/*) ---
   if (pathname.startsWith("/api/")) {
+    // Public auth status & SPA login/logout endpoints (do not leak user data)
+    if (pathname === "/api/auth/status") {
+      if (method !== "GET") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      const auth = authenticateHeaders(request.headers, options.authToken);
+      return createJsonResponse(200, {
+        authenticated: auth !== "none",
+        today,
+        timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
+      });
+    }
+
+    if (pathname === "/api/auth/login") {
+      if (method !== "POST") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      if (!isCsrfOriginAllowed(request)) {
+        return createJsonResponse(403, {
+          error: "CSRF_FORBIDDEN",
+          message: "Cross-origin POST rejected",
+        });
+      }
+      try {
+        const raw = await parseJsonBody(request);
+        const parsed = loginBodySchema.safeParse(raw);
+        if (
+          !parsed.success ||
+          !constantTimeTokenEqual(parsed.data.token, options.authToken)
+        ) {
+          return createJsonResponse(401, {
+            error: "UNAUTHORIZED",
+            message: "Invalid authentication token",
+          });
+        }
+        return createJsonResponse(
+          200,
+          { ok: true, today },
+          {
+            "Set-Cookie": buildSessionSetCookieHeader(
+              request,
+              options.authToken,
+            ),
+          },
+        );
+      } catch (error) {
+        return createApiErrorResponse(error);
+      }
+    }
+
+    if (pathname === "/api/auth/logout") {
+      if (method !== "POST") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      if (!isCsrfOriginAllowed(request)) {
+        return createJsonResponse(403, {
+          error: "CSRF_FORBIDDEN",
+          message: "Cross-origin POST rejected",
+        });
+      }
+      return createJsonResponse(
+        200,
+        { ok: true },
+        { "Set-Cookie": buildLogoutSetCookieHeader(request) },
+      );
+    }
+
     const auth = authenticateHeaders(request.headers, options.authToken);
     if (auth === "none") {
       return createJsonResponse(
@@ -515,6 +587,164 @@ export async function handleWebRequest(
         { error: "UNAUTHORIZED", message: "Authentication required" },
         { "WWW-Authenticate": 'Bearer realm="study-os"' },
       );
+    }
+
+    if (method === "GET") {
+      try {
+        const timezone = `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`;
+        const asOf = formatBangkokIso(now);
+
+        if (pathname === "/api/overview") {
+          const rawWeek = url.searchParams.get("week");
+          const anchorDate = rawWeek ? dateStringSchema.parse(rawWeek) : today;
+          const week = getBangkokWeekRange(anchorDate);
+          const [agenda, courseList, allTasks, pendingProposals] =
+            await Promise.all([
+              getAgenda(
+                options.db,
+                { from: week.monday, to: week.sunday },
+                { now },
+              ),
+              listCourses(options.db),
+              listAllTasks(options.db, {}, { now }),
+              listProposalsSummary(options.db, {
+                status: "pending",
+                limit: 100,
+              }),
+            ]);
+
+          const URGENT_WINDOW_MS = 72 * 60 * 60 * 1000;
+          const openTasks = allTasks.filter((t) => t.status !== "done");
+          const doneTasks = allTasks.filter((t) => t.status === "done");
+          const urgentTasksCount = openTasks.filter(
+            (t) =>
+              t.is_overdue ||
+              (t.ms_remaining !== null && t.ms_remaining <= URGENT_WINDOW_MS),
+          ).length;
+          const exams = allTasks.filter((t) => t.type === "exam");
+          const nearestExam =
+            exams.find(
+              (t) => t.status !== "done" && t.due_at !== null && !t.is_overdue,
+            ) ?? null;
+
+          return createJsonResponse(200, {
+            timezone,
+            as_of: asOf,
+            today,
+            week,
+            agenda,
+            courses: courseList.courses,
+            exams,
+            kpi: {
+              week_class_count: agenda.summary.class_count,
+              week_non_class_count: agenda.summary.non_class_count,
+              urgent_tasks_count: urgentTasksCount,
+              open_tasks_count: openTasks.length,
+              done_tasks_count: doneTasks.length,
+              pending_proposals_count: pendingProposals.count,
+              nearest_exam: nearestExam,
+            },
+          });
+        }
+
+        if (pathname === "/api/tasks") {
+          const rawCourse = url.searchParams.get("course");
+          const activeCourse = rawCourse
+            ? nonEmptyIdSchema.parse(rawCourse)
+            : undefined;
+          const projectOnly = url.searchParams.get("project_only") === "true";
+          const rawType = url.searchParams.get("type");
+          const filterType = rawType ? taskTypeSchema.parse(rawType) : undefined;
+
+          const [courseList, projectList, taskItems] = await Promise.all([
+            listCourses(options.db),
+            listProjects(options.db),
+            listAllTasks(
+              options.db,
+              { course_code: activeCourse, project_only: projectOnly },
+              { now },
+            ),
+          ]);
+
+          const filtered = filterType
+            ? taskItems.filter((t) => t.type === filterType)
+            : taskItems;
+
+          return createJsonResponse(200, {
+            timezone,
+            as_of: asOf,
+            today,
+            count: filtered.length,
+            tasks: filtered,
+            courses: courseList.courses,
+            projects: projectList.projects,
+          });
+        }
+
+        if (pathname === "/api/courses") {
+          const rawTerm = url.searchParams.get("term");
+          const [courseList, projectList, resourceRes, watchRes] =
+            await Promise.all([
+              listCourses(options.db, rawTerm ? { term: rawTerm } : {}),
+              listProjects(options.db),
+              manageResources(options.db, { action: "list" }, { now }),
+              manageDriveWatches(options.db, { action: "list" }),
+            ]);
+
+          return createJsonResponse(200, {
+            timezone,
+            as_of: asOf,
+            today,
+            courses: courseList.courses,
+            projects: projectList.projects,
+            resources:
+              resourceRes.action === "list" ? resourceRes.resources : [],
+            drive_watches: watchRes.action === "list" ? watchRes.folders : [],
+          });
+        }
+
+        const courseDetailMatch = /^\/api\/courses\/([^/]+)$/.exec(pathname);
+        if (courseDetailMatch && courseDetailMatch[1]) {
+          const code = decodeURIComponent(courseDetailMatch[1]);
+          const overview = await getCourseOverview(
+            options.db,
+            { course_code: code },
+            { now },
+          );
+          return createJsonResponse(200, overview);
+        }
+
+        if (pathname === "/api/proposals") {
+          const rawStatus = url.searchParams.get("status");
+          const status = rawStatus
+            ? proposalStatusSchema.parse(rawStatus)
+            : undefined;
+          const summary = await listProposalsSummary(options.db, {
+            ...(status ? { status } : {}),
+            limit: 100,
+          });
+          const pendingCount =
+            status === "pending"
+              ? summary.count
+              : summary.proposals.filter((p) => p.status === "pending").length;
+
+          return createJsonResponse(200, {
+            timezone,
+            as_of: asOf,
+            today,
+            count: summary.count,
+            pending_count: pendingCount,
+            proposals: summary.proposals,
+          });
+        }
+
+        return createJsonResponse(404, {
+          error: "NOT_FOUND",
+          message: `API route "${pathname}" not found`,
+        });
+      } catch (error) {
+        return createApiErrorResponse(error);
+      }
     }
 
     if (method !== "POST") {

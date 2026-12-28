@@ -625,5 +625,144 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     expect(html).toContain("ซิงก์และระบบอัตโนมัติ");
     expect(html).toContain("1 โฟลเดอร์");
   });
+
+  it("exposes JSON read/auth APIs (/api/auth/*, /api/overview, /api/tasks, /api/courses, /api/proposals) reusing core queries", async () => {
+    // Public auth status before login
+    const statusBefore = await fetch(`${baseUrl}/api/auth/status`);
+    expect(statusBefore.status).toBe(200);
+    const statusBeforeJson = (await statusBefore.json()) as {
+      authenticated: boolean;
+      today: string;
+    };
+    expect(statusBeforeJson.authenticated).toBe(false);
+    expect(statusBeforeJson.today).toBe("2026-12-27");
+
+    // Protected GET APIs return 401 before auth
+    for (const path of ["/api/overview", "/api/tasks", "/api/courses", "/api/proposals"]) {
+      const unauth = await fetch(`${baseUrl}${path}`);
+      expect(unauth.status).toBe(401);
+    }
+
+    // Login via JSON /api/auth/login
+    const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: "wrong" }),
+    });
+    expect(badLogin.status).toBe(401);
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: authToken }),
+    });
+    expect(loginRes.status).toBe(200);
+    const setCookie = loginRes.headers.get("set-cookie") ?? "";
+    const cookie = setCookie.split(";")[0] ?? "";
+    expect(cookie).toContain("study_os_session=");
+
+    const statusAfter = await fetch(`${baseUrl}/api/auth/status`, {
+      headers: { Cookie: cookie },
+    });
+    expect(statusAfter.status).toBe(200);
+    expect(((await statusAfter.json()) as { authenticated: boolean }).authenticated).toBe(true);
+
+    // GET /api/overview?week=2026-12-28
+    const ovRes = await fetch(`${baseUrl}/api/overview?week=2026-12-28`, {
+      headers: { Cookie: cookie },
+    });
+    expect(ovRes.status).toBe(200);
+    const ovJson = (await ovRes.json()) as {
+      today: string;
+      week: { monday: string; sunday: string };
+      agenda: { classes: unknown[]; non_class_sessions: unknown[] };
+      courses: Array<{ code: string }>;
+      exams: Array<{ id: string; type: string; weight_pct: number | null }>;
+      kpi: { week_class_count: number; pending_proposals_count: number };
+    };
+    expect(ovJson.today).toBe("2026-12-27");
+    expect(ovJson.week.monday).toBe("2026-12-28");
+    expect(ovJson.agenda.classes.length).toBeGreaterThan(0);
+    expect(ovJson.courses.length).toBe(4);
+    expect(ovJson.exams.length).toBeGreaterThan(0);
+    expect(ovJson.exams.every((e) => e.type === "exam")).toBe(true);
+    expect(ovJson.kpi.week_class_count).toBe(ovJson.agenda.classes.length);
+
+    // GET /api/tasks & filtered by course
+    const tasksRes = await fetch(`${baseUrl}/api/tasks?course=261306`, {
+      headers: { Cookie: cookie },
+    });
+    expect(tasksRes.status).toBe(200);
+    const tasksJson = (await tasksRes.json()) as {
+      count: number;
+      tasks: Array<{ course_code: string | null }>;
+      courses: unknown[];
+      projects: unknown[];
+    };
+    expect(tasksJson.count).toBeGreaterThan(0);
+    expect(tasksJson.tasks.every((t) => t.course_code === "261306")).toBe(true);
+
+    // GET /api/courses & GET /api/courses/:code
+    const coursesRes = await fetch(`${baseUrl}/api/courses`, {
+      headers: { Cookie: cookie },
+    });
+    expect(coursesRes.status).toBe(200);
+    const coursesJson = (await coursesRes.json()) as {
+      courses: Array<{ code: string; sessions_count: number }>;
+      projects: unknown[];
+      resources: unknown[];
+      drive_watches: unknown[];
+    };
+    expect(coursesJson.courses.length).toBe(4);
+    expect(coursesJson.projects.length).toBeGreaterThan(0);
+
+    const courseOneRes = await fetch(`${baseUrl}/api/courses/261449`, {
+      headers: { Cookie: cookie },
+    });
+    expect(courseOneRes.status).toBe(200);
+    const courseOne = (await courseOneRes.json()) as { course: { code: string } };
+    expect(courseOne.course.code).toBe("261449");
+
+    // Stage proposal and verify GET /api/proposals
+    await proposeIngest(
+      handle.db,
+      {
+        source_kind: "text",
+        source_ref: "api-test.txt",
+        course_code: "261306",
+        payload: {
+          tasks: [
+            {
+              id: "261306-api-prop-1",
+              course_code: "261306",
+              title: "API Proposal Task",
+              type: "homework",
+              status: "todo",
+            },
+          ],
+        },
+      },
+      { now: fixedNow },
+    );
+    const propRes = await fetch(`${baseUrl}/api/proposals`, {
+      headers: { Cookie: cookie },
+    });
+    expect(propRes.status).toBe(200);
+    const propJson = (await propRes.json()) as {
+      count: number;
+      pending_count: number;
+      proposals: Array<{ id: string; status: string; diff_summary: unknown }>;
+    };
+    expect(propJson.pending_count).toBe(1);
+    expect(propJson.proposals[0]?.diff_summary).toBeTruthy();
+
+    // Logout clears cookie
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: { Cookie: cookie },
+    });
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
+  });
 });
 

@@ -1,0 +1,167 @@
+import type {
+  AuthStatusResponse,
+  CoursesResponse,
+  OverviewResponse,
+  ProposalsResponse,
+  TasksResponse,
+} from "./types";
+
+export class ApiError extends Error {
+  public readonly status: number;
+  public readonly code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function handleResponse<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  if (text.trim()) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      data = { message: text };
+    }
+  }
+  if (!res.ok) {
+    const message =
+      typeof data.message === "string"
+        ? data.message
+        : typeof data.error === "string"
+          ? data.error
+          : `HTTP ${res.status}`;
+    const code = typeof data.error === "string" ? data.error : undefined;
+    throw new ApiError(res.status, message, code);
+  }
+  return data as T;
+}
+
+export async function apiGet<T>(path: string): Promise<T> {
+  const res = await fetch(path, {
+    method: "GET",
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  return handleResponse<T>(res);
+}
+
+export async function apiPost<T = Record<string, unknown>>(
+  path: string,
+  body: unknown = {},
+): Promise<T> {
+  const res = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<T>(res);
+}
+
+export const studyApi = {
+  getAuthStatus: () => apiGet<AuthStatusResponse>("/api/auth/status"),
+  login: (token: string) =>
+    apiPost<{ ok: true; today: string }>("/api/auth/login", { token }),
+  logout: () => apiPost<{ ok: true }>("/api/auth/logout", {}),
+
+  getOverview: (week?: string) =>
+    apiGet<OverviewResponse>(
+      week ? `/api/overview?week=${encodeURIComponent(week)}` : "/api/overview",
+    ),
+  getTasks: () => apiGet<TasksResponse>("/api/tasks"),
+  getCourses: () => apiGet<CoursesResponse>("/api/courses"),
+  getProposals: () => apiGet<ProposalsResponse>("/api/proposals"),
+
+  upsertTask: (payload: Record<string, unknown>) =>
+    apiPost("/api/tasks", payload),
+  toggleTask: (taskId: string) =>
+    apiPost<{ task: { id: string; status: string } }>(
+      `/api/tasks/${encodeURIComponent(taskId)}/toggle`,
+      {},
+    ),
+  deleteTask: (taskId: string) =>
+    apiPost(`/api/tasks/${encodeURIComponent(taskId)}/delete`, {}),
+
+  upsertSession: (payload: Record<string, unknown>) =>
+    apiPost("/api/sessions", payload),
+  overrideSession: (payload: Record<string, unknown>) =>
+    apiPost("/api/sessions/override", payload),
+  deleteSession: (id: string) => apiPost("/api/sessions/delete", { id }),
+
+  upsertCourse: (payload: Record<string, unknown>) =>
+    apiPost("/api/courses", payload),
+  deleteCourse: (code: string) =>
+    apiPost(`/api/courses/${encodeURIComponent(code)}/delete`, {}),
+
+  upsertProject: (payload: Record<string, unknown>) =>
+    apiPost("/api/projects", payload),
+  deleteProject: (id: string) =>
+    apiPost(`/api/projects/${encodeURIComponent(id)}/delete`, {}),
+
+  upsertResource: (payload: Record<string, unknown>) =>
+    apiPost("/api/resources", { action: "upsert", ...payload }),
+  deleteResource: (id: string) =>
+    apiPost("/api/resources", { action: "delete", id }),
+
+  upsertDriveWatch: (payload: Record<string, unknown>) =>
+    apiPost("/api/drive-watches", { action: "upsert", ...payload }),
+  deleteDriveWatch: (id: string) =>
+    apiPost("/api/drive-watches", { action: "delete", id }),
+
+  reviewProposal: (id: string, action: "approve" | "reject", note?: string) =>
+    apiPost<{ status: "applied" | "rejected" }>(
+      `/api/proposals/${encodeURIComponent(id)}/${action}`,
+      note ? { note } : {},
+    ),
+
+  syncCalendar: (dryRun: boolean) =>
+    apiPost<{
+      dry_run: boolean;
+      created: number;
+      updated: number;
+      deleted: number;
+      skipped: number;
+      actions?: Array<{ action: string; summary: string }>;
+    }>("/api/sync/calendar", { dry_run: dryRun }),
+
+  checkDrive: (dryRun: boolean) =>
+    apiPost<{
+      dry_run: boolean;
+      checked_folders: number;
+      total_new_files: number;
+      resources_upserted: number;
+      notifications_sent: number;
+      folders?: Array<{
+        course_code: string;
+        new_files: Array<{ name: string }>;
+      }>;
+    }>("/api/sync/drive", { dry_run: dryRun }),
+
+  runMorningNotify: (dryRun: boolean) =>
+    apiPost<{
+      sent_count: number;
+      skipped_duplicate_count: number;
+      warnings: string[];
+      messages: Array<{ text: string }>;
+    }>("/api/notify/run", { mode: "morning", dry_run: dryRun }),
+
+  sendCustomAlert: (payload: {
+    title?: string;
+    message: string;
+    channel: "all" | "telegram" | "discord";
+    dry_run?: boolean;
+  }) =>
+    apiPost<{
+      sent_count: number;
+      warnings: string[];
+      text: string;
+    }>("/api/notify/send", payload),
+};
