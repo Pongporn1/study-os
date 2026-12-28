@@ -2,6 +2,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Calendar03Icon,
   Cancel01Icon,
+  PencilEdit02Icon,
   RefreshIcon,
   SentIcon,
   SparklesIcon,
@@ -9,8 +10,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  AGENT_BOT_ROSTER,
   AgentBotAvatar,
+  useBotRoster,
 } from "@/components/AgentBotAvatar";
 import { studyApi } from "@/lib/api";
 import {
@@ -51,6 +52,7 @@ interface AgentFeedProps {
   onMarkAllRead: () => Promise<void> | void;
   onJumpToDate: (iso: string, msg?: string) => void;
   onOpenAddReminder: () => void;
+  onCustomizeBot: (source: AgentAlertSource) => void;
   onToast: (message: string) => void;
 }
 
@@ -65,8 +67,10 @@ export function AgentFeed({
   onMarkAllRead,
   onJumpToDate,
   onOpenAddReminder,
+  onCustomizeBot,
   onToast,
 }: AgentFeedProps) {
+  const { roster } = useBotRoster();
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [composerOpen, setComposerOpen] = useState(false);
   const [quickTitle, setQuickTitle] = useState("");
@@ -128,7 +132,7 @@ export function AgentFeed({
 
   const renderCard = (item: AgentFeedItem, extraClass: string) => {
     const st = SOURCE_STYLE[item.source] ?? SOURCE_STYLE.mcp;
-    const botProfile = AGENT_BOT_ROSTER[item.source] ?? AGENT_BOT_ROSTER.mcp;
+    const botProfile = roster[item.source] ?? roster.mcp;
     const isNew = Boolean(newIds[item.id]);
 
     return (
@@ -140,18 +144,12 @@ export function AgentFeed({
           item.read ? "is-read" : ""
         } ${isNew ? "is-new" : ""}`}
       >
-        {/* Animated Bot Agent Avatar (awake when unread, sleeping when read) */}
-        <div
-          className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-          style={{
-            background: "var(--bg-inset)",
-            border: "1px solid var(--border-outer)",
-          }}
-        >
+        {/* Borderless floating BotAvatar (no box clipping jump overscan) */}
+        <div className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center overflow-visible">
           <AgentBotAvatar
             source={item.source}
+            profileOverride={botProfile}
             size={34}
-            shading="plastic"
             interactive={false}
             state={item.read ? "sleeping" : "default"}
             seedKey={item.id}
@@ -159,10 +157,10 @@ export function AgentFeed({
           />
           {!item.read ? (
             <span
-              className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2"
+              className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full"
               style={{
                 background: "var(--accent)",
-                borderColor: "var(--bg-card)",
+                boxShadow: "0 0 6px rgba(10, 132, 255, 0.85)",
               }}
             />
           ) : null}
@@ -240,7 +238,6 @@ export function AgentFeed({
             <AgentBotAvatar
               source="mcp"
               size={24}
-              shading="fabric"
               interactive={true}
               state={
                 refreshing || sendingNote
@@ -289,6 +286,16 @@ export function AgentFeed({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onCustomizeBot(filter === "all" ? "mcp" : filter)}
+              className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+              title="ปรับแต่งตัวละคร Bot"
+              aria-label="ปรับแต่งตัวละคร Bot"
+            >
+              <HugeiconsIcon icon={PencilEdit02Icon} className="h-3 w-3" />
+            </button>
+
             <button
               type="button"
               onClick={() => setComposerOpen((v) => !v)}
@@ -443,7 +450,6 @@ export function AgentFeed({
           <AgentBotAvatar
             source="mcp"
             size={26}
-            shading="fabric"
             interactive={true}
             state={
               refreshing || sendingNote
@@ -472,6 +478,16 @@ export function AgentFeed({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onCustomizeBot(filter === "all" ? "mcp" : filter)}
+            className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+            title="ปรับแต่งตัวละคร Bot"
+            aria-label="ปรับแต่งตัวละคร Bot"
+          >
+            <HugeiconsIcon icon={PencilEdit02Icon} className="h-3 w-3" />
+          </button>
+
           <button
             type="button"
             onClick={() => setComposerOpen((v) => !v)}
@@ -611,7 +627,6 @@ export function AgentFeed({
             <AgentBotAvatar
               source={filter === "all" ? "mcp" : filter}
               size={48}
-              shading="fabric"
               interactive={true}
               state="default"
               seedKey={`empty-${filter}`}

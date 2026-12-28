@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { AgentFeed } from "@/components/AgentFeed";
+import { BotCustomizerModal } from "@/components/BotCustomizer";
 import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
 import { MessageReaderModal } from "@/components/MessageReaderModal";
@@ -28,6 +29,7 @@ import { TasksTab } from "@/components/TasksTab";
 import { ApiError, studyApi } from "@/lib/api";
 import { formatThaiFullDate } from "@/lib/format";
 import type {
+  AgentAlertSource,
   AgentFeedItem,
   CoursesResponse,
   DashboardTab,
@@ -116,6 +118,8 @@ export function App() {
   const [readerItems, setReaderItems] = useState<AgentFeedItem[]>([]);
   const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
   const [readerBusy, setReaderBusy] = useState(false);
+  const [customizingBotSource, setCustomizingBotSource] =
+    useState<AgentAlertSource | null>(null);
 
   // Liquid Glass Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -857,6 +861,7 @@ export function App() {
                     setMobileMenuOpen(false);
                     openModal("task", today, "reminder");
                   }}
+                  onCustomizeBot={(src) => setCustomizingBotSource(src)}
                   onToast={showToast}
                 />
               </div>
@@ -908,6 +913,7 @@ export function App() {
                 onMarkAllRead={handleMarkAllFeedRead}
                 onJumpToDate={jumpToDateFromFeed}
                 onOpenAddReminder={() => openModal("task", today, "reminder")}
+                onCustomizeBot={(src) => setCustomizingBotSource(src)}
                 onToast={showToast}
               />
 
@@ -1112,6 +1118,14 @@ export function App() {
             onArchive={handleReaderArchive}
             onJumpToDate={jumpToDateFromFeed}
             onSwitchTab={switchTab}
+            onCustomizeBot={(src) => setCustomizingBotSource(src)}
+          />
+
+          {/* Bot Customizer Quick Modal */}
+          <BotCustomizerModal
+            source={customizingBotSource}
+            onClose={() => setCustomizingBotSource(null)}
+            onToast={showToast}
           />
 
           {/* Unified Liquid Glass Modal (outside .mac-window for reliable iOS fixed centering) */}

@@ -5,12 +5,13 @@ import {
   Calendar03Icon,
   Cancel01Icon,
   LinkSquare01Icon,
+  PencilEdit02Icon,
 } from "@hugeicons/core-free-icons";
 import { useEffect } from "react";
 
 import {
-  AGENT_BOT_ROSTER,
   AgentBotAvatar,
+  useBotRoster,
 } from "@/components/AgentBotAvatar";
 import {
   courseAccentColor,
@@ -58,6 +59,7 @@ interface MessageReaderModalProps {
   onArchive: (item: AgentFeedItem) => Promise<void> | void;
   onJumpToDate: (iso: string, msg?: string) => void;
   onSwitchTab: (tab: DashboardTab) => void;
+  onCustomizeBot: (source: AgentAlertSource) => void;
 }
 
 export function MessageReaderModal({
@@ -71,7 +73,9 @@ export function MessageReaderModal({
   onArchive,
   onJumpToDate,
   onSwitchTab,
+  onCustomizeBot,
 }: MessageReaderModalProps) {
+  const { roster } = useBotRoster();
   const currentIndex = activeId
     ? items.findIndex((i) => i.id === activeId)
     : -1;
@@ -109,7 +113,7 @@ export function MessageReaderModal({
   if (!item) return null;
 
   const badge = SOURCE_BADGE[item.source] ?? SOURCE_BADGE.mcp;
-  const botProfile = AGENT_BOT_ROSTER[item.source] ?? AGENT_BOT_ROSTER.mcp;
+  const botProfile = roster[item.source] ?? roster.mcp;
   const metaObj = item.meta ?? {};
   const toolName =
     typeof metaObj.tool === "string" ? metaObj.tool : `study-os/${item.source}`;
@@ -301,24 +305,20 @@ export function MessageReaderModal({
             </div>
           </div>
 
-          {/* 3. Sender Row with Interactive Plush BotAvatar */}
+          {/* 3. Sender Row with Borderless Interactive BotAvatar */}
           <div
             className="mb-5 flex items-center justify-between gap-3 border-b pb-4"
             style={{ borderColor: "var(--border-outer)" }}
           >
-            <div className="flex min-w-0 items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3.5">
               <div
-                className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl"
-                style={{
-                  background: "var(--bg-inset)",
-                  border: "1px solid var(--border-subtle)",
-                }}
+                className="flex h-12 w-12 shrink-0 items-center justify-center overflow-visible"
                 title="คลิกเพื่อให้บอทกระโดด!"
               >
                 <AgentBotAvatar
                   source={item.source}
-                  size={52}
-                  shading="fabric"
+                  profileOverride={botProfile}
+                  size={48}
                   interactive={true}
                   state={busy ? "working" : "default"}
                   whirl={busy ? 1 : 0}
@@ -326,8 +326,20 @@ export function MessageReaderModal({
                 />
               </div>
               <div className="min-w-0">
-                <div className="truncate text-[14px] font-semibold">
-                  {botProfile.senderName}
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-[14px] font-semibold">
+                    {botProfile.senderName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onCustomizeBot(item.source)}
+                    className="mac-btn-glass flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium"
+                    style={{ color: "var(--text-secondary)" }}
+                    title="ปรับแต่งบอทตัวนี้"
+                  >
+                    <HugeiconsIcon icon={PencilEdit02Icon} className="h-2.5 w-2.5" />
+                    <span>แต่งบอท</span>
+                  </button>
                 </div>
                 <div
                   className="truncate text-[11.5px]"

@@ -10,6 +10,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useState } from "react";
 
+import { BotCustomizerPanel } from "@/components/BotCustomizer";
 import type { PushStatusState } from "@/components/PushToggleButton";
 import { studyApi } from "@/lib/api";
 import type { CoursesResponse, OverviewResponse } from "@/lib/types";
@@ -214,6 +215,22 @@ export function SettingsTab({
             <span>ส่ง</span>
           </button>
         </form>
+      </section>
+
+      {/* 2. Bot Avatar Customizer Studio */}
+      <section className="mac-card p-4 md:p-5">
+        <div className="mb-3">
+          <h2 className="text-sm font-semibold">
+            ปรับแต่งตัวละคร Bot Agent (Gemini Feed)
+          </h2>
+          <p
+            className="mt-0.5 text-xs"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            เลือกรูปร่างทั้ง 18 แบบ สี พื้นผิว หมวก แว่น หูฟัง และชื่อผู้ส่งของแต่ละเอเจนต์ได้เอง
+          </p>
+        </div>
+        <BotCustomizerPanel onToast={onToast} />
       </section>
 
       {/* 2. Appearance / Theme */}

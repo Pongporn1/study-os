@@ -7,6 +7,7 @@ import {
   type BotAvatarState,
   type BotAvatarType,
 } from "bot-avatars";
+import { useCallback, useEffect, useState } from "react";
 
 import type { AgentAlertSource } from "@/lib/types";
 
@@ -15,6 +16,7 @@ export interface AgentBotProfile {
   type: BotAvatarType;
   face: BotAvatarFace;
   color: string;
+  shading: BotAvatarShading;
   hat: BotAvatarHat;
   glasses: BotAvatarGlasses;
   headphones: boolean;
@@ -26,12 +28,13 @@ export interface AgentBotProfile {
   senderSub: string;
 }
 
-export const AGENT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
+export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   mcp: {
     source: "mcp",
     type: "star",
     face: "mouth",
     color: "#5b8cff",
+    shading: "crisp",
     hat: "none",
     glasses: "none",
     headphones: false,
@@ -46,7 +49,8 @@ export const AGENT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
     source: "drive",
     type: "cloud",
     face: "eyes",
-    color: "#10b981",
+    color: "#22c55e",
+    shading: "crisp",
     hat: "none",
     glasses: "round",
     headphones: false,
@@ -61,7 +65,8 @@ export const AGENT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
     source: "cron",
     type: "droid",
     face: "eyes",
-    color: "#f59e0b",
+    color: "#fbbf24",
+    shading: "crisp",
     hat: "none",
     glasses: "none",
     headphones: true,
@@ -76,7 +81,8 @@ export const AGENT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
     source: "proposal",
     type: "clover",
     face: "mouth",
-    color: "#f43f5e",
+    color: "#fb7185",
+    shading: "crisp",
     hat: "beret",
     glasses: "none",
     headphones: false,
@@ -88,6 +94,97 @@ export const AGENT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
     senderSub: "ถึง ฉัน · รอตรวจสอบก่อนอัปเดต",
   },
 };
+
+const STORAGE_KEY = "study-os-bot-roster-v1";
+const CHANGE_EVENT = "study-os-bot-roster-change";
+
+export function loadBotRoster(): Record<AgentAlertSource, AgentBotProfile> {
+  if (typeof window === "undefined") return DEFAULT_BOT_ROSTER;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_BOT_ROSTER;
+    const parsed = JSON.parse(raw) as Partial<
+      Record<AgentAlertSource, Partial<AgentBotProfile>>
+    >;
+    return {
+      mcp: { ...DEFAULT_BOT_ROSTER.mcp, ...parsed.mcp, source: "mcp" },
+      drive: { ...DEFAULT_BOT_ROSTER.drive, ...parsed.drive, source: "drive" },
+      cron: { ...DEFAULT_BOT_ROSTER.cron, ...parsed.cron, source: "cron" },
+      proposal: {
+        ...DEFAULT_BOT_ROSTER.proposal,
+        ...parsed.proposal,
+        source: "proposal",
+      },
+    };
+  } catch {
+    return DEFAULT_BOT_ROSTER;
+  }
+}
+
+function saveBotRoster(roster: Record<AgentAlertSource, AgentBotProfile>): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(roster));
+    window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function useBotRoster() {
+  const [roster, setRoster] = useState<
+    Record<AgentAlertSource, AgentBotProfile>
+  >(() => loadBotRoster());
+
+  useEffect(() => {
+    const sync = () => setRoster(loadBotRoster());
+    window.addEventListener(CHANGE_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(CHANGE_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  const updateBot = useCallback(
+    (source: AgentAlertSource, patch: Partial<AgentBotProfile>) => {
+      const current = loadBotRoster();
+      const next: Record<AgentAlertSource, AgentBotProfile> = {
+        ...current,
+        [source]: {
+          ...current[source],
+          ...patch,
+          source,
+        },
+      };
+      setRoster(next);
+      saveBotRoster(next);
+    },
+    [],
+  );
+
+  const resetBot = useCallback((source: AgentAlertSource) => {
+    const current = loadBotRoster();
+    const next: Record<AgentAlertSource, AgentBotProfile> = {
+      ...current,
+      [source]: { ...DEFAULT_BOT_ROSTER[source] },
+    };
+    setRoster(next);
+    saveBotRoster(next);
+  }, []);
+
+  const resetAll = useCallback(() => {
+    const next: Record<AgentAlertSource, AgentBotProfile> = {
+      mcp: { ...DEFAULT_BOT_ROSTER.mcp },
+      drive: { ...DEFAULT_BOT_ROSTER.drive },
+      cron: { ...DEFAULT_BOT_ROSTER.cron },
+      proposal: { ...DEFAULT_BOT_ROSTER.proposal },
+    };
+    setRoster(next);
+    saveBotRoster(next);
+  }, []);
+
+  return { roster, updateBot, resetBot, resetAll };
+}
 
 function hashSeed(input: string, fallback: number): number {
   let h = 2166136261;
@@ -101,9 +198,10 @@ function hashSeed(input: string, fallback: number): number {
 
 interface AgentBotAvatarProps {
   source: AgentAlertSource;
+  profileOverride?: AgentBotProfile;
   size?: number;
   state?: BotAvatarState;
-  shading?: BotAvatarShading;
+  shadingOverride?: BotAvatarShading;
   interactive?: boolean;
   seedKey?: string;
   whirl?: number;
@@ -113,17 +211,20 @@ interface AgentBotAvatarProps {
 
 export function AgentBotAvatar({
   source,
+  profileOverride,
   size = 36,
   state = "default",
-  shading = "plastic",
+  shadingOverride,
   interactive = false,
   seedKey,
   whirl = 0,
   jumpEvery,
   className,
 }: AgentBotAvatarProps) {
-  const profile = AGENT_BOT_ROSTER[source] ?? AGENT_BOT_ROSTER.mcp;
+  const { roster } = useBotRoster();
+  const profile = profileOverride ?? roster[source] ?? DEFAULT_BOT_ROSTER.mcp;
   const seed = seedKey ? hashSeed(seedKey, profile.baseSeed) : profile.baseSeed;
+  const activeShading = shadingOverride ?? profile.shading ?? "crisp";
 
   return (
     <BotAvatar
@@ -137,7 +238,7 @@ export function AgentBotAvatar({
       accessoryColor={profile.accessoryColor}
       size={size}
       state={state}
-      shading={shading}
+      shading={activeShading}
       interactive={interactive}
       seed={seed}
       whirl={whirl}
