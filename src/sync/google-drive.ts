@@ -20,6 +20,7 @@ import {
   type ConfiguredChannel,
 } from "../notify/channels.js";
 import { formatDriveNewFileAlert } from "../notify/formatter.js";
+import { broadcastWebPush } from "../notify/web-push.js";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_DRIVE_FILES_ENDPOINT = "https://www.googleapis.com/drive/v3/files";
@@ -401,6 +402,7 @@ export async function checkDriveUpdates(
         web_view_link: file.webViewLink,
       });
 
+      let pushedDriveAlert = false;
       for (const ch of effectiveChannels) {
         const [existingLog] = await db
           .select({ dedupe_key: notificationLogs.dedupe_key })
@@ -436,11 +438,25 @@ export async function checkDriveUpdates(
           .onConflictDoNothing();
 
         notificationsSent++;
+        pushedDriveAlert = true;
         deliveries.push({
           dedupe_key: dedupeKey,
           channel: ch.channel,
           status: "sent",
         });
+      }
+
+      if (pushedDriveAlert) {
+        await broadcastWebPush(
+          db,
+          {
+            title: `📁 ไฟล์ใหม่ใน Drive (${folder.course_code})`,
+            body: file.name,
+            url: "/courses",
+            tag: dedupeKey,
+          },
+          { env, now, fetchFn },
+        );
       }
     }
 

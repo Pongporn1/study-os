@@ -38,6 +38,7 @@ run_worker_first = [
   "/oauth/*",
   "/.well-known/*",
   "/logout",
+  "/sw.js",
   "/manifest.webmanifest",
   "/manifest.json",
   "/apple-touch-icon.png",

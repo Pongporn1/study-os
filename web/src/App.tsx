@@ -9,6 +9,7 @@ import {
   InboxCheckIcon,
   Logout01Icon,
   Moon02Icon,
+  Notification01Icon,
   PlusSignIcon,
   Sun03Icon,
 } from "@hugeicons/core-free-icons";
@@ -19,6 +20,10 @@ import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
 import { OverviewTab } from "@/components/OverviewTab";
 import { ProposalsTab } from "@/components/ProposalsTab";
+import {
+  SidebarPushControl,
+  useMobilePush,
+} from "@/components/PushToggleButton";
 import {
   QuickAddModal,
   type QuickModalMode,
@@ -131,8 +136,10 @@ export function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMsg(null);
-    }, 2800);
+    }, 3200);
   }, []);
+
+  const mobilePush = useMobilePush(authenticated, showToast);
 
   const toggleTheme = useCallback(() => {
     setIsDark((prev) => {
@@ -467,6 +474,42 @@ export function App() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={mobilePush.busy}
+                  onClick={() =>
+                    void (mobilePush.subscribed
+                      ? mobilePush.sendTest()
+                      : mobilePush.enable())
+                  }
+                  className="mac-btn-glass relative p-2"
+                  aria-label={
+                    mobilePush.subscribed
+                      ? "ทดสอบแจ้งเตือนมือถือ"
+                      : "เปิดแจ้งเตือนมือถือ"
+                  }
+                  title={
+                    mobilePush.subscribed
+                      ? "แตะเพื่อทดสอบเด้งแจ้งเตือน"
+                      : "เปิดแจ้งเตือนมือถือ"
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={Notification01Icon}
+                    className="h-3.5 w-3.5"
+                    style={{
+                      color: mobilePush.subscribed
+                        ? "var(--success)"
+                        : "var(--accent)",
+                    }}
+                  />
+                  {mobilePush.subscribed ? (
+                    <span
+                      className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full"
+                      style={{ background: "var(--success)" }}
+                    />
+                  ) : null}
+                </button>
+                <button
+                  type="button"
                   onClick={toggleTheme}
                   className="mac-btn-glass p-2"
                   aria-label="สลับโหมดสี"
@@ -670,9 +713,10 @@ export function App() {
 
               {/* Bottom Utilities */}
               <div
-                className="shrink-0 space-y-1 border-t pt-4"
+                className="shrink-0 space-y-1 border-t pt-3"
                 style={{ borderColor: "var(--border-outer)" }}
               >
+                <SidebarPushControl push={mobilePush} />
                 <button
                   type="button"
                   onClick={toggleTheme}

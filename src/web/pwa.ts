@@ -5,6 +5,71 @@ import {
   ICON_512_PNG_B64,
 } from "./pwa-icons.js";
 
+const SERVICE_WORKER_JS = `/* StudyOS Web Push Service Worker (iOS 16.4+ PWA / Android / Desktop) */
+self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener("push", (event) => {
+  let data = {
+    title: "StudyOS",
+    body: "มีการแจ้งเตือนใหม่จาก StudyOS",
+    url: "/",
+    tag: "study-os",
+  };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        data = { ...data, ...parsed };
+      }
+    } catch {
+      const text = event.data.text();
+      if (text) data.body = text;
+    }
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "StudyOS", {
+      body: data.body || "",
+      icon: "/apple-touch-icon.png",
+      badge: "/icon-192.png",
+      tag: data.tag || "study-os",
+      renotify: true,
+      data: { url: data.url || "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) {
+          if ("focus" in client) {
+            client.focus();
+            if ("navigate" in client && targetUrl) {
+              return client.navigate(targetUrl).catch(() => client);
+            }
+            return client;
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+        return undefined;
+      }),
+  );
+});
+`;
+
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
@@ -116,6 +181,18 @@ export function handlePwaAssetRequest(request: Request): Response | null {
   }
 
   const pathname = new URL(request.url).pathname;
+
+  if (pathname === "/sw.js") {
+    return new Response(method === "HEAD" ? null : SERVICE_WORKER_JS, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/javascript; charset=utf-8",
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Service-Worker-Allowed": "/",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
 
   if (pathname === "/manifest.webmanifest" || pathname === "/manifest.json") {
     return new Response(method === "HEAD" ? null : WEB_MANIFEST_JSON, {

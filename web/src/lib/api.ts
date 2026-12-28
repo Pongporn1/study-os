@@ -169,4 +169,37 @@ export const studyApi = {
     apiPost<{ ok: true; dedupe_key: string }>("/api/agent-feed/dismiss", {
       dedupe_key: dedupeKey,
     }),
+
+  getPushConfig: () =>
+    apiGet<{
+      enabled: boolean;
+      public_key: string | null;
+      subscription_count: number;
+    }>("/api/push/config"),
+
+  subscribePush: (payload: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+  }) =>
+    apiPost<{ subscribed: true; total_subscriptions: number }>(
+      "/api/push/subscribe",
+      payload,
+    ),
+
+  unsubscribePush: (endpoint: string) =>
+    apiPost<{ removed: true; total_subscriptions: number }>(
+      "/api/push/unsubscribe",
+      { endpoint },
+    ),
+
+  testPush: () =>
+    apiPost<{
+      ok: boolean;
+      configured: boolean;
+      total: number;
+      sent_count: number;
+      failed_count: number;
+      removed_count: number;
+      errors: string[];
+    }>("/api/push/test", {}),
 };

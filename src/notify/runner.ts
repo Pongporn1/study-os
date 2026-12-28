@@ -31,6 +31,7 @@ import {
   type MorningTaskPreview,
   type NearestExamPreview,
 } from "./formatter.js";
+import { broadcastWebPush } from "./web-push.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 const MORNING_TASK_WINDOW_MS = 72 * HOUR_MS;
@@ -236,6 +237,7 @@ export async function runNotifications(
   let skippedDuplicateCount = 0;
 
   for (const msg of messages) {
+    let sentThisMessage = false;
     for (const ch of effectiveChannels) {
       const [existingLog] = await db
         .select({ dedupe_key: notificationLogs.dedupe_key })
@@ -283,11 +285,28 @@ export async function runNotifications(
         .onConflictDoNothing();
 
       sentCount++;
+      sentThisMessage = true;
       deliveries.push({
         dedupe_key: msg.dedupe_key,
         channel: ch.channel,
         status: "sent",
       });
+    }
+
+    if (!input.dry_run && sentThisMessage) {
+      await broadcastWebPush(
+        db,
+        {
+          title:
+            input.mode === "morning"
+              ? `📅 StudyOS เช้านี้ (${targetDate})`
+              : "⏰ เตือนเดดไลน์ใกล้ถึง!",
+          body: msg.text.slice(0, 260),
+          url: input.mode === "morning" ? "/" : "/tasks",
+          tag: msg.dedupe_key,
+        },
+        { env: deps.env, now: realNow, fetchFn },
+      );
     }
   }
 
@@ -422,6 +441,19 @@ export async function sendCustomNotification(
       channel: ch.channel,
       status: "sent",
     });
+  }
+
+  if (!input.dry_run) {
+    await broadcastWebPush(
+      db,
+      {
+        title: input.title ? `🔔 ${input.title}` : "🔔 Gemini แจ้งเตือน",
+        body: input.message.slice(0, 260),
+        url: "/",
+        tag: dedupeKey,
+      },
+      { env: deps.env, now: realNow, fetchFn },
+    );
   }
 
   return {

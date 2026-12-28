@@ -2,7 +2,12 @@ import { randomBytes } from "node:crypto";
 import { asc, eq, sql } from "drizzle-orm";
 import { z, ZodError } from "zod";
 import type { StudyOsDb } from "../db/client.js";
-import { courses, ingestProposals, notificationLogs } from "../db/schema.js";
+import {
+  courses,
+  ingestProposals,
+  notificationLogs,
+  pushSubscriptions,
+} from "../db/schema.js";
 import {
   deleteSession,
   overrideSession,
@@ -55,6 +60,12 @@ import {
   runNotifications,
   sendCustomNotification,
 } from "../notify/runner.js";
+import {
+  broadcastWebPush,
+  removePushSubscription,
+  resolveVapidFromEnv,
+  upsertPushSubscription,
+} from "../notify/web-push.js";
 import {
   syncGoogleCalendar,
   type SyncCalendarOptions,
@@ -726,6 +737,18 @@ export async function handleWebRequest(
           });
         }
 
+        if (pathname === "/api/push/config") {
+          const vapid = resolveVapidFromEnv(options.env);
+          const subs = await options.db
+            .select({ endpoint: pushSubscriptions.endpoint })
+            .from(pushSubscriptions);
+          return createJsonResponse(200, {
+            enabled: Boolean(vapid),
+            public_key: vapid?.publicKey ?? null,
+            subscription_count: subs.length,
+          });
+        }
+
         return createJsonResponse(404, {
           error: "NOT_FOUND",
           message: `API route "${pathname}" not found`,
@@ -914,6 +937,65 @@ export async function handleWebRequest(
         return createJsonResponse(200, {
           dismissed: true,
           dedupe_key: body.dedupe_key,
+        });
+      }
+
+      if (pathname === "/api/push/subscribe") {
+        const body = z
+          .object({
+            endpoint: z
+              .string()
+              .trim()
+              .url()
+              .refine((u) => u.startsWith("https://"), {
+                message: "Push endpoint must be HTTPS",
+              }),
+            keys: z.object({
+              p256dh: z.string().trim().min(20).max(200),
+              auth: z.string().trim().min(10).max(100),
+            }),
+          })
+          .parse(await parseJsonBody(request));
+        const saved = await upsertPushSubscription(
+          options.db,
+          {
+            endpoint: body.endpoint,
+            p256dh: body.keys.p256dh,
+            auth: body.keys.auth,
+            user_agent: request.headers.get("user-agent")?.slice(0, 200) ?? null,
+          },
+          now,
+        );
+        return createJsonResponse(200, {
+          subscribed: true,
+          total_subscriptions: saved.total_subscriptions,
+        });
+      }
+
+      if (pathname === "/api/push/unsubscribe") {
+        const body = z
+          .object({
+            endpoint: z.string().trim().url(),
+          })
+          .parse(await parseJsonBody(request));
+        const res = await removePushSubscription(options.db, body.endpoint);
+        return createJsonResponse(200, res);
+      }
+
+      if (pathname === "/api/push/test") {
+        const res = await broadcastWebPush(
+          options.db,
+          {
+            title: "🔔 StudyOS แจ้งเตือนมือถือพร้อมแล้ว!",
+            body: "แจ้งเตือนจาก Gemini MCP และ Cron จะเด้งขึ้นหน้าจอมือถือของคุณโดยตรงครับ",
+            url: "/",
+            tag: `study-os-test-${now.getTime()}`,
+          },
+          { env: options.env, now },
+        );
+        return createJsonResponse(200, {
+          ok: res.sent_count > 0,
+          ...res,
         });
       }
 

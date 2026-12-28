@@ -249,6 +249,19 @@ export const oauthClients = sqliteTable("oauth_clients", {
   created_at: text("created_at").notNull(),
 });
 
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    endpoint: text("endpoint").primaryKey(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    user_agent: text("user_agent"),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [index("idx_push_subscriptions_updated_at").on(table.updated_at)],
+);
+
 export type CourseRow = typeof courses.$inferSelect;
 export type NewCourseRow = typeof courses.$inferInsert;
 
@@ -278,3 +291,6 @@ export type NewDriveWatchedFolderRow = typeof driveWatchedFolders.$inferInsert;
 
 export type OAuthClientRow = typeof oauthClients.$inferSelect;
 export type NewOAuthClientRow = typeof oauthClients.$inferInsert;
+
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
+export type NewPushSubscriptionRow = typeof pushSubscriptions.$inferInsert;
