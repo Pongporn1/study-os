@@ -237,7 +237,6 @@ export interface DashboardSyncTelemetry {
 }
 
 export type AgentAlertSource = "mcp" | "drive" | "cron" | "proposal";
-export type DeviceMode = "pc" | "ipad" | "mobile";
 
 export interface AgentAlertItem {
   id: string;

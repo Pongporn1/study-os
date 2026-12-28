@@ -29,7 +29,6 @@ import { formatThaiFullDate } from "@/lib/format";
 import type {
   CoursesResponse,
   DashboardTab,
-  DeviceMode,
   OverviewResponse,
   ProposalsResponse,
   TaskOverviewItem,
@@ -78,7 +77,6 @@ export function App() {
     pathnameToTab(window.location.pathname),
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [deviceMode, setDeviceMode] = useState<DeviceMode>("pc");
 
   // Calendar state
   const [calYear, setCalYear] = useState(2026);
@@ -181,15 +179,7 @@ export function App() {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
     };
-  }, [
-    authenticated,
-    activeTab,
-    deviceMode,
-    overview,
-    tasksData,
-    proposalsData,
-    updateLens,
-  ]);
+  }, [authenticated, activeTab, overview, tasksData, proposalsData, updateLens]);
 
   // Global keyboard shortcuts (Cmd/Ctrl+D theme toggle) & browser back/forward
   useEffect(() => {
@@ -350,22 +340,6 @@ export function App() {
     setModalOpen(true);
   };
 
-  const handleSelectDevice = useCallback(
-    (next: DeviceMode) => {
-      setDeviceMode(next);
-      setMobileMenuOpen(false);
-      window.setTimeout(() => requestAnimationFrame(updateLens), 120);
-      window.setTimeout(() => requestAnimationFrame(updateLens), 440);
-      const labels: Record<DeviceMode, string> = {
-        pc: "โหมด PC (macOS)",
-        ipad: "โหมด iPad (iPadOS)",
-        mobile: "โหมดมือถือ (iOS)",
-      };
-      showToast(`สลับเป็น ${labels[next]}`);
-    },
-    [showToast, updateLens],
-  );
-
   const handleLogout = async () => {
     try {
       await studyApi.logout();
@@ -436,134 +410,12 @@ export function App() {
           }}
         />
       ) : (
-        <div
-          id="deviceStage"
-          data-device={deviceMode}
-          className="relative z-10 flex flex-col items-center"
-        >
-          {/* Device Switcher (PC / iPad / Mobile) */}
-          <div className="mb-3 hidden items-center justify-center md:flex">
-            <div
-              className="device-switcher-bar"
-              role="group"
-              aria-label="เลือกขนาดหน้าจอ"
-            >
-              <button
-                type="button"
-                onClick={() => handleSelectDevice("pc")}
-                className={`device-switch-btn ${deviceMode === "pc" ? "active" : ""}`}
-              >
-                <svg
-                  className="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect width="20" height="14" x="2" y="3" rx="2" />
-                  <line x1="8" x2="16" y1="21" y2="21" />
-                  <line x1="12" x2="12" y1="17" y2="21" />
-                </svg>
-                <span>PC (macOS)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectDevice("ipad")}
-                className={`device-switch-btn ${deviceMode === "ipad" ? "active" : ""}`}
-              >
-                <svg
-                  className="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
-                  <line x1="12" x2="12.01" y1="18" y2="18" />
-                </svg>
-                <span>iPad (iPadOS)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectDevice("mobile")}
-                className={`device-switch-btn ${deviceMode === "mobile" ? "active" : ""}`}
-              >
-                <svg
-                  className="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
-                  <path d="M12 18h.01" />
-                </svg>
-                <span>มือถือ (iOS)</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Main macOS / iPadOS / iOS Liquid Glass Window */}
-          <div className="mac-window relative z-10 mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-[1440px] flex-col md:h-[calc(100vh-5rem)] md:flex-row">
-            {/* iPadOS / iOS Status Bar */}
-            <div
-              className="os-status-bar shrink-0 items-center justify-between px-5 pt-2.5 pb-1 text-[11px] font-semibold"
-              style={{
-                background: "var(--bg-sidebar)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <span className="tabular-nums">
-                {overview?.now_time ?? "09:41"}
-              </span>
-              <div className="dynamic-island hidden h-5 w-24 rounded-full border border-white/10 bg-black/90" />
-              <div
-                className="flex items-center gap-1.5"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <svg
-                  className="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 20h.01" />
-                  <path d="M2 8.82a15 15 0 0 1 20 0" />
-                  <path d="M5 12.859a10 10 0 0 1 14 0" />
-                  <path d="M8.5 16.429a5 5 0 0 1 7 0" />
-                </svg>
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect width="16" height="10" x="2" y="7" rx="2" ry="2" />
-                  <line x1="22" x2="22" y1="11" y2="13" />
-                  <line x1="6" x2="6" y1="11" y2="13" />
-                  <line x1="10" x2="10" y1="11" y2="13" />
-                  <line x1="14" x2="14" y1="11" y2="13" />
-                </svg>
-              </div>
-            </div>
-
-            {/* Mobile / iPad Top Bar */}
+        <>
+          {/* Main Liquid Glass Window (Auto-responsive: PC >=1024px, iPad 768–1023px, Mobile <768px) */}
+          <div className="mac-window relative z-10 mx-auto flex min-h-[calc(100vh-3rem)] w-full max-w-[1440px] flex-col lg:h-[calc(100vh-3rem)] lg:flex-row">
+            {/* Mobile & iPad Top Bar (auto-hidden on PC >=1024px) */}
             <header
-              className="mobile-header-bar flex shrink-0 items-center justify-between border-b px-4 py-2.5 md:hidden"
+              className="mobile-header-bar flex shrink-0 items-center justify-between border-b px-4 py-2.5 lg:hidden"
               style={{
                 borderColor: "var(--border-outer)",
                 background: "var(--bg-sidebar)",
@@ -636,20 +488,20 @@ export function App() {
               </div>
             </header>
 
-            {/* Mobile / iPad Drawer Overlay */}
+            {/* Mobile & iPad Drawer Overlay */}
             {mobileMenuOpen ? (
               <div
                 id="mobileOverlay"
                 onClick={() => setMobileMenuOpen(false)}
-                className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden"
+                className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
               />
             ) : null}
 
-            {/* macOS Liquid Glass Sidebar */}
+            {/* macOS Liquid Glass Sidebar (docked on PC >=1024px, slide-out drawer on iPad & Mobile) */}
             <aside
               id="sidebar"
-              className={`mac-sidebar fixed inset-y-0 left-0 z-50 flex w-72 shrink-0 flex-col justify-between p-4 transition-transform duration-200 md:static md:translate-x-0 ${
-                mobileMenuOpen ? "drawer-open translate-x-0" : "-translate-x-full"
+              className={`mac-sidebar fixed inset-y-0 left-0 z-50 flex w-[84%] max-w-[310px] shrink-0 flex-col justify-between p-4 transition-transform duration-200 md:w-72 lg:static lg:translate-x-0 ${
+                mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
               }`}
             >
               <div className="flex min-h-0 flex-1 flex-col">
@@ -673,7 +525,7 @@ export function App() {
                     id="closeMobileMenuBtn"
                     type="button"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="mac-btn-glass p-1.5 md:hidden"
+                    className="mac-btn-glass p-1.5 lg:hidden"
                     aria-label="ปิดเมนู"
                   >
                     <HugeiconsIcon icon={Cancel01Icon} className="h-3.5 w-3.5" />
@@ -1047,14 +899,8 @@ export function App() {
               }}
               onError={showToast}
             />
-
-            {/* iOS Home Indicator */}
-            <div
-              className="ios-home-indicator pointer-events-none absolute bottom-2 left-1/2 z-40 h-1 w-28 -translate-x-1/2 rounded-full"
-              style={{ background: "var(--border-strong)" }}
-            />
           </div>
-        </div>
+        </>
       )}
     </>
   );
