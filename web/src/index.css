@@ -375,6 +375,26 @@ body {
   box-shadow: var(--lens-shadow);
 }
 
+/* Gmail-style Liquid Glass Message Reader */
+.reader-panel {
+  background: var(--tabbar-bg);
+  backdrop-filter: blur(36px) saturate(210%);
+  -webkit-backdrop-filter: blur(36px) saturate(210%);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 32px 90px -18px rgba(0, 0, 0, 0.72), var(--specular);
+  animation: dialogRise 0.28s var(--spring) forwards;
+}
+
+@media (max-width: 767px) {
+  .reader-panel {
+    border: none;
+    border-radius: 0 !important;
+    box-shadow: none;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
 /* Floating GlassTabBar with Traveling Refracting Lens (Mobile only) */
 .glass-tabbar-wrap {
   position: fixed;

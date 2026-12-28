@@ -7,10 +7,12 @@ import {
   type NotificationChannel,
 } from "../db/schema.js";
 import { getAgenda } from "../core/agenda.js";
+import { createAgentFeedItem } from "../core/agent-feed.js";
 import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
   computeDeadlineMetrics,
+  extractBangkokDate,
   formatBangkokIso,
   todayBangkokDate,
 } from "../core/time.js";
@@ -42,6 +44,8 @@ export interface NotificationMessageItem {
   dedupe_key: string;
   summary: string;
   text: string;
+  course_code?: string | null;
+  due_date?: string | null;
 }
 
 export interface NotificationDeliveryRecord {
@@ -193,6 +197,8 @@ async function buildDeadlineAlertMessages(
         dedupe_key: dedupeKey,
         summary: `Deadline ${alertWindow} alert: ${t.id} (${t.title})`,
         text,
+        course_code: t.course_code,
+        due_date: extractBangkokDate(t.due_at),
       },
     });
   }
@@ -294,6 +300,30 @@ export async function runNotifications(
     }
 
     if (!input.dry_run && sentThisMessage) {
+      await createAgentFeedItem(
+        db,
+        {
+          source: "cron",
+          title:
+            input.mode === "morning"
+              ? `สรุปตารางเช้านี้ (${targetDate})`
+              : msg.summary.replace(/^Deadline\s+/i, "เตือนเดดไลน์ "),
+          body: msg.summary,
+          full_body: msg.text,
+          course_code: msg.course_code ?? null,
+          dedupe_key: msg.dedupe_key,
+          jump_date: msg.due_date ?? targetDate,
+          target_tab: input.mode === "morning" ? "overview" : "tasks",
+          meta: {
+            tool: "run_notifications",
+            mode: input.mode,
+            dedupe_key: msg.dedupe_key,
+            date: targetDate,
+          },
+        },
+        { now: realNow },
+      );
+
       await broadcastWebPush(
         db,
         {
@@ -444,6 +474,24 @@ export async function sendCustomNotification(
   }
 
   if (!input.dry_run) {
+    await createAgentFeedItem(
+      db,
+      {
+        source: "mcp",
+        title: input.title?.trim() || "Gemini แจ้งเตือน",
+        body: input.message,
+        full_body: input.message,
+        dedupe_key: dedupeKey,
+        target_tab: "overview",
+        meta: {
+          tool: "send_notification",
+          channel: input.channel,
+          dedupe_key: dedupeKey,
+        },
+      },
+      { now: realNow },
+    );
+
     await broadcastWebPush(
       db,
       {

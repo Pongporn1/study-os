@@ -14,6 +14,13 @@ import {
   upsertSession,
 } from "../core/agenda.js";
 import {
+  agentFeedSourceSchema,
+  archiveAgentFeedByDedupeKey,
+  listAgentFeed,
+  markAllAgentFeedRead,
+  updateAgentFeedItem,
+} from "../core/agent-feed.js";
+import {
   deleteCourse,
   getCourseOverview,
   listCourses,
@@ -749,6 +756,30 @@ export async function handleWebRequest(
           });
         }
 
+        if (pathname === "/api/agent-feed") {
+          const rawLimit = url.searchParams.get("limit");
+          const parsedLimit = rawLimit ? Number(rawLimit) : 20;
+          const limit = Number.isFinite(parsedLimit) ? parsedLimit : 20;
+          const rawSource = url.searchParams.get("source");
+          const source = rawSource
+            ? agentFeedSourceSchema.parse(rawSource)
+            : undefined;
+          const includeArchived =
+            url.searchParams.get("include_archived") === "true" ||
+            url.searchParams.get("archived") === "true";
+
+          const feed = await listAgentFeed(options.db, {
+            limit,
+            ...(source ? { source } : {}),
+            include_archived: includeArchived,
+          });
+          return createJsonResponse(200, {
+            timezone,
+            as_of: asOf,
+            ...feed,
+          });
+        }
+
         return createJsonResponse(404, {
           error: "NOT_FOUND",
           message: `API route "${pathname}" not found`,
@@ -758,18 +789,35 @@ export async function handleWebRequest(
       }
     }
 
-    if (method !== "POST") {
+    if (method !== "POST" && method !== "PATCH") {
       return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
     }
 
     if (auth === "cookie" && !isCsrfOriginAllowed(request)) {
       return createJsonResponse(403, {
         error: "CSRF_FORBIDDEN",
-        message: "Cross-origin POST rejected",
+        message: "Cross-origin write rejected",
       });
     }
 
     try {
+      if (method === "PATCH") {
+        const feedPatchMatch = /^\/api\/agent-feed\/([^/]+)$/.exec(pathname);
+        if (feedPatchMatch && feedPatchMatch[1]) {
+          const id = decodeURIComponent(feedPatchMatch[1]);
+          const result = await updateAgentFeedItem(
+            options.db,
+            id,
+            await parseJsonBody(request),
+            { now },
+          );
+          return createJsonResponse(200, result);
+        }
+        return createJsonResponse(404, {
+          error: "NOT_FOUND",
+          message: `API route "${pathname}" not found`,
+        });
+      }
       if (pathname === "/api/tasks") {
         const raw = await parseJsonBody(request);
         const parsed = webCreateTaskSchema.parse(raw);
@@ -926,6 +974,11 @@ export async function handleWebRequest(
         return createJsonResponse(200, result);
       }
 
+      if (pathname === "/api/agent-feed/mark-all-read") {
+        const res = await markAllAgentFeedRead(options.db, { now });
+        return createJsonResponse(200, res);
+      }
+
       if (pathname === "/api/agent-feed/dismiss") {
         const body = z
           .object({ dedupe_key: z.string().trim().min(1).max(300) })
@@ -934,6 +987,7 @@ export async function handleWebRequest(
         await options.db
           .delete(notificationLogs)
           .where(eq(notificationLogs.dedupe_key, body.dedupe_key));
+        await archiveAgentFeedByDedupeKey(options.db, body.dedupe_key);
         return createJsonResponse(200, {
           dismissed: true,
           dedupe_key: body.dedupe_key,

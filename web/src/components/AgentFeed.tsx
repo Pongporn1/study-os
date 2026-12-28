@@ -5,7 +5,6 @@ import {
   RefreshIcon,
   SentIcon,
   SparklesIcon,
-  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -16,41 +15,12 @@ import {
   formatThaiDateShort,
 } from "@/lib/format";
 import type {
-  AgentAlertItem,
   AgentAlertSource,
+  AgentFeedItem,
   DashboardNextSession,
 } from "@/lib/types";
 
 type FeedFilter = "all" | "mcp" | "drive" | "cron";
-
-const READ_STORAGE_KEY = "study-os-read-alerts";
-
-function loadReadMap(): Record<string, boolean> {
-  try {
-    const raw = localStorage.getItem(READ_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object"
-      ? (parsed as Record<string, boolean>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveReadMap(map: Record<string, boolean>): void {
-  try {
-    // Cap stored keys to prevent unbounded localStorage growth
-    const keys = Object.keys(map);
-    const trimmed =
-      keys.length > 120
-        ? Object.fromEntries(keys.slice(-120).map((k) => [k, true]))
-        : map;
-    localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(trimmed));
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 const SOURCE_STYLE: Record<
   AgentAlertSource,
@@ -67,29 +37,31 @@ const SOURCE_STYLE: Record<
 };
 
 interface AgentFeedProps {
-  alerts: AgentAlertItem[];
+  variant: "sidebar" | "strip";
+  items: AgentFeedItem[];
+  unreadCount: number;
   nextSession: DashboardNextSession | null;
   refreshing: boolean;
   onRefresh: () => Promise<void> | void;
-  onOpenProposals: () => void;
-  onOpenCourses: () => void;
+  onOpenMessage: (item: AgentFeedItem, visibleList: AgentFeedItem[]) => void;
+  onMarkAllRead: () => Promise<void> | void;
   onJumpToDate: (iso: string, msg?: string) => void;
   onOpenAddReminder: () => void;
   onToast: (message: string) => void;
-  onUnreadChange?: (count: number) => void;
 }
 
 export function AgentFeed({
-  alerts,
+  variant,
+  items,
+  unreadCount,
   nextSession,
   refreshing,
   onRefresh,
-  onOpenProposals,
-  onOpenCourses,
+  onOpenMessage,
+  onMarkAllRead,
   onJumpToDate,
   onOpenAddReminder,
   onToast,
-  onUnreadChange,
 }: AgentFeedProps) {
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [composerOpen, setComposerOpen] = useState(false);
@@ -97,23 +69,16 @@ export function AgentFeed({
   const [quickMessage, setQuickMessage] = useState("");
   const [sendingNote, setSendingNote] = useState(false);
 
-  const [readMap, setReadMap] = useState<Record<string, boolean>>(() =>
-    loadReadMap(),
-  );
-  const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [newIds, setNewIds] = useState<Record<string, boolean>>({});
   const seenIdsRef = useRef<Set<string> | null>(null);
 
-  // Track newly arrived alert IDs for gentle slide-in entrance
   useEffect(() => {
     if (seenIdsRef.current === null) {
-      seenIdsRef.current = new Set(alerts.map((a) => a.id));
+      seenIdsRef.current = new Set(items.map((a) => a.id));
       return;
     }
     const fresh: Record<string, boolean> = {};
-    for (const a of alerts) {
+    for (const a of items) {
       if (!seenIdsRef.current.has(a.id)) {
         fresh[a.id] = true;
         seenIdsRef.current.add(a.id);
@@ -122,104 +87,15 @@ export function AgentFeed({
     if (Object.keys(fresh).length > 0) {
       setNewIds((prev) => ({ ...prev, ...fresh }));
     }
-  }, [alerts]);
+  }, [items]);
 
-  const visibleAlerts = useMemo(
-    () => alerts.filter((a) => !dismissedIds[a.id]),
-    [alerts, dismissedIds],
-  );
-
-  const unreadCount = useMemo(
-    () => visibleAlerts.filter((a) => !readMap[a.id]).length,
-    [visibleAlerts, readMap],
-  );
-
-  useEffect(() => {
-    onUnreadChange?.(unreadCount);
-  }, [unreadCount, onUnreadChange]);
-
-  const filteredAlerts = useMemo(() => {
-    if (filter === "all") return visibleAlerts;
+  const filteredItems = useMemo(() => {
+    if (filter === "all") return items;
     if (filter === "mcp") {
-      return visibleAlerts.filter(
-        (a) => a.source === "mcp" || a.source === "proposal",
-      );
+      return items.filter((a) => a.source === "mcp" || a.source === "proposal");
     }
-    return visibleAlerts.filter((a) => a.source === filter);
-  }, [visibleAlerts, filter]);
-
-  const markRead = (id: string) => {
-    setReadMap((prev) => {
-      if (prev[id]) return prev;
-      const next = { ...prev, [id]: true };
-      saveReadMap(next);
-      return next;
-    });
-    setNewIds((prev) => {
-      if (!prev[id]) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-  };
-
-  const handleMarkAllRead = () => {
-    const next = { ...readMap };
-    for (const a of visibleAlerts) {
-      next[a.id] = true;
-    }
-    setReadMap(next);
-    setNewIds({});
-    saveReadMap(next);
-    onToast("อ่านแจ้งเตือน Gemini Feed ทั้งหมดแล้ว");
-  };
-
-  const handleDismiss = async (
-    e: React.MouseEvent,
-    alert: AgentAlertItem,
-  ) => {
-    e.stopPropagation();
-    if (!alert.action_id || busyId) return;
-    setDismissedIds((prev) => ({ ...prev, [alert.id]: true }));
-    setBusyId(alert.id);
-    try {
-      await studyApi.dismissAgentAlert(alert.action_id);
-      await onRefresh();
-    } catch (err) {
-      setDismissedIds((prev) => {
-        const next = { ...prev };
-        delete next[alert.id];
-        return next;
-      });
-      onToast(err instanceof Error ? err.message : "ซ่อนแจ้งเตือนไม่สำเร็จ");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleCompleteReminder = async (
-    e: React.MouseEvent,
-    alert: AgentAlertItem,
-  ) => {
-    e.stopPropagation();
-    if (!alert.action_id || busyId) return;
-    setDismissedIds((prev) => ({ ...prev, [alert.id]: true }));
-    setBusyId(alert.id);
-    try {
-      await studyApi.toggleTask(alert.action_id);
-      onToast(`เช็กเสร็จแล้ว: ${alert.title}`);
-      await onRefresh();
-    } catch (err) {
-      setDismissedIds((prev) => {
-        const next = { ...prev };
-        delete next[alert.id];
-        return next;
-      });
-      onToast(err instanceof Error ? err.message : "อัปเดตเตือนความจำไม่สำเร็จ");
-    } finally {
-      setBusyId(null);
-    }
-  };
+    return items.filter((a) => a.source === filter);
+  }, [items, filter]);
 
   const handleSendQuickPin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -230,7 +106,7 @@ export function AgentFeed({
       await studyApi.sendCustomAlert({
         title: quickTitle.trim() || "Gemini แจ้งเตือน",
         message: body,
-        channel: "agent",
+        channel: "all",
         dry_run: false,
       });
       setQuickTitle("");
@@ -246,32 +122,273 @@ export function AgentFeed({
     }
   };
 
-  const handleCardClick = (alert: AgentAlertItem) => {
-    markRead(alert.id);
-    if (alert.action_type === "open_proposals") {
-      onOpenProposals();
-      return;
-    }
-    if (alert.jump_date) {
-      onJumpToDate(
-        alert.jump_date,
-        `เปิดวันที่ ${formatThaiDateShort(alert.jump_date)} จาก Gemini Feed`,
-      );
-      return;
-    }
-    if (alert.source === "drive") {
-      onOpenCourses();
-      return;
-    }
-    setExpandedIds((prev) => ({ ...prev, [alert.id]: !prev[alert.id] }));
+  const renderCard = (item: AgentFeedItem, extraClass: string) => {
+    const st = SOURCE_STYLE[item.source] ?? SOURCE_STYLE.mcp;
+    const isNew = Boolean(newIds[item.id]);
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => onOpenMessage(item, filteredItems)}
+        className={`agent-feed-item cursor-pointer p-2.5 text-left ${extraClass} ${
+          item.read ? "is-read" : ""
+        } ${isNew ? "is-new" : ""}`}
+      >
+        <div className="mb-1 flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span
+              className="rounded-full px-1.5 py-0.5 text-[9.5px] font-bold"
+              style={{ background: st.bg, color: st.color }}
+            >
+              {st.label}
+            </span>
+            {item.course_code ? (
+              <span
+                className="rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold"
+                style={{
+                  background: `${courseAccentColor(item.course_code)}22`,
+                  color: courseAccentColor(item.course_code),
+                }}
+              >
+                {item.course_code}
+              </span>
+            ) : null}
+            {!item.read ? (
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ background: "var(--accent)" }}
+              />
+            ) : null}
+            {item.starred ? (
+              <svg
+                className="h-2.5 w-2.5 shrink-0"
+                style={{ color: "var(--warning)" }}
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-label="ติดดาว"
+              >
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+            ) : null}
+          </div>
+
+          <span
+            className="shrink-0 text-[10px] tabular-nums"
+            style={{ color: "var(--text-tertiary)" }}
+          >
+            {formatRelativeThaiTime(item.created_at)}
+          </span>
+        </div>
+
+        <div className="line-clamp-1 text-[11.5px] leading-snug font-semibold">
+          {item.title}
+        </div>
+        {item.body ? (
+          <div
+            className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {item.body}
+          </div>
+        ) : null}
+      </button>
+    );
   };
 
+  /* iPad & Mobile Always-Visible Horizontal Strip (< 1024px) */
+  if (variant === "strip") {
+    return (
+      <section aria-label="Gemini Feed" className="mb-4 lg:hidden">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="agent-pulse shrink-0" aria-hidden="true" />
+            <span className="text-xs font-bold tracking-tight whitespace-nowrap">
+              Gemini Feed
+            </span>
+            <span
+              className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+              style={{
+                background: "var(--accent-soft)",
+                color: "var(--accent)",
+                opacity: unreadCount > 0 ? 1 : 0.45,
+              }}
+            >
+              {unreadCount}
+            </span>
+
+            {/* Filter pills visible on iPad (>=768px), hidden on Mobile (<768px) to avoid crowding */}
+            <div className="ml-1 hidden items-center gap-1 md:flex">
+              {(
+                [
+                  { id: "all", label: "ทั้งหมด" },
+                  { id: "mcp", label: "MCP" },
+                  { id: "drive", label: "Drive" },
+                  { id: "cron", label: "Cron" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`feed-filter-pill ${filter === tab.id ? "active" : ""}`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setComposerOpen((v) => !v)}
+              className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[10px] font-semibold"
+              title="ส่งแจ้งเตือนเข้า Gemini Feed"
+            >
+              <HugeiconsIcon
+                icon={composerOpen ? Cancel01Icon : SparklesIcon}
+                className="h-3 w-3"
+                style={{ color: "var(--accent)" }}
+              />
+              <span>{composerOpen ? "ปิด" : "ส่งเตือน"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void onMarkAllRead()}
+              className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+              title="อ่านทั้งหมด"
+              aria-label="อ่านทั้งหมด"
+            >
+              <svg
+                className="h-3 w-3"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M18 6 7 17l-5-5" />
+                <path d="m22 10-7.5 7.5L13 16" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void onRefresh()}
+              disabled={refreshing}
+              className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+              title="รีเฟรชแจ้งเตือน"
+              aria-label="รีเฟรชแจ้งเตือน"
+            >
+              <HugeiconsIcon
+                icon={RefreshIcon}
+                className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`}
+              />
+            </button>
+          </div>
+        </div>
+
+        {composerOpen ? (
+          <form
+            onSubmit={handleSendQuickPin}
+            className="mb-2.5 space-y-2 rounded-2xl p-3"
+            style={{
+              background: "var(--bg-card)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <input
+              type="text"
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              placeholder="หัวข้อ (ไม่ใส่ก็ได้)"
+              className="mac-input w-full px-3 py-1.5 text-xs"
+            />
+            <textarea
+              rows={2}
+              value={quickMessage}
+              onChange={(e) => setQuickMessage(e.target.value)}
+              placeholder="พิมพ์ข้อความเตือนลง Gemini Feed + มือถือ..."
+              className="mac-input w-full resize-none px-3 py-1.5 text-xs"
+              required
+            />
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setComposerOpen(false);
+                  onOpenAddReminder();
+                }}
+                className="mac-btn-glass flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <HugeiconsIcon icon={Calendar03Icon} className="h-3 w-3" />
+                <span>ตั้งเตือนมีเวลา</span>
+              </button>
+              <button
+                type="submit"
+                disabled={sendingNote || !quickMessage.trim()}
+                className="mac-btn-primary flex items-center gap-1 px-3 py-1 text-[11px] font-semibold"
+              >
+                <HugeiconsIcon icon={SentIcon} className="h-3 w-3" />
+                <span>{sendingNote ? "กำลังส่ง…" : "ส่ง"}</span>
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        {filteredItems.length === 0 ? (
+          <div
+            className="flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-[11px]"
+            style={{
+              background: "var(--bg-card)",
+              border: "1px dashed var(--border-outer)",
+              color: "var(--text-tertiary)",
+            }}
+          >
+            <span>ยังไม่มีแจ้งเตือนใหม่จาก Gemini · MCP / Cron จะเด้งขึ้นอัตโนมัติ</span>
+            {nextSession ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onJumpToDate(
+                    nextSession.date,
+                    `เปิดวันที่ ${formatThaiDateShort(nextSession.date)}`,
+                  )
+                }
+                className="shrink-0 rounded-full px-2.5 py-1 text-[10.5px] font-semibold"
+                style={{
+                  background: "var(--accent-soft)",
+                  color: "var(--accent)",
+                }}
+              >
+                {nextSession.course_code} ·{" "}
+                {nextSession.is_today
+                  ? "วันนี้"
+                  : formatThaiDateShort(nextSession.date)}
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1">
+            {filteredItems.map((item) =>
+              renderCard(item, "w-[236px] sm:w-[248px] shrink-0 snap-start"),
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  /* PC Vertical Sidebar Feed (>= 1024px) — No outer box, thin border-top + bottom fade mask */
   return (
     <div
       aria-label="Gemini Feed"
-      className="agent-feed-box mt-4 flex min-h-0 flex-1 flex-col pt-4"
+      className="agent-feed-box mt-4 hidden min-h-0 flex-1 flex-col pt-4 lg:flex"
     >
-      {/* Header matching studyos_liquid_glass_ui_1.html */}
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="agent-pulse shrink-0" aria-hidden="true" />
@@ -308,7 +425,7 @@ export function AgentFeed({
 
           <button
             type="button"
-            onClick={handleMarkAllRead}
+            onClick={() => void onMarkAllRead()}
             className="mac-btn-glass flex h-6 w-6 items-center justify-center"
             title="อ่านทั้งหมด"
             aria-label="อ่านทั้งหมด"
@@ -343,7 +460,6 @@ export function AgentFeed({
         </div>
       </div>
 
-      {/* Inline Quick Alert Composer */}
       {composerOpen ? (
         <form
           onSubmit={handleSendQuickPin}
@@ -393,7 +509,6 @@ export function AgentFeed({
         </form>
       ) : null}
 
-      {/* Source Filter Pills (ทั้งหมด / MCP / Drive / Cron) */}
       <div
         id="agentFeedFilters"
         className="mb-2.5 flex items-center gap-1 overflow-x-auto"
@@ -417,12 +532,11 @@ export function AgentFeed({
         ))}
       </div>
 
-      {/* Scrollable Feed List with Fade Mask */}
       <div
         id="agentFeedList"
         className="agent-feed-scroll min-h-0 flex-1 space-y-2 overflow-y-auto pb-6"
       >
-        {filteredAlerts.length === 0 ? (
+        {filteredItems.length === 0 ? (
           <div
             className="rounded-xl p-3 text-center text-[11px] leading-relaxed"
             style={{
@@ -473,116 +587,7 @@ export function AgentFeed({
             ) : null}
           </div>
         ) : (
-          filteredAlerts.map((alert) => {
-            const st = SOURCE_STYLE[alert.source] ?? SOURCE_STYLE.mcp;
-            const isRead = Boolean(readMap[alert.id]);
-            const isNew = Boolean(newIds[alert.id]);
-            const isExpanded = Boolean(expandedIds[alert.id]);
-
-            return (
-              <div
-                key={alert.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => handleCardClick(alert)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    handleCardClick(alert);
-                  }
-                }}
-                className={`agent-feed-item w-full cursor-pointer p-2.5 text-left ${
-                  isRead ? "is-read" : ""
-                } ${isNew ? "is-new" : ""}`}
-              >
-                <div className="mb-1 flex items-center justify-between gap-1.5">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      className="rounded-full px-1.5 py-0.5 text-[9.5px] font-bold"
-                      style={{ background: st.bg, color: st.color }}
-                    >
-                      {st.label}
-                    </span>
-                    {alert.course_code ? (
-                      <span
-                        className="rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold"
-                        style={{
-                          background: `${courseAccentColor(alert.course_code)}22`,
-                          color: courseAccentColor(alert.course_code),
-                        }}
-                      >
-                        {alert.course_code}
-                      </span>
-                    ) : null}
-                    {!isRead ? (
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ background: "var(--accent)" }}
-                      />
-                    ) : null}
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1">
-                    {alert.timestamp ? (
-                      <span
-                        className="text-[10px] tabular-nums"
-                        style={{ color: "var(--text-tertiary)" }}
-                      >
-                        {formatRelativeThaiTime(alert.timestamp)}
-                      </span>
-                    ) : null}
-
-                    {alert.action_type === "toggle_task" && alert.action_id ? (
-                      <button
-                        type="button"
-                        onClick={(e) => void handleCompleteReminder(e, alert)}
-                        disabled={busyId === alert.id}
-                        title="เช็กเสร็จแล้ว"
-                        aria-label={`เช็กเสร็จ ${alert.title}`}
-                        className="flex h-4 w-4 items-center justify-center rounded-full border transition-transform hover:scale-110"
-                        style={{
-                          borderColor: "var(--success)",
-                          background: "var(--success-soft)",
-                          color: "var(--success)",
-                        }}
-                      >
-                        <HugeiconsIcon icon={Tick02Icon} className="h-2.5 w-2.5" />
-                      </button>
-                    ) : alert.action_type === "dismiss" && alert.action_id ? (
-                      <button
-                        type="button"
-                        onClick={(e) => void handleDismiss(e, alert)}
-                        disabled={busyId === alert.id}
-                        title="ลบแจ้งเตือนนี้"
-                        aria-label={`ซ่อน ${alert.title}`}
-                        className="rounded-full p-0.5 opacity-60 transition-opacity hover:opacity-100"
-                        style={{ color: "var(--text-tertiary)" }}
-                      >
-                        <HugeiconsIcon
-                          icon={Cancel01Icon}
-                          className="h-2.5 w-2.5"
-                        />
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="text-[11.5px] leading-snug font-semibold">
-                  {alert.title}
-                </div>
-                {alert.body ? (
-                  <div
-                    className={`mt-0.5 text-[10.5px] leading-relaxed ${
-                      isExpanded ? "whitespace-pre-line" : "line-clamp-2"
-                    }`}
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    {alert.body}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })
+          filteredItems.map((item) => renderCard(item, "w-full"))
         )}
       </div>
     </div>

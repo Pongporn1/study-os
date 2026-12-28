@@ -19,6 +19,7 @@ import {
   resolveChannelsFromEnv,
   type ConfiguredChannel,
 } from "../notify/channels.js";
+import { createAgentFeedItem } from "../core/agent-feed.js";
 import { formatDriveNewFileAlert } from "../notify/formatter.js";
 import { broadcastWebPush } from "../notify/web-push.js";
 
@@ -447,6 +448,29 @@ export async function checkDriveUpdates(
       }
 
       if (pushedDriveAlert) {
+        await createAgentFeedItem(
+          db,
+          {
+            source: "drive",
+            title: `พบไฟล์ใหม่ใน Drive (${folder.course_code})`,
+            body: `${file.name} · โฟลเดอร์ ${folder.label}`,
+            full_body: alertText,
+            course_code: folder.course_code,
+            dedupe_key: dedupeKey,
+            target_tab: "courses",
+            meta: {
+              tool: "check_drive_updates",
+              folder_id: folder.folder_id,
+              folder_label: folder.label,
+              file_id: file.id,
+              file_name: file.name,
+              web_view_link: file.webViewLink,
+              course_code: folder.course_code,
+            },
+          },
+          { now },
+        );
+
         await broadcastWebPush(
           db,
           {

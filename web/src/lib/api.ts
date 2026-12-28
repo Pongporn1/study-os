@@ -1,4 +1,6 @@
 import type {
+  AgentFeedItem,
+  AgentFeedResponse,
   AuthStatusResponse,
   CoursesResponse,
   OverviewResponse,
@@ -56,6 +58,22 @@ export async function apiPost<T = Record<string, unknown>>(
 ): Promise<T> {
   const res = await fetch(path, {
     method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<T>(res);
+}
+
+export async function apiPatch<T = Record<string, unknown>>(
+  path: string,
+  body: unknown = {},
+): Promise<T> {
+  const res = await fetch(path, {
+    method: "PATCH",
     credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
@@ -166,9 +184,27 @@ export const studyApi = {
     }>("/api/notify/send", payload),
 
   dismissAgentAlert: (dedupeKey: string) =>
-    apiPost<{ ok: true; dedupe_key: string }>("/api/agent-feed/dismiss", {
+    apiPost<{ dismissed: true; dedupe_key: string }>("/api/agent-feed/dismiss", {
       dedupe_key: dedupeKey,
     }),
+
+  getAgentFeed: (limit = 30) =>
+    apiGet<AgentFeedResponse>(`/api/agent-feed?limit=${limit}`),
+
+  patchAgentFeedItem: (
+    id: string,
+    patch: { read?: boolean; starred?: boolean; archived?: boolean },
+  ) =>
+    apiPatch<{ item: AgentFeedItem; unreadCount: number }>(
+      `/api/agent-feed/${encodeURIComponent(id)}`,
+      patch,
+    ),
+
+  markAllAgentFeedRead: () =>
+    apiPost<{ marked_count: number; unreadCount: number }>(
+      "/api/agent-feed/mark-all-read",
+      {},
+    ),
 
   getPushConfig: () =>
     apiGet<{

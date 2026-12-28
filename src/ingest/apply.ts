@@ -14,6 +14,7 @@ import {
   type IngestSourceKind,
   type ProposalStatus,
 } from "../db/schema.js";
+import { createAgentFeedItem } from "../core/agent-feed.js";
 import { formatBangkokIso, todayBangkokDate } from "../core/time.js";
 import {
   ConflictError,
@@ -96,6 +97,29 @@ export async function proposeIngest(
     decided_at: null,
     decision_note: null,
   });
+
+  await createAgentFeedItem(
+    db,
+    {
+      source: "proposal",
+      title: input.course_code
+        ? `Gemini เสนออัปเดตข้อมูล (${input.course_code})`
+        : "Gemini เสนออัปเดตข้อมูล",
+      body: `${input.source_ref} · +${diff.counts.create} ใหม่ / ~${diff.counts.update} แก้ไข`,
+      full_body: previewText,
+      course_code: input.course_code ?? null,
+      dedupe_key: `proposal:${proposalId}`,
+      target_tab: "proposals",
+      meta: {
+        tool: "propose_ingest",
+        proposal_id: proposalId,
+        source_kind: input.source_kind,
+        source_ref: input.source_ref,
+        counts: diff.counts,
+      },
+    },
+    { now },
+  );
 
   return {
     proposal_id: proposalId,

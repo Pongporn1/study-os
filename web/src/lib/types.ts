@@ -238,6 +238,32 @@ export interface DashboardSyncTelemetry {
 
 export type AgentAlertSource = "mcp" | "drive" | "cron" | "proposal";
 
+export interface AgentFeedItem {
+  id: string;
+  source: AgentAlertSource;
+  title: string;
+  body: string;
+  full_body: string;
+  meta: Record<string, unknown> | null;
+  course_code: string | null;
+  dedupe_key: string | null;
+  read: boolean;
+  read_at: string | null;
+  starred: boolean;
+  archived: boolean;
+  jump_date: string | null;
+  target_tab: DashboardTab | null;
+  created_at: string;
+}
+
+export interface AgentFeedResponse {
+  timezone: string;
+  as_of: string;
+  items: AgentFeedItem[];
+  unreadCount: number;
+  total: number;
+}
+
 export interface AgentAlertItem {
   id: string;
   kind: "gemini" | "reminder" | "proposal" | "urgent" | "system";

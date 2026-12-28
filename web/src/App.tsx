@@ -15,6 +15,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AgentFeed } from "@/components/AgentFeed";
 import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
+import { MessageReaderModal } from "@/components/MessageReaderModal";
 import { OverviewTab } from "@/components/OverviewTab";
 import { ProposalsTab } from "@/components/ProposalsTab";
 import { useMobilePush } from "@/components/PushToggleButton";
@@ -27,6 +28,7 @@ import { TasksTab } from "@/components/TasksTab";
 import { ApiError, studyApi } from "@/lib/api";
 import { formatThaiFullDate } from "@/lib/format";
 import type {
+  AgentFeedItem,
   CoursesResponse,
   DashboardTab,
   OverviewResponse,
@@ -107,9 +109,13 @@ export function App() {
   const [modalTaskType, setModalTaskType] = useState<TaskType>("assignment");
   const [editingTask, setEditingTask] = useState<TaskOverviewItem | null>(null);
 
-  // Agent Feed live refresh state
-  const [feedRefreshing, setFeedRefreshing] = useState(false);
+  // Agent Feed live state + Gmail-style Message Reader
+  const [feedItems, setFeedItems] = useState<AgentFeedItem[]>([]);
   const [feedUnreadCount, setFeedUnreadCount] = useState(0);
+  const [feedRefreshing, setFeedRefreshing] = useState(false);
+  const [readerItems, setReaderItems] = useState<AgentFeedItem[]>([]);
+  const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
+  const [readerBusy, setReaderBusy] = useState(false);
 
   // Liquid Glass Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -267,16 +273,19 @@ export function App() {
     async (opts?: { silent?: boolean }) => {
       if (!opts?.silent) setFeedRefreshing(true);
       try {
-        const [ov, tk, cr, pr] = await Promise.all([
+        const [ov, tk, cr, pr, af] = await Promise.all([
           studyApi.getOverview(),
           studyApi.getTasks(),
           studyApi.getCourses(),
           studyApi.getProposals(),
+          studyApi.getAgentFeed(30),
         ]);
         setOverview(ov);
         setTasksData(tk);
         setCoursesData(cr);
         setProposalsData(pr);
+        setFeedItems(af.items);
+        setFeedUnreadCount(af.unreadCount);
         setToday(ov.today);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -298,16 +307,171 @@ export function App() {
     void loadAll();
   }, [authenticated, loadAll]);
 
-  // Auto-refresh Gemini Agent Feed every 60s while tab is visible
+  // Auto-refresh Gemini Agent Feed every 45s while visible + immediate refresh on visibilitychange
   useEffect(() => {
     if (!authenticated) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible" && !modalOpen) {
         void loadAll({ silent: true });
       }
-    }, 60_000);
-    return () => window.clearInterval(timer);
+    }, 45_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void loadAll({ silent: true });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [authenticated, modalOpen, loadAll]);
+
+  const applyFeedUpdate = useCallback(
+    (updated: AgentFeedItem, nextUnread: number) => {
+      setFeedItems((prev) =>
+        updated.archived
+          ? prev.filter((x) => x.id !== updated.id)
+          : prev.map((x) => (x.id === updated.id ? updated : x)),
+      );
+      setReaderItems((prev) =>
+        updated.archived
+          ? prev.filter((x) => x.id !== updated.id)
+          : prev.map((x) => (x.id === updated.id ? updated : x)),
+      );
+      setFeedUnreadCount(nextUnread);
+    },
+    [],
+  );
+
+  const markItemReadIfNeeded = useCallback(
+    async (item: AgentFeedItem) => {
+      if (item.read) return;
+      const optimistic: AgentFeedItem = {
+        ...item,
+        read: true,
+        read_at: new Date().toISOString(),
+      };
+      setFeedItems((prev) =>
+        prev.map((x) => (x.id === item.id ? optimistic : x)),
+      );
+      setReaderItems((prev) =>
+        prev.map((x) => (x.id === item.id ? optimistic : x)),
+      );
+      setFeedUnreadCount((c) => Math.max(0, c - 1));
+      try {
+        const res = await studyApi.patchAgentFeedItem(item.id, { read: true });
+        applyFeedUpdate(res.item, res.unreadCount);
+      } catch {
+        // Keep UI smooth; next poll reconciles
+      }
+    },
+    [applyFeedUpdate],
+  );
+
+  const handleOpenFeedMessage = useCallback(
+    (item: AgentFeedItem, visibleList: AgentFeedItem[]) => {
+      setReaderItems(visibleList.length > 0 ? visibleList : feedItems);
+      setActiveMessageId(item.id);
+      setMobileMenuOpen(false);
+      void markItemReadIfNeeded(item);
+    },
+    [feedItems, markItemReadIfNeeded],
+  );
+
+  const handleSelectReaderId = useCallback(
+    (nextId: string) => {
+      setActiveMessageId(nextId);
+      const target =
+        readerItems.find((x) => x.id === nextId) ??
+        feedItems.find((x) => x.id === nextId);
+      if (target) {
+        void markItemReadIfNeeded(target);
+      }
+    },
+    [readerItems, feedItems, markItemReadIfNeeded],
+  );
+
+  const handleMarkAllFeedRead = useCallback(async () => {
+    setFeedItems((prev) =>
+      prev.map((x) => ({
+        ...x,
+        read: true,
+        read_at: x.read_at ?? new Date().toISOString(),
+      })),
+    );
+    setFeedUnreadCount(0);
+    try {
+      await studyApi.markAllAgentFeedRead();
+      showToast("อ่านแจ้งเตือน Gemini Feed ทั้งหมดแล้ว");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "อัปเดตสถานะไม่สำเร็จ");
+      void loadAll({ silent: true });
+    }
+  }, [showToast, loadAll]);
+
+  const handleReaderMarkUnread = useCallback(
+    async (item: AgentFeedItem) => {
+      setReaderBusy(true);
+      try {
+        const res = await studyApi.patchAgentFeedItem(item.id, { read: false });
+        applyFeedUpdate(res.item, res.unreadCount);
+        setActiveMessageId(null);
+        showToast("ทำเครื่องหมายเป็นยังไม่อ่านแล้ว");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "อัปเดตไม่สำเร็จ");
+      } finally {
+        setReaderBusy(false);
+      }
+    },
+    [applyFeedUpdate, showToast],
+  );
+
+  const handleReaderToggleStar = useCallback(
+    async (item: AgentFeedItem) => {
+      setReaderBusy(true);
+      try {
+        const res = await studyApi.patchAgentFeedItem(item.id, {
+          starred: !item.starred,
+        });
+        applyFeedUpdate(res.item, res.unreadCount);
+        showToast(res.item.starred ? "ติดดาวข้อความแล้ว" : "เลิกติดดาวแล้ว");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "อัปเดตดาวไม่สำเร็จ");
+      } finally {
+        setReaderBusy(false);
+      }
+    },
+    [applyFeedUpdate, showToast],
+  );
+
+  const handleReaderArchive = useCallback(
+    async (item: AgentFeedItem) => {
+      setReaderBusy(true);
+      const currentList = readerItems.length > 0 ? readerItems : feedItems;
+      const idx = currentList.findIndex((x) => x.id === item.id);
+      const remaining = currentList.filter((x) => x.id !== item.id);
+      const nextItem = remaining[idx] ?? remaining[idx - 1] ?? null;
+      try {
+        const res = await studyApi.patchAgentFeedItem(item.id, {
+          archived: true,
+        });
+        applyFeedUpdate(res.item, res.unreadCount);
+        if (nextItem) {
+          setActiveMessageId(nextItem.id);
+          void markItemReadIfNeeded(nextItem);
+        } else {
+          setActiveMessageId(null);
+        }
+        showToast("เก็บข้อความเข้าคลังแล้ว");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "เก็บเข้าคลังไม่สำเร็จ");
+      } finally {
+        setReaderBusy(false);
+      }
+    },
+    [readerItems, feedItems, applyFeedUpdate, markItemReadIfNeeded, showToast],
+  );
 
   const jumpToDate = useCallback(
     (iso: string, msg?: string) => {
@@ -375,7 +539,6 @@ export function App() {
     overview?.courses ?? coursesData?.courses ?? tasksData?.courses ?? [];
   const pendingProposalsCount =
     proposalsData?.pending_count ?? overview?.kpi.pending_proposals_count ?? 0;
-  const agentAlerts = overview?.agent_alerts ?? [];
   const termLabel = coursesList[0]?.term ?? "2/2569";
 
   return (
@@ -679,21 +842,22 @@ export function App() {
                   </button>
                 </nav>
 
-                {/* Gemini Agent Feed (Live MCP / Cron / Drive / Proposals) */}
+                {/* Gemini Agent Feed (PC Vertical Sidebar >= 1024px) */}
                 <AgentFeed
-                  alerts={agentAlerts}
+                  variant="sidebar"
+                  items={feedItems}
+                  unreadCount={feedUnreadCount}
                   nextSession={overview?.next_session ?? null}
                   refreshing={feedRefreshing}
                   onRefresh={() => loadAll()}
-                  onOpenProposals={() => switchTab("proposals")}
-                  onOpenCourses={() => switchTab("courses")}
+                  onOpenMessage={handleOpenFeedMessage}
+                  onMarkAllRead={handleMarkAllFeedRead}
                   onJumpToDate={jumpToDateFromFeed}
                   onOpenAddReminder={() => {
                     setMobileMenuOpen(false);
                     openModal("task", today, "reminder");
                   }}
                   onToast={showToast}
-                  onUnreadChange={setFeedUnreadCount}
                 />
               </div>
 
@@ -732,8 +896,27 @@ export function App() {
 
             {/* Main Workspace */}
             <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-24 md:p-7">
-              {/* Page Header */}
-              <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              {/* iPad & Mobile Always-Visible Horizontal Gemini Feed Strip (hidden on PC >= 1024px) */}
+              <AgentFeed
+                variant="strip"
+                items={feedItems}
+                unreadCount={feedUnreadCount}
+                nextSession={overview?.next_session ?? null}
+                refreshing={feedRefreshing}
+                onRefresh={() => loadAll()}
+                onOpenMessage={handleOpenFeedMessage}
+                onMarkAllRead={handleMarkAllFeedRead}
+                onJumpToDate={jumpToDateFromFeed}
+                onOpenAddReminder={() => openModal("task", today, "reminder")}
+                onToast={showToast}
+              />
+
+              {/* Page Header (on mobile Overview, omit duplicate title so Calendar sits immediately below Gemini Feed) */}
+              <div
+                className={`mb-4 flex-col justify-between gap-3 sm:flex-row sm:items-center md:mb-6 md:gap-4 ${
+                  activeTab === "overview" ? "hidden md:flex" : "flex"
+                }`}
+              >
                 <div>
                   <h1
                     id="pageTitle"
@@ -916,6 +1099,20 @@ export function App() {
               </button>
             </div>
           </div>
+
+          {/* Gmail-style Liquid Glass Message Reader */}
+          <MessageReaderModal
+            items={readerItems.length > 0 ? readerItems : feedItems}
+            activeId={activeMessageId}
+            busy={readerBusy}
+            onSelectId={handleSelectReaderId}
+            onClose={() => setActiveMessageId(null)}
+            onMarkUnread={handleReaderMarkUnread}
+            onToggleStar={handleReaderToggleStar}
+            onArchive={handleReaderArchive}
+            onJumpToDate={jumpToDateFromFeed}
+            onSwitchTab={switchTab}
+          />
 
           {/* Unified Liquid Glass Modal (outside .mac-window for reliable iOS fixed centering) */}
           <QuickAddModal

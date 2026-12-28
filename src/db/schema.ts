@@ -51,6 +51,9 @@ export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
 export const NOTIFICATION_CHANNELS = ["telegram", "discord", "agent"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
+export const AGENT_FEED_SOURCES = ["mcp", "drive", "cron", "proposal"] as const;
+export type AgentFeedSource = (typeof AGENT_FEED_SOURCES)[number];
+
 export const INGEST_SOURCE_KINDS = [
   "syllabus_pdf",
   "syllabus_image",
@@ -262,6 +265,31 @@ export const pushSubscriptions = sqliteTable(
   (table) => [index("idx_push_subscriptions_updated_at").on(table.updated_at)],
 );
 
+export const agentFeedItems = sqliteTable(
+  "agent_feed_items",
+  {
+    id: text("id").primaryKey(),
+    source: text("source", { enum: AGENT_FEED_SOURCES }).notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    full_body: text("full_body").notNull(),
+    meta: text("meta"),
+    course_code: text("course_code"),
+    dedupe_key: text("dedupe_key"),
+    read_at: text("read_at"),
+    starred: integer("starred").notNull().default(0),
+    archived: integer("archived").notNull().default(0),
+    jump_date: text("jump_date"),
+    target_tab: text("target_tab"),
+    created_at: text("created_at").notNull(),
+  },
+  (table) => [
+    index("idx_agent_feed_active_created").on(table.archived, table.created_at),
+    index("idx_agent_feed_unread").on(table.archived, table.read_at),
+    index("idx_agent_feed_dedupe").on(table.dedupe_key),
+  ],
+);
+
 export type CourseRow = typeof courses.$inferSelect;
 export type NewCourseRow = typeof courses.$inferInsert;
 
@@ -294,3 +322,6 @@ export type NewOAuthClientRow = typeof oauthClients.$inferInsert;
 
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type NewPushSubscriptionRow = typeof pushSubscriptions.$inferInsert;
+
+export type AgentFeedItemRow = typeof agentFeedItems.$inferSelect;
+export type NewAgentFeedItemRow = typeof agentFeedItems.$inferInsert;
