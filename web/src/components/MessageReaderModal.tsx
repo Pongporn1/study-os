@@ -2,12 +2,14 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
+  BookOpen01Icon,
   Calendar03Icon,
   Cancel01Icon,
   LinkSquare01Icon,
   PencilEdit02Icon,
+  SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
 import {
   AgentBotAvatar,
@@ -19,12 +21,99 @@ import {
   formatRelativeThaiTime,
   formatThaiDateShort,
   isSafeExternalUrl,
+  THAI_MONTHS_SHORT,
 } from "@/lib/format";
 import type {
   AgentAlertSource,
   AgentFeedItem,
   DashboardTab,
 } from "@/lib/types";
+
+function extractCourseCodes(item: AgentFeedItem): string[] {
+  const found = new Set<string>();
+  if (item.course_code) found.add(item.course_code);
+  const text = `${item.title}\n${item.full_body}`;
+  const matches = text.match(/\b(?:261449|261306|206162|261441|\d{6})\b/g);
+  if (matches) {
+    for (const m of matches) found.add(m);
+  }
+  return Array.from(found).slice(0, 4);
+}
+
+function extractJumpDates(item: AgentFeedItem): string[] {
+  const found = new Set<string>();
+  if (item.jump_date) found.add(item.jump_date);
+  const text = `${item.title}\n${item.full_body}`;
+
+  // 1. ISO YYYY-MM-DD dates
+  const isoMatches = text.match(/\b20\d{2}-\d{2}-\d{2}\b/g);
+  if (isoMatches) {
+    for (const d of isoMatches) found.add(d);
+  }
+
+  // 2. Thai short dates e.g. "21 ม.ค.", "4 ม.ค.", "16 มี.ค."
+  const refYear = Number(item.created_at.slice(0, 4)) || 2026;
+  const refMonth = Number(item.created_at.slice(5, 7)) || 12;
+  const thaiDateRe =
+    /(\d{1,2})\s*(ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.)/g;
+  let match: RegExpExecArray | null;
+  while ((match = thaiDateRe.exec(text)) !== null) {
+    const day = Number(match[1]);
+    const mIdx = THAI_MONTHS_SHORT.indexOf(
+      match[2] as (typeof THAI_MONTHS_SHORT)[number],
+    );
+    if (day >= 1 && day <= 31 && mIdx >= 0) {
+      const month = mIdx + 1;
+      const year = month < refMonth - 2 ? refYear + 1 : refYear;
+      found.add(
+        `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+      );
+    }
+  }
+
+  return Array.from(found).slice(0, 3);
+}
+
+function extractExternalUrls(item: AgentFeedItem): string[] {
+  const urls = new Set<string>();
+  const metaObj = item.meta ?? {};
+  if (
+    typeof metaObj.web_view_link === "string" &&
+    isSafeExternalUrl(metaObj.web_view_link)
+  ) {
+    urls.add(metaObj.web_view_link);
+  }
+  const urlMatches = item.full_body.match(/https?:\/\/[^\s)>"']+/g);
+  if (urlMatches) {
+    for (const raw of urlMatches) {
+      const clean = raw.replace(/[.,;]+$/, "");
+      if (isSafeExternalUrl(clean)) urls.add(clean);
+    }
+  }
+  return Array.from(urls).slice(0, 2);
+}
+
+function resolveReadableSource(item: AgentFeedItem): {
+  label: string;
+  targetTab: DashboardTab;
+} {
+  const dedupe = item.dedupe_key ?? "";
+  if (item.source === "drive" || dedupe.startsWith("drive:")) {
+    return { label: "Google Drive Watch · โฟลเดอร์รายวิชา", targetTab: "courses" };
+  }
+  if (item.source === "proposal" || dedupe.startsWith("proposal:")) {
+    return { label: "Proposal Gate · เปิดคิวอนุมัติ", targetTab: "proposals" };
+  }
+  if (item.source === "cron" || dedupe.startsWith("morning:") || dedupe.startsWith("deadline")) {
+    return {
+      label: dedupe.startsWith("deadline")
+        ? "StudyOS Cron · เตือนเดดไลน์อัตโนมัติ"
+        : "StudyOS Cron · สรุปเช้าอัตโนมัติ",
+      targetTab: "settings",
+    };
+  }
+  return { label: "Gemini MCP · แจ้งเตือนตรง", targetTab: "tasks" };
+}
 
 const SOURCE_BADGE: Record<
   AgentAlertSource,
@@ -59,7 +148,9 @@ interface MessageReaderModalProps {
   onArchive: (item: AgentFeedItem) => Promise<void> | void;
   onJumpToDate: (iso: string, msg?: string) => void;
   onSwitchTab: (tab: DashboardTab) => void;
+  onFilterTasksByCourse: (code: string) => void;
   onCustomizeBot: (source: AgentAlertSource) => void;
+  onToast: (msg: string) => void;
 }
 
 export function MessageReaderModal({
@@ -73,7 +164,9 @@ export function MessageReaderModal({
   onArchive,
   onJumpToDate,
   onSwitchTab,
+  onFilterTasksByCourse,
   onCustomizeBot,
+  onToast,
 }: MessageReaderModalProps) {
   const { roster } = useBotRoster();
   const currentIndex = activeId
@@ -110,18 +203,34 @@ export function MessageReaderModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [item, hasPrev, hasNext, currentIndex, items, onClose, onSelectId]);
 
+  const detectedCourses = useMemo(
+    () => (item ? extractCourseCodes(item) : []),
+    [item],
+  );
+  const detectedDates = useMemo(
+    () => (item ? extractJumpDates(item) : []),
+    [item],
+  );
+  const detectedUrls = useMemo(
+    () => (item ? extractExternalUrls(item) : []),
+    [item],
+  );
+
   if (!item) return null;
 
   const badge = SOURCE_BADGE[item.source] ?? SOURCE_BADGE.mcp;
   const botProfile = roster[item.source] ?? roster.mcp;
-  const metaObj = item.meta ?? {};
-  const toolName =
-    typeof metaObj.tool === "string" ? metaObj.tool : `study-os/${item.source}`;
-  const webLink =
-    typeof metaObj.web_view_link === "string" &&
-    isSafeExternalUrl(metaObj.web_view_link)
-      ? metaObj.web_view_link
-      : null;
+  const sourceInfo = resolveReadableSource(item);
+  const primaryJumpDate = item.jump_date ?? detectedDates[0] ?? null;
+
+  const handleCopyBody = async () => {
+    try {
+      await navigator.clipboard.writeText(`${item.title}\n\n${item.full_body}`);
+      onToast("คัดลอกข้อความแล้ว");
+    } catch {
+      onToast("ไม่สามารถคัดลอกข้อความได้");
+    }
+  };
 
   return (
     <div
@@ -374,7 +483,7 @@ export function MessageReaderModal({
             {item.full_body}
           </div>
 
-          {/* Metadata Source Chip */}
+          {/* Interactive Source & Quick-Jump Action Card */}
           <div
             className="mt-6 rounded-2xl p-3.5 text-xs"
             style={{
@@ -382,69 +491,99 @@ export function MessageReaderModal({
               border: "1px solid var(--border-subtle)",
             }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
                 <span
-                  className="font-semibold"
-                  style={{ color: "var(--text-secondary)" }}
+                  className="text-[11px] font-semibold"
+                  style={{ color: "var(--text-tertiary)" }}
                 >
-                  แหล่งที่มา:
+                  แหล่งที่มาและลิงก์ที่เกี่ยวข้อง
                 </span>
-                <code
-                  className="rounded-md px-2 py-0.5 font-mono text-[11px]"
-                  style={{
-                    background: "var(--bg-card)",
-                    color: "var(--accent)",
-                  }}
-                >
-                  {toolName}
-                </code>
-                {typeof metaObj.mode === "string" ? (
-                  <span
-                    className="rounded-md px-2 py-0.5 font-mono text-[11px]"
-                    style={{
-                      background: "var(--bg-card)",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    mode={metaObj.mode}
-                  </span>
-                ) : null}
-                {typeof metaObj.channel === "string" ? (
-                  <span
-                    className="rounded-md px-2 py-0.5 font-mono text-[11px]"
-                    style={{
-                      background: "var(--bg-card)",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    channel={metaObj.channel}
-                  </span>
-                ) : null}
               </div>
-
-              {webLink ? (
-                <a
-                  href={webLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold hover:underline"
-                  style={{ color: "var(--accent)" }}
-                >
-                  <HugeiconsIcon icon={LinkSquare01Icon} className="h-3.5 w-3.5" />
-                  <span>เปิดใน Google Drive</span>
-                </a>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => void handleCopyBody()}
+                className="mac-btn-glass px-2.5 py-1 text-[10.5px] font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                คัดลอกข้อความ
+              </button>
             </div>
 
-            {item.dedupe_key ? (
-              <div
-                className="mt-2 truncate font-mono text-[10.5px]"
-                style={{ color: "var(--text-tertiary)" }}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Clickable Source Origin Action */}
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchTab(sourceInfo.targetTab);
+                  onClose();
+                }}
+                className="mac-btn-glass flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold"
+                style={{ color: "var(--accent)" }}
               >
-                ID: {item.id} · Key: {item.dedupe_key}
-              </div>
-            ) : null}
+                <HugeiconsIcon
+                  icon={SlidersHorizontalIcon}
+                  className="h-3 w-3"
+                />
+                <span>{sourceInfo.label}</span>
+              </button>
+
+              {/* Clickable Course Filter Chips */}
+              {detectedCourses.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => {
+                    onFilterTasksByCourse(code);
+                    onClose();
+                  }}
+                  className="mac-btn-glass flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold"
+                  style={{ color: courseAccentColor(code) }}
+                >
+                  <HugeiconsIcon icon={BookOpen01Icon} className="h-3 w-3" />
+                  <span>ดูงานวิชา {code}</span>
+                </button>
+              ))}
+
+              {/* Clickable Calendar Jump Date Chips */}
+              {detectedDates.map((iso) => (
+                <button
+                  key={iso}
+                  type="button"
+                  onClick={() => {
+                    onJumpToDate(
+                      iso,
+                      `เปิดวันที่ ${formatThaiDateShort(iso)} จาก Gemini Feed`,
+                    );
+                    onClose();
+                  }}
+                  className="mac-btn-glass flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  <HugeiconsIcon icon={Calendar03Icon} className="h-3 w-3" />
+                  <span>ปฏิทิน {formatThaiDateShort(iso)}</span>
+                </button>
+              ))}
+
+              {/* External Drive / URL Chips */}
+              {detectedUrls.map((url) => (
+                <a
+                  key={url}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mac-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold"
+                  style={{ color: "var(--success)" }}
+                >
+                  <HugeiconsIcon icon={LinkSquare01Icon} className="h-3 w-3" />
+                  <span>
+                    {url.includes("drive.google.com")
+                      ? "เปิดไฟล์ใน Google Drive"
+                      : "เปิดลิงก์ภายนอก"}
+                  </span>
+                </a>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -457,25 +596,25 @@ export function MessageReaderModal({
           }}
         >
           <div className="flex flex-wrap items-center gap-2">
-            {item.jump_date ? (
+            {primaryJumpDate ? (
               <button
                 type="button"
                 onClick={() => {
                   onJumpToDate(
-                    item.jump_date!,
-                    `เปิดวันที่ ${formatThaiDateShort(item.jump_date!)} จาก Gemini Feed`,
+                    primaryJumpDate,
+                    `เปิดวันที่ ${formatThaiDateShort(primaryJumpDate)} จาก Gemini Feed`,
                   );
                   onClose();
                 }}
                 className="mac-btn-primary flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
               >
                 <HugeiconsIcon icon={Calendar03Icon} className="h-3.5 w-3.5" />
-                <span>เปิดปฏิทิน {formatThaiDateShort(item.jump_date)}</span>
+                <span>เปิดปฏิทิน {formatThaiDateShort(primaryJumpDate)}</span>
               </button>
             ) : null}
 
             {item.target_tab &&
-            (item.target_tab !== "overview" || !item.jump_date) ? (
+            (item.target_tab !== "overview" || !primaryJumpDate) ? (
               <button
                 type="button"
                 onClick={() => {

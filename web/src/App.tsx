@@ -1118,7 +1118,13 @@ export function App() {
             onArchive={handleReaderArchive}
             onJumpToDate={jumpToDateFromFeed}
             onSwitchTab={switchTab}
+            onFilterTasksByCourse={(code) => {
+              setCourseFilter(code);
+              switchTab("tasks");
+              showToast(`กรองงานวิชา ${code}`);
+            }}
             onCustomizeBot={(src) => setCustomizingBotSource(src)}
+            onToast={showToast}
           />
 
           {/* Bot Customizer Quick Modal */}
