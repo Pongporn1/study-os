@@ -3,10 +3,7 @@ import {
   CloudIcon,
   Delete02Icon,
   LinkSquare01Icon,
-  Notification01Icon,
   PlusSignIcon,
-  RefreshIcon,
-  SentIcon,
 } from "@hugeicons/core-free-icons";
 import { useState } from "react";
 
@@ -41,13 +38,6 @@ export function CoursesTab({
   const [pMilestone, setPMilestone] = useState("");
   const [pNotes, setPNotes] = useState("");
   const [pRepo, setPRepo] = useState("");
-
-  const [opsOutput, setOpsOutput] = useState<string | null>(null);
-  const [opsMode, setOpsMode] = useState<"sync" | "drive" | "morning" | null>(
-    null,
-  );
-  const [opsBusy, setOpsBusy] = useState(false);
-  const [alertText, setAlertText] = useState("");
 
   if (!data) {
     return <div className="mac-card h-48 animate-pulse p-6" />;
@@ -100,62 +90,6 @@ export function CoursesTab({
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : "บันทึกโปรเจกต์ไม่สำเร็จ");
-    }
-  };
-
-  const runOps = async (
-    kind: "sync" | "drive" | "morning",
-    dryRun: boolean,
-  ) => {
-    setOpsBusy(true);
-    try {
-      if (kind === "sync") {
-        const res = await studyApi.syncCalendar(dryRun);
-        setOpsOutput(
-          `[Calendar ${dryRun ? "Dry-Run" : "APPLIED"}] created=${res.created} updated=${res.updated} deleted=${res.deleted} skipped=${res.skipped}`,
-        );
-        setOpsMode(dryRun ? "sync" : null);
-        onToast(dryRun ? "พรีวิว Calendar Sync แล้ว" : "ซิงก์ Calendar สำเร็จ");
-      } else if (kind === "drive") {
-        const res = await studyApi.checkDrive(dryRun);
-        setOpsOutput(
-          `[Drive ${dryRun ? "Dry-Run" : "APPLIED"}] folders=${res.checked_folders} new_files=${res.total_new_files}`,
-        );
-        setOpsMode(dryRun ? "drive" : null);
-        onToast(dryRun ? "ตรวจ Drive Dry-Run แล้ว" : "อัปเดต Drive สำเร็จ");
-      } else {
-        const res = await studyApi.runMorningNotify(dryRun);
-        const text = res.messages.map((m) => m.text).join("\n---\n");
-        setOpsOutput(text || `sent=${res.sent_count}`);
-        setOpsMode(dryRun ? "morning" : null);
-        onToast(dryRun ? "พรีวิว Morning Digest แล้ว" : "ส่ง Morning Digest แล้ว");
-      }
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : "ดำเนินการไม่สำเร็จ");
-    } finally {
-      setOpsBusy(false);
-    }
-  };
-
-  const handleSendAlert = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!alertText.trim()) return;
-    setOpsBusy(true);
-    try {
-      const res = await studyApi.sendCustomAlert({
-        message: alertText.trim(),
-        channel: "all",
-        dry_run: false,
-      });
-      setOpsOutput(`[Alert] sent=${res.sent_count}\n${res.text}`);
-      setAlertText("");
-      onToast(
-        res.sent_count > 0 ? "ส่งแจ้งเตือนเรียบร้อย" : "พรีวิวข้อความแล้ว",
-      );
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : "ส่งไม่สำเร็จ");
-    } finally {
-      setOpsBusy(false);
     }
   };
 
@@ -354,97 +288,6 @@ export function CoursesTab({
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Sync, Drive & Alerts Utility Card */}
-      <div className="mac-card p-4 md:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <HugeiconsIcon
-              icon={RefreshIcon}
-              className="h-4 w-4"
-              style={{ color: "var(--accent)" }}
-            />
-            <span>ซิงก์ปฏิทิน · ตรวจ Google Drive · แจ้งเตือน</span>
-          </div>
-          <span
-            className="text-[11px]"
-            style={{ color: "var(--text-tertiary)" }}
-          >
-            {data.resources.length} ลิงก์ · {data.drive_watches.length} โฟลเดอร์ Drive
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={opsBusy}
-            onClick={() => void runOps("sync", true)}
-            className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-          >
-            <HugeiconsIcon icon={RefreshIcon} className="h-3.5 w-3.5" />
-            <span>Sync Calendar (Dry-Run)</span>
-          </button>
-          <button
-            type="button"
-            disabled={opsBusy}
-            onClick={() => void runOps("drive", true)}
-            className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-          >
-            <HugeiconsIcon icon={CloudIcon} className="h-3.5 w-3.5" />
-            <span>ตรวจ Drive</span>
-          </button>
-          <button
-            type="button"
-            disabled={opsBusy}
-            onClick={() => void runOps("morning", true)}
-            className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-          >
-            <HugeiconsIcon icon={Notification01Icon} className="h-3.5 w-3.5" />
-            <span>พรีวิว Morning Digest</span>
-          </button>
-          {opsMode ? (
-            <button
-              type="button"
-              disabled={opsBusy}
-              onClick={() => void runOps(opsMode, false)}
-              className="mac-btn-primary px-4 py-1.5 text-xs font-semibold"
-            >
-              ยืนยัน Apply
-            </button>
-          ) : null}
-        </div>
-
-        {opsOutput ? (
-          <pre
-            className="mt-3 max-h-40 overflow-auto rounded-2xl p-3 font-mono text-[11px] whitespace-pre-wrap"
-            style={{
-              background: "var(--bg-inset)",
-              color: "var(--text-primary)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            {opsOutput}
-          </pre>
-        ) : null}
-
-        <form onSubmit={handleSendAlert} className="mt-3 flex gap-2">
-          <input
-            type="text"
-            value={alertText}
-            onChange={(e) => setAlertText(e.target.value)}
-            placeholder="ส่งข้อความแจ้งเตือนด่วนเข้า Telegram / Discord..."
-            className="mac-input flex-1 px-3.5 py-2 text-xs"
-          />
-          <button
-            type="submit"
-            disabled={opsBusy || !alertText.trim()}
-            className="mac-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
-          >
-            <HugeiconsIcon icon={SentIcon} className="h-3.5 w-3.5" />
-            <span>ส่ง</span>
-          </button>
-        </form>
       </div>
 
       {/* Add Course Modal */}

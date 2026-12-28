@@ -316,4 +316,9 @@ export interface ProposalsResponse {
   proposals: ProposalSummaryItem[];
 }
 
-export type DashboardTab = "overview" | "tasks" | "courses" | "proposals";
+export type DashboardTab =
+  | "overview"
+  | "tasks"
+  | "courses"
+  | "proposals"
+  | "settings";

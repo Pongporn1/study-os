@@ -7,11 +7,8 @@ import {
   GraduationScrollIcon,
   Home03Icon,
   InboxCheckIcon,
-  Logout01Icon,
-  Moon02Icon,
-  Notification01Icon,
   PlusSignIcon,
-  Sun03Icon,
+  SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -20,14 +17,12 @@ import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
 import { OverviewTab } from "@/components/OverviewTab";
 import { ProposalsTab } from "@/components/ProposalsTab";
-import {
-  SidebarPushControl,
-  useMobilePush,
-} from "@/components/PushToggleButton";
+import { useMobilePush } from "@/components/PushToggleButton";
 import {
   QuickAddModal,
   type QuickModalMode,
 } from "@/components/QuickAddModal";
+import { SettingsTab } from "@/components/SettingsTab";
 import { TasksTab } from "@/components/TasksTab";
 import { ApiError, studyApi } from "@/lib/api";
 import { formatThaiFullDate } from "@/lib/format";
@@ -45,6 +40,7 @@ function pathnameToTab(pathname: string): DashboardTab {
   if (pathname.startsWith("/tasks")) return "tasks";
   if (pathname.startsWith("/courses")) return "courses";
   if (pathname.startsWith("/proposals")) return "proposals";
+  if (pathname.startsWith("/settings")) return "settings";
   return "overview";
 }
 
@@ -58,6 +54,8 @@ function tabToPathname(tab: DashboardTab): string {
       return "/courses";
     case "proposals":
       return "/proposals";
+    case "settings":
+      return "/settings";
   }
 }
 
@@ -66,6 +64,7 @@ const TAB_TITLES: Record<DashboardTab, string> = {
   tasks: "งานและเตือน",
   courses: "วิชาและโปรเจกต์",
   proposals: "อนุมัติรายการ",
+  settings: "ตั้งค่าระบบ",
 };
 
 export function App() {
@@ -118,7 +117,9 @@ export function App() {
 
   // Floating GlassTabBar Traveling Lens refs
   const tabBarRef = useRef<HTMLDivElement>(null);
-  const tabBtnRefs = useRef<Record<DashboardTab, HTMLButtonElement | null>>({
+  const tabBtnRefs = useRef<
+    Record<Exclude<DashboardTab, "settings">, HTMLButtonElement | null>
+  >({
     overview: null,
     tasks: null,
     courses: null,
@@ -165,6 +166,10 @@ export function App() {
 
   // Measure floating GlassTabBar lens cleanly
   const updateLens = useCallback(() => {
+    if (activeTab === "settings") {
+      setLensStyle({ width: 0, x: 0 });
+      return;
+    }
     const bar = tabBarRef.current;
     const btn = tabBtnRefs.current[activeTab];
     if (!bar || !btn) return;
@@ -474,32 +479,24 @@ export function App() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={mobilePush.busy}
                   onClick={() =>
-                    void (mobilePush.subscribed
-                      ? mobilePush.sendTest()
-                      : mobilePush.enable())
+                    switchTab(activeTab === "settings" ? "overview" : "settings")
                   }
                   className="mac-btn-glass relative p-2"
-                  aria-label={
-                    mobilePush.subscribed
-                      ? "ทดสอบแจ้งเตือนมือถือ"
-                      : "เปิดแจ้งเตือนมือถือ"
-                  }
-                  title={
-                    mobilePush.subscribed
-                      ? "แตะเพื่อทดสอบเด้งแจ้งเตือน"
-                      : "เปิดแจ้งเตือนมือถือ"
+                  aria-label="ตั้งค่าระบบ"
+                  title="ตั้งค่าระบบ"
+                  style={
+                    activeTab === "settings"
+                      ? {
+                          background: "var(--accent-soft)",
+                          color: "var(--accent)",
+                        }
+                      : undefined
                   }
                 >
                   <HugeiconsIcon
-                    icon={Notification01Icon}
+                    icon={SlidersHorizontalIcon}
                     className="h-3.5 w-3.5"
-                    style={{
-                      color: mobilePush.subscribed
-                        ? "var(--success)"
-                        : "var(--accent)",
-                    }}
                   />
                   {mobilePush.subscribed ? (
                     <span
@@ -507,17 +504,6 @@ export function App() {
                       style={{ background: "var(--success)" }}
                     />
                   ) : null}
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="mac-btn-glass p-2"
-                  aria-label="สลับโหมดสี"
-                >
-                  <HugeiconsIcon
-                    icon={isDark ? Sun03Icon : Moon02Icon}
-                    className="h-3.5 w-3.5"
-                  />
                 </button>
                 <button
                   type="button"
@@ -711,41 +697,35 @@ export function App() {
                 />
               </div>
 
-              {/* Bottom Utilities */}
+              {/* Bottom Settings Entry (keeps sidebar clean; Push, Theme, Sync & Logout live in Settings) */}
               <div
-                className="shrink-0 space-y-1 border-t pt-3"
+                className="shrink-0 border-t pt-3"
                 style={{ borderColor: "var(--border-outer)" }}
               >
-                <SidebarPushControl push={mobilePush} />
                 <button
                   type="button"
-                  onClick={toggleTheme}
-                  className="nav-item flex w-full items-center justify-between px-3 py-2 text-[13px]"
+                  onClick={() => switchTab("settings")}
+                  className={`nav-item flex w-full items-center justify-between px-3 py-2 text-[13px] ${
+                    activeTab === "settings" ? "active" : ""
+                  }`}
                 >
                   <span className="flex items-center gap-2.5">
                     <HugeiconsIcon
-                      icon={isDark ? Sun03Icon : Moon02Icon}
+                      icon={SlidersHorizontalIcon}
                       className="h-4 w-4"
                     />
-                    <span>{isDark ? "โหมดสว่าง" : "โหมดมืด"}</span>
+                    <span>ตั้งค่า</span>
                   </span>
-                  <span
-                    className="rounded-md px-1.5 py-0.5 font-mono text-[10px]"
-                    style={{
-                      background: "var(--bg-inset)",
-                      color: "var(--text-tertiary)",
-                    }}
-                  >
-                    ⌘D
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  className="nav-item flex w-full items-center gap-2.5 px-3 py-2 text-[13px]"
-                >
-                  <HugeiconsIcon icon={Logout01Icon} className="h-4 w-4" />
-                  <span>ออกจากระบบ</span>
+                  {mobilePush.subscribed ? (
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      title="แจ้งเตือนมือถือเปิดอยู่"
+                      style={{
+                        background: "var(--success)",
+                        boxShadow: "0 0 6px rgba(48, 209, 88, 0.7)",
+                      }}
+                    />
+                  ) : null}
                 </button>
               </div>
             </aside>
@@ -826,10 +806,21 @@ export function App() {
                   onRefresh={loadAll}
                   onToast={showToast}
                 />
-              ) : (
+              ) : activeTab === "proposals" ? (
                 <ProposalsTab
                   data={proposalsData}
                   onRefresh={loadAll}
+                  onToast={showToast}
+                />
+              ) : (
+                <SettingsTab
+                  isDark={isDark}
+                  onToggleTheme={toggleTheme}
+                  push={mobilePush}
+                  overview={overview}
+                  coursesData={coursesData}
+                  onRefresh={loadAll}
+                  onLogout={handleLogout}
                   onToast={showToast}
                 />
               )}
@@ -847,6 +838,7 @@ export function App() {
                 className="glass-tab-lens"
                 aria-hidden="true"
                 style={{
+                  opacity: lensStyle.width > 0 ? 1 : 0,
                   width:
                     lensStyle.width > 0 ? `${lensStyle.width}px` : undefined,
                   transform: `translateX(${lensStyle.x}px)`,
