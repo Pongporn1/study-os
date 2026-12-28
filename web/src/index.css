@@ -85,8 +85,8 @@ body {
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  min-height: 100vh;
-  overflow-x: hidden;
+  min-height: 100dvh;
+  overflow-x: clip;
 }
 
 /* Luminous macOS Tahoe Liquid Glass Backdrop (GPU-composited, zero JS overhead) */
@@ -94,7 +94,7 @@ body {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 0;
+  z-index: -1;
   overflow: hidden;
   background:
     radial-gradient(52% 48% at 14% 12%, var(--wallpaper-a), transparent 72%),
@@ -153,14 +153,24 @@ body {
   }
 }
 
-/* Main Liquid Glass Application Shell (Full-viewport edge-to-edge) */
+/* Main Liquid Glass Application Shell (Full-viewport edge-to-edge; no backdrop-filter here so fixed descendants anchor to real viewport on iOS) */
 .mac-window {
   background: var(--bg-window);
-  backdrop-filter: blur(36px) saturate(190%);
-  -webkit-backdrop-filter: blur(36px) saturate(190%);
   box-shadow: none;
   border-radius: 0;
-  overflow: hidden;
+}
+
+.mobile-header-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+  padding-left: calc(env(safe-area-inset-left, 0px) + 16px);
+  padding-right: calc(env(safe-area-inset-right, 0px) + 16px);
+  padding-bottom: 10px;
+  background: var(--tabbar-bg);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
 }
 
 .mac-sidebar {
@@ -368,11 +378,11 @@ body {
 /* Floating GlassTabBar with Traveling Refracting Lens (Mobile only) */
 .glass-tabbar-wrap {
   position: fixed;
-  bottom: 16px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 45;
-  max-width: calc(100vw - 24px);
+  z-index: 40;
+  max-width: calc(100vw - 20px);
 }
 
 .glass-tabbar {
@@ -675,6 +685,7 @@ body {
 
 /* GlassToaster */
 .glass-toast {
+  top: calc(14px + env(safe-area-inset-top, 0px));
   background: var(--tabbar-bg);
   backdrop-filter: blur(28px) saturate(210%);
   -webkit-backdrop-filter: blur(28px) saturate(210%);
@@ -711,6 +722,14 @@ body::-webkit-scrollbar,
   height: 0;
 }
 
+/* Drawer Safe Area on iPad & Mobile (<1024px) */
+@media (max-width: 1023px) {
+  #sidebar {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 14px);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  }
+}
+
 /* Responsive Auto-Adaptation: iPad (768px–1023px) */
 @media (min-width: 768px) and (max-width: 1023px) {
   .mobile-header-bar [data-open-modal="task"] {
@@ -728,7 +747,10 @@ body::-webkit-scrollbar,
 @media (max-width: 767px) {
   .mac-window {
     border-radius: 0;
-    min-height: 100vh;
+    min-height: 100dvh;
+  }
+  .mac-window > main {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
   .desktop-page-actions {
     display: none !important;

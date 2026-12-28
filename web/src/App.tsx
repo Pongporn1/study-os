@@ -380,7 +380,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="glass-toast fixed top-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 text-xs font-semibold"
+          className="glass-toast fixed right-4 z-[60] flex items-center gap-2 px-4 py-2.5 text-xs font-semibold"
         >
           <HugeiconsIcon
             icon={CheckmarkCircle02Icon}
@@ -413,13 +413,12 @@ export function App() {
       ) : (
         <>
           {/* Main Liquid Glass Window (Full-screen edge-to-edge, auto-responsive: PC >=1024px, iPad 768–1023px, Mobile <768px) */}
-          <div className="mac-window relative z-10 flex min-h-screen w-full flex-col lg:h-screen lg:flex-row">
-            {/* Mobile & iPad Top Bar (auto-hidden on PC >=1024px) */}
+          <div className="mac-window relative flex min-h-dvh w-full flex-col lg:h-screen lg:flex-row lg:overflow-hidden">
+            {/* Mobile & iPad Sticky Top Bar with iOS Safe Area Inset (auto-hidden on PC >=1024px) */}
             <header
-              className="mobile-header-bar flex shrink-0 items-center justify-between border-b px-4 py-2.5 lg:hidden"
+              className="mobile-header-bar flex shrink-0 items-center justify-between border-b lg:hidden"
               style={{
                 borderColor: "var(--border-outer)",
-                background: "var(--bg-sidebar)",
               }}
             >
               <div className="flex items-center gap-2">
@@ -494,7 +493,7 @@ export function App() {
               <div
                 id="mobileOverlay"
                 onClick={() => setMobileMenuOpen(false)}
-                className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
+                className="fixed inset-0 z-[45] bg-black/50 backdrop-blur-sm lg:hidden"
               />
             ) : null}
 
@@ -791,116 +790,116 @@ export function App() {
                 />
               )}
             </main>
+          </div>
 
-            {/* Floating GlassTabBar (Mobile only < 768px) */}
-            <div
-              className="glass-tabbar-wrap md:hidden"
-              role="navigation"
-              aria-label="GlassTabBar"
-            >
-              <div ref={tabBarRef} className="glass-tabbar">
-                <div
-                  className="glass-tab-lens"
-                  aria-hidden="true"
-                  style={{
-                    width:
-                      lensStyle.width > 0 ? `${lensStyle.width}px` : undefined,
-                    transform: `translateX(${lensStyle.x}px)`,
-                  }}
+          {/* Floating GlassTabBar (Mobile only < 768px; placed outside .mac-window so position:fixed always locks to real viewport on iOS) */}
+          <div
+            className="glass-tabbar-wrap md:hidden"
+            role="navigation"
+            aria-label="GlassTabBar"
+          >
+            <div ref={tabBarRef} className="glass-tabbar">
+              <div
+                className="glass-tab-lens"
+                aria-hidden="true"
+                style={{
+                  width:
+                    lensStyle.width > 0 ? `${lensStyle.width}px` : undefined,
+                  transform: `translateX(${lensStyle.x}px)`,
+                }}
+              />
+              <button
+                ref={(el) => {
+                  tabBtnRefs.current.overview = el;
+                }}
+                type="button"
+                onClick={() => switchTab("overview")}
+                className={`glass-tab-btn ${activeTab === "overview" ? "active" : ""}`}
+              >
+                <HugeiconsIcon icon={Home03Icon} className="h-4 w-4" />
+                <span className="tab-label">ภาพรวม</span>
+              </button>
+
+              <button
+                ref={(el) => {
+                  tabBtnRefs.current.tasks = el;
+                }}
+                type="button"
+                onClick={() => switchTab("tasks")}
+                className={`glass-tab-btn ${activeTab === "tasks" ? "active" : ""}`}
+              >
+                <HugeiconsIcon
+                  icon={CheckmarkCircle02Icon}
+                  className="h-4 w-4"
                 />
-                <button
-                  ref={(el) => {
-                    tabBtnRefs.current.overview = el;
+                <span className="tab-label">งานและเตือน</span>
+                <span
+                  className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                  style={{
+                    background: "var(--accent-soft)",
+                    color: "var(--accent)",
                   }}
-                  type="button"
-                  onClick={() => switchTab("overview")}
-                  className={`glass-tab-btn ${activeTab === "overview" ? "active" : ""}`}
                 >
-                  <HugeiconsIcon icon={Home03Icon} className="h-4 w-4" />
-                  <span className="tab-label">ภาพรวม</span>
-                </button>
+                  {openTasksCount}
+                </span>
+              </button>
 
-                <button
-                  ref={(el) => {
-                    tabBtnRefs.current.tasks = el;
-                  }}
-                  type="button"
-                  onClick={() => switchTab("tasks")}
-                  className={`glass-tab-btn ${activeTab === "tasks" ? "active" : ""}`}
-                >
-                  <HugeiconsIcon
-                    icon={CheckmarkCircle02Icon}
-                    className="h-4 w-4"
-                  />
-                  <span className="tab-label">งานและเตือน</span>
+              <button
+                ref={(el) => {
+                  tabBtnRefs.current.courses = el;
+                }}
+                type="button"
+                onClick={() => switchTab("courses")}
+                className={`glass-tab-btn ${activeTab === "courses" ? "active" : ""}`}
+              >
+                <HugeiconsIcon icon={BookOpen01Icon} className="h-4 w-4" />
+                <span className="tab-label">วิชาและโปรเจกต์</span>
+              </button>
+
+              <button
+                ref={(el) => {
+                  tabBtnRefs.current.proposals = el;
+                }}
+                type="button"
+                onClick={() => switchTab("proposals")}
+                className={`glass-tab-btn ${activeTab === "proposals" ? "active" : ""}`}
+              >
+                <HugeiconsIcon icon={InboxCheckIcon} className="h-4 w-4" />
+                <span className="tab-label">อนุมัติ</span>
+                {pendingProposalsCount > 0 ? (
                   <span
                     className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
                     style={{
-                      background: "var(--accent-soft)",
-                      color: "var(--accent)",
+                      background: "var(--warning-soft)",
+                      color: "var(--warning)",
                     }}
                   >
-                    {openTasksCount}
+                    {pendingProposalsCount}
                   </span>
-                </button>
-
-                <button
-                  ref={(el) => {
-                    tabBtnRefs.current.courses = el;
-                  }}
-                  type="button"
-                  onClick={() => switchTab("courses")}
-                  className={`glass-tab-btn ${activeTab === "courses" ? "active" : ""}`}
-                >
-                  <HugeiconsIcon icon={BookOpen01Icon} className="h-4 w-4" />
-                  <span className="tab-label">วิชาและโปรเจกต์</span>
-                </button>
-
-                <button
-                  ref={(el) => {
-                    tabBtnRefs.current.proposals = el;
-                  }}
-                  type="button"
-                  onClick={() => switchTab("proposals")}
-                  className={`glass-tab-btn ${activeTab === "proposals" ? "active" : ""}`}
-                >
-                  <HugeiconsIcon icon={InboxCheckIcon} className="h-4 w-4" />
-                  <span className="tab-label">อนุมัติ</span>
-                  {pendingProposalsCount > 0 ? (
-                    <span
-                      className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
-                      style={{
-                        background: "var(--warning-soft)",
-                        color: "var(--warning)",
-                      }}
-                    >
-                      {pendingProposalsCount}
-                    </span>
-                  ) : null}
-                </button>
-              </div>
+                ) : null}
+              </button>
             </div>
-
-            {/* Unified Liquid Glass Modal (Add/Edit Task & Add Session with DateReel) */}
-            <QuickAddModal
-              open={modalOpen}
-              initialMode={modalMode}
-              initialDate={modalDate}
-              initialTaskType={modalTaskType}
-              today={today}
-              courses={coursesList}
-              editingTask={editingTask}
-              onClose={() => {
-                setModalOpen(false);
-                setEditingTask(null);
-              }}
-              onSaved={async (createdDate, msg) => {
-                jumpToDate(createdDate, msg);
-                await loadAll();
-              }}
-              onError={showToast}
-            />
           </div>
+
+          {/* Unified Liquid Glass Modal (outside .mac-window for reliable iOS fixed centering) */}
+          <QuickAddModal
+            open={modalOpen}
+            initialMode={modalMode}
+            initialDate={modalDate}
+            initialTaskType={modalTaskType}
+            today={today}
+            courses={coursesList}
+            editingTask={editingTask}
+            onClose={() => {
+              setModalOpen(false);
+              setEditingTask(null);
+            }}
+            onSaved={async (createdDate, msg) => {
+              jumpToDate(createdDate, msg);
+              await loadAll();
+            }}
+            onError={showToast}
+          />
         </>
       )}
     </>
