@@ -549,7 +549,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     expect(loginHtml).toContain('name="apple-mobile-web-app-title" content="StudyOS"');
   });
 
-  it("renders complete Operate dashboard on GET / with metrics, week strip, courses table, deadlines, exams, projects, HITL banner, and sync telemetry", async () => {
+  it("renders complete Operate dashboard on GET / with top monthly calendar, combined exam schedule, metrics, weekly schedule, courses table, deadlines, projects, HITL banner, and sync telemetry", async () => {
     const cookie = await loginAndGetCookie();
 
     // Mark one task done so completion percentage is non-zero and stage one pending proposal
@@ -590,11 +590,24 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     expect(html).toContain("Proposal จาก AI รอตรวจสอบ");
     expect(html).toContain("ตรวจสอบคิวอนุมัติ");
 
-    // 4-cell contextual metrics + 7-day jump strip
+    // 3-cell contextual metrics
     expect(html).toContain("คาบเรียนถัดไป");
+    expect(html).toContain("งานด่วน ≤ 72 ชม.");
     expect(html).toContain("ความคืบหน้างาน");
-    expect(html).toContain("สอบที่ใกล้ที่สุด");
-    expect(html).toContain('href="#day-2026-12-28"');
+
+    // Top unified hub: interactive Monthly Calendar + combined clickable Exam Schedule
+    expect(html).toContain('id="monthly-calendar"');
+    expect(html).toContain("ธันวาคม 2026");
+    expect(html).toContain('data-cal-date="2026-12-28"');
+    expect(html).toContain('id="top-exam-list"');
+    expect(html).toContain('data-cal-jump="2027-01-21"');
+    expect(html).toContain("ตารางสอบ");
+    expect(html).toContain("Midterm Exam");
+    expect(html).toContain("Final Exam");
+
+    // Weekly schedule section
+    expect(html).toContain("ตารางเรียนรายสัปดาห์");
+    expect(html).toContain('id="day-2026-12-28"');
 
     // Course workload table (all 4 seeded courses)
     expect(html).toContain("รายวิชาทั้งหมด (4)");
@@ -603,12 +616,9 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     expect(html).toContain("IoT and Big Data");
     expect(html).toContain("Calculus 2");
 
-    // Actionable deadlines rail + exam countdown + active projects + sync telemetry
+    // Actionable deadlines rail + active projects + sync telemetry
     expect(html).toContain("งานด่วนและกำลังจะถึง");
     expect(html).toContain("data-toggle-task=");
-    expect(html).toContain("ตารางสอบ");
-    expect(html).toContain("Midterm Exam");
-    expect(html).toContain("Final Exam");
     expect(html).toContain("โปรเจกต์ที่กำลังทำ");
     expect(html).toContain("icn_freeze");
     expect(html).toContain("piggynote");

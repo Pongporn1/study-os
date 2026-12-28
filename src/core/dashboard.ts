@@ -22,6 +22,7 @@ import { listProjects, type ProjectWithOpenTasks } from "./projects.js";
 import { listAllTasks, type TaskOverviewItem } from "./tasks.js";
 import {
   currentBangkokTimeHHMM,
+  extractBangkokDate,
   getBangkokWeekRange,
   todayBangkokDate,
   type BangkokWeekRange,
@@ -33,6 +34,32 @@ const REAL_SESSION_STATUSES = new Set<SessionStatus>([
   "exam",
   "makeup",
 ]);
+
+export interface DashboardCalendarSession {
+  course_code: string;
+  title: string;
+  status: SessionStatus;
+  start_time: string | null;
+  end_time: string | null;
+  room: string | null;
+  override_note: string | null;
+}
+
+export interface DashboardCalendarTask {
+  id: string;
+  course_code: string | null;
+  title: string;
+  type: TaskOverviewItem["type"];
+  status: TaskOverviewItem["status"];
+  due_time: string;
+  weight_pct: number | null;
+  is_overdue: boolean;
+}
+
+export interface DashboardCalendarDay {
+  sessions: DashboardCalendarSession[];
+  tasks: DashboardCalendarTask[];
+}
 
 export interface DashboardNextSession {
   id: string;
@@ -69,10 +96,12 @@ export interface DashboardSyncTelemetry {
 
 export interface DashboardOverview {
   today: string;
+  anchor_date: string;
   now_time: string;
   week: BangkokWeekRange;
   agenda: AgendaResult;
   today_agenda: AgendaResult;
+  calendar_days: Record<string, DashboardCalendarDay>;
   next_session: DashboardNextSession | null;
   courses: DashboardCourseItem[];
   all_tasks: TaskOverviewItem[];
@@ -128,8 +157,9 @@ export async function getDashboardOverview(
 ): Promise<DashboardOverview> {
   const now = options.now ?? new Date();
   const today = todayBangkokDate(now);
+  const anchorDate = params.anchorDate ?? today;
   const nowTime = currentBangkokTimeHHMM(now);
-  const week = getBangkokWeekRange(params.anchorDate ?? today);
+  const week = getBangkokWeekRange(anchorDate);
 
   const [
     agenda,
@@ -289,16 +319,58 @@ export async function getDashboardOverview(
     };
   });
 
+  // Build compact per-date calendar index across the whole term (zero extra DB queries)
+  const calendarDays: Record<string, DashboardCalendarDay> = {};
+  const ensureCalDay = (dateKey: string): DashboardCalendarDay => {
+    let entry = calendarDays[dateKey];
+    if (!entry) {
+      entry = { sessions: [], tasks: [] };
+      calendarDays[dateKey] = entry;
+    }
+    return entry;
+  };
+
+  for (const s of allSessionRows) {
+    const c = courseByCode.get(s.course_code);
+    ensureCalDay(s.date).sessions.push({
+      course_code: s.course_code,
+      title: s.title,
+      status: s.status,
+      start_time: s.start_time,
+      end_time: s.end_time,
+      room: c?.room ?? null,
+      override_note: s.override_note,
+    });
+  }
+
+  for (const t of allTasks) {
+    if (!t.due_at) continue;
+    const dueDate = extractBangkokDate(t.due_at);
+    const dueTime = currentBangkokTimeHHMM(new Date(Date.parse(t.due_at)));
+    ensureCalDay(dueDate).tasks.push({
+      id: t.id,
+      course_code: t.course_code,
+      title: t.title,
+      type: t.type,
+      status: t.status,
+      due_time: dueTime,
+      weight_pct: t.weight_pct,
+      is_overdue: t.is_overdue,
+    });
+  }
+
   const totalTasks = allTasks.length;
   const completionPct =
     totalTasks > 0 ? Math.round((doneCount / totalTasks) * 100) : 0;
 
   return {
     today,
+    anchor_date: anchorDate,
     now_time: nowTime,
     week,
     agenda,
     today_agenda: todayAgenda,
+    calendar_days: calendarDays,
     next_session: globalNextSession,
     courses: enrichedCourses,
     all_tasks: allTasks,
