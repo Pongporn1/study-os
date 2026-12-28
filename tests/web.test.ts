@@ -242,7 +242,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     });
     expect(tasksRes.status).toBe(200);
     const tasksHtml = await tasksRes.text();
-    expect(tasksHtml).toContain("HW 06.2 &amp; Self-checkup 05");
+    expect(tasksHtml).toContain("การบ้านที่ 6: PMF &amp; CDF");
     expect(tasksHtml).toContain("Midterm Exam");
     expect(tasksHtml).toContain("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;");
     expect(tasksHtml).not.toContain(xssString);
@@ -420,7 +420,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       created: number;
     };
     expect(calBody.dry_run).toBe(true);
-    expect(calBody.created).toBe(62);
+    expect(calBody.created).toBe(86);
     expect(mockCalendarClient.createEvent).not.toHaveBeenCalled();
 
     const drvRes = await fetch(`${baseUrl}/api/sync/drive`, {

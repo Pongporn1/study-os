@@ -370,7 +370,7 @@ describe("StudyOS — Cloudflare Workers Adapter", () => {
     });
 
     expect(morningSummary.cron).toBe(CRON_UNIFIED);
-    expect(morningSummary.steps.sync_calendar).toMatchObject({ created: 62 });
+    expect(morningSummary.steps.sync_calendar).toMatchObject({ created: 86 });
     expect(morningSummary.steps.notify_morning).toMatchObject({ sent_count: 1 });
     expect(morningSummary.steps.drive_check).toMatchObject({
       total_new_files: 1,

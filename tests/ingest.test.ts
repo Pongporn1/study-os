@@ -171,7 +171,7 @@ describe("StudyOS Phase 3 — Human-in-the-Loop Syllabus Ingestor", () => {
       expect.arrayContaining([
         {
           field: "readings",
-          before: "Handout #11",
+          before: "Handout 11",
           after: "Handout #11 + Annotated Notes",
         },
       ]),

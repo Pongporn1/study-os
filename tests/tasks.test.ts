@@ -28,32 +28,37 @@ describe("StudyOS Deadlines, Tasks & Validation", () => {
       { now: fixedNow },
     );
 
-    expect(res.count).toBe(7);
+    expect(res.count).toBe(12);
     expect(res.overdue_count).toBe(0);
     expect(res.tasks.map((t) => t.id)).toEqual([
       "261449-a1",
+      "261449-cp5",
+      "261306-hw05-1",
+      "261306-hw05-2",
       "206162-quiz-04",
-      "261306-hw06-2",
+      "261449-at1",
+      "261449-l13-14-ex1",
+      "261306-hw06",
       "206162-quiz-05",
-      "261449-midterm",
       "261306-midterm",
       "206162-midterm",
+      "261449-midterm",
     ]);
 
     expect(res.tasks[0]?.days_remaining).toBe(0);
     expect(res.tasks[0]?.is_overdue).toBe(false);
 
-    expect(res.tasks[1]?.days_remaining).toBe(9);
+    expect(res.tasks[1]?.days_remaining).toBe(8);
     expect(res.tasks[1]?.is_overdue).toBe(false);
 
     expect(res.tasks[2]?.days_remaining).toBe(9);
     expect(res.tasks[2]?.is_overdue).toBe(false);
 
-    expect(res.tasks[4]?.days_remaining).toBe(22);
-    expect(res.tasks[4]?.is_overdue).toBe(false);
+    expect(res.tasks[9]?.days_remaining).toBe(25);
+    expect(res.tasks[9]?.is_overdue).toBe(false);
 
-    expect(res.tasks[5]?.days_remaining).toBe(25);
-    expect(res.tasks[5]?.is_overdue).toBe(false);
+    expect(res.tasks[11]?.days_remaining).toBe(29);
+    expect(res.tasks[11]?.is_overdue).toBe(false);
   });
 
   it("marks tasks overdue strictly according to +07:00 across UTC midnight boundary", async () => {

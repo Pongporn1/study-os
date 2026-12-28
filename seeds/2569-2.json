@@ -5,12 +5,12 @@
       "code": "261306",
       "name": "Probability and Statistics",
       "term": "2/2569",
-      "instructor": "อ.เอ็ม",
-      "instructor_email": "navadon.k@cmu.ac.th",
-      "room": null,
-      "schedule_summary": "Tue & Fri 11:00–12:30",
+      "instructor": "ผศ.ดร.นวดนย์ คุณเลิศกิจ (อ.เอ็ม) / ผศ.ดร.เกษมสิทธิ์ ตียพันธ์ (อ.หนึ่ง)",
+      "instructor_email": "navadon.k@cmu.ac.th, kasemsit.t@cmu.ac.th",
+      "room": "620",
+      "schedule_summary": "Tue & Fri 11:00–12:30 (ห้อง 620) · Part 1 อ.เอ็ม / Part 2 อ.หนึ่ง",
       "lms_url": "https://mango-cmu.instructure.com/courses/34742",
-      "drive_url": null,
+      "drive_url": "https://drive.google.com/drive/folders/1NyGlxSSx9B1yfM_8-ppum81ywP9Hek_7?usp=sharing",
       "mine_book_path": "prob-stat-261306/"
     },
     {
@@ -20,9 +20,9 @@
       "instructor": "Lachana Ramignwong",
       "instructor_email": "lachana@eng.cmu.ac.th",
       "room": "413A",
-      "schedule_summary": "Mon & Thu 09:30–11:00",
-      "lms_url": "https://mango-cmu.instructure.com/courses/35509/files/6653553",
-      "drive_url": null,
+      "schedule_summary": "Mon & Thu 09:30–11:00 (ห้อง 413A, ตึก 30 ปี ชั้น 4)",
+      "lms_url": "https://mango-cmu.instructure.com/courses/35509",
+      "drive_url": "https://drive.google.com/drive/folders/1uEacXJHRjVLz601imjC3i8EpqlV-h96i",
       "mine_book_path": "software-testing-261449/"
     },
     {
@@ -31,8 +31,8 @@
       "term": "2/2569",
       "instructor": null,
       "instructor_email": null,
-      "room": null,
-      "schedule_summary": "Big Data Workshop (6–7 Feb 2027, ตึก 30 ปี ห้อง 713)",
+      "room": "713 (ตึก 30 ปี)",
+      "schedule_summary": "ไม่ต้องเข้าเรียนตามตาราง อ./ศ. · ไม่มี Midterm/Final · Big Data Workshop 6–7 ก.พ. 2027 (ตึก 30 ปี ห้อง 713, นำคอมมาเอง + Post-test ออนไลน์ CPE)",
       "lms_url": "https://mango-cmu.instructure.com/courses/34616/pages/nadaenawichaa",
       "drive_url": null,
       "mine_book_path": "iot-bigdata-261441/"
@@ -44,9 +44,9 @@
       "instructor": null,
       "instructor_email": null,
       "room": null,
-      "schedule_summary": "Quizzes via CMU EXAM + Midterm/Final",
-      "lms_url": "https://mango-cmu.instructure.com/courses/35166/files/6691807",
-      "drive_url": null,
+      "schedule_summary": "Mon & Thu 16:30–18:00 · Quizzes 10% (CMU EXAM) + Midterm 45% + Final 45%",
+      "lms_url": "https://mango-cmu.instructure.com/courses/35166",
+      "drive_url": "https://drive.google.com/drive/folders/18bGHrGr2gUTLcoc_j-YFhVAbzO04gwr1",
       "mine_book_path": null
     }
   ],
@@ -57,7 +57,7 @@
       "course_code": "261449",
       "repo_url": "https://github.com/Khongpop3147/LastProject.git",
       "status": "active",
-      "next_milestone": "A1 Test Plan",
+      "next_milestone": "A2 — Black-box and white-box test suite",
       "notes": "SUT #1 วิชา 261449 Software Testing for CPE"
     },
     {
@@ -109,7 +109,19 @@
       "start_time": "09:30",
       "end_time": "11:00",
       "title": "Session 13: Test levels & test doubles",
-      "readings": null,
+      "readings": "STCA 11, 13; SEaG Ch 13/18",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2026-12-28",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2026-12-28",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 3: ฟังก์ชันหลายตัวแปรและอนุพันธ์ย่อย",
+      "readings": "Chapter3-269.pdf",
       "status": "class",
       "override_note": null
     },
@@ -133,9 +145,21 @@
       "start_time": "09:30",
       "end_time": "11:00",
       "title": "Session 14*: Integration strategies & API contract testing",
-      "readings": null,
+      "readings": "STCA 12",
       "status": "self_study",
-      "override_note": "Self-study session (no in-person lecture)"
+      "override_note": "Self-study session (วันสิ้นปี — ส่ง <CP5> ใน Mango ภายใน 4 ม.ค. 23:59 เพื่อเช็กชื่อ)"
+    },
+    {
+      "id": "206162-2026-12-31",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2026-12-31",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "No Class (วันสิ้นปี)",
+      "readings": null,
+      "status": "no_class",
+      "override_note": "วันหยุดราชการ (วันสิ้นปี) — งดเรียน"
     },
     {
       "id": "261306-2027-01-01",
@@ -156,8 +180,20 @@
       "date": "2027-01-04",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 15: Software Testing Lecture",
-      "readings": null,
+      "title": "Session 15: Graph theory, control-flow graphs & statement/branch/path coverage",
+      "readings": "STCA 4, 8; ITST 7",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-01-04",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-01-04",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 3: ฟังก์ชันหลายตัวแปรและอนุพันธ์ย่อย",
+      "readings": "Chapter3-269.pdf",
       "status": "class",
       "override_note": null
     },
@@ -168,8 +204,8 @@
       "date": "2027-01-05",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 13 Handout #11: Joint Distributions, Indicators, Conditional Expectation",
-      "readings": "Handout #11",
+      "title": "Lecture 13: Joint Distributions, Indicators, Conditional Expectation (อ.เอ็ม)",
+      "readings": "Handout 11",
       "status": "class",
       "override_note": null
     },
@@ -180,8 +216,20 @@
       "date": "2027-01-07",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 16: Software Testing Lecture",
-      "readings": null,
+      "title": "Session 16: Logic coverage (condition, MC/DC) & basis path testing — AT1 Part 2 in class",
+      "readings": "ITST 8",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-01-07",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-01-07",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 3: ผลต่างเชิงอนุพันธ์รวม ค่าสุดขีด และตัวคูณลากรองจ์",
+      "readings": "Chapter3-269.pdf; Exercises-206162.pdf",
       "status": "class",
       "override_note": null
     },
@@ -192,8 +240,8 @@
       "date": "2027-01-08",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 14: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 14: Inequalities, Decision Rules (อ.เอ็ม)",
+      "readings": "Handout 12",
       "status": "class",
       "override_note": null
     },
@@ -207,7 +255,7 @@
       "title": "[261306] Midterm Exam",
       "readings": null,
       "status": "exam",
-      "override_note": "Closed-book"
+      "override_note": "Closed-book (TBA) · คำตอบเป็นทศนิยมหรือเศษส่วนอย่างต่ำ · น้ำหนัก 30%"
     },
     {
       "id": "206162-2027-01-22",
@@ -217,9 +265,9 @@
       "start_time": "12:00",
       "end_time": "15:00",
       "title": "[206162] สอบกลางภาค Calculus 2",
-      "readings": null,
+      "readings": "บทที่ 1–3",
       "status": "exam",
-      "override_note": null
+      "override_note": "เนื้อหาบทที่ 1–3 · น้ำหนัก 45% (ต้องเข้าสอบมิฉะนั้นได้ F)"
     },
     {
       "id": "261449-2027-01-25",
@@ -228,7 +276,19 @@
       "date": "2027-01-25",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 17: Software Testing Lecture",
+      "title": "Midterm Exam (In-Class · 10%)",
+      "readings": "Topics 1, 2, 6, 7 & S13–16",
+      "status": "exam",
+      "override_note": "ประกาศในคาบ 28 ธ.ค. 2026: สอบกลางภาคในคาบวันจันทร์ 25 ม.ค. 2027 ห้อง 413A (หลังสัปดาห์ Midterm) น้ำหนัก 10%"
+    },
+    {
+      "id": "206162-2027-01-25",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-01-25",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 4: กราฟในปริภูมิ 2 มิติและ 3 มิติ",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -240,8 +300,8 @@
       "date": "2027-01-26",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 15: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 15: Continuous Distribution (CDF, PDF) & Mixed-type RVs (อ.หนึ่ง)",
+      "readings": "Handout 12",
       "status": "class",
       "override_note": null
     },
@@ -252,7 +312,19 @@
       "date": "2027-01-28",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 18: Software Testing Lecture",
+      "title": "Session 18: Acceptance testing, TDD, BDD/ATDD (AT3 starts in class)",
+      "readings": "ITST 4; CTFL 2.1.3, 4.5",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-01-28",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-01-28",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 4: พิกัดเชิงขั้ว",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -264,8 +336,8 @@
       "date": "2027-01-29",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 16: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 16: Continuous Distribution (Expectation, Moment) & Function of RVs (อ.หนึ่ง)",
+      "readings": "Handout 13",
       "status": "class",
       "override_note": null
     },
@@ -276,7 +348,19 @@
       "date": "2027-02-01",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 19: Software Testing Lecture",
+      "title": "Session 19: Unit test framework: pytest, coverage tools & mocking",
+      "readings": "ITST 7, 9",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-02-01",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-02-01",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 4: พิกัดเชิงขั้ว",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -288,8 +372,8 @@
       "date": "2027-02-02",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 17: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 17: Multivariate RVs (Joint CDF/PDF/PMF) & Marginalization (อ.หนึ่ง)",
+      "readings": "Handout 14",
       "status": "class",
       "override_note": null
     },
@@ -300,7 +384,19 @@
       "date": "2027-02-04",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 20: Software Testing Lecture",
+      "title": "Session 20: UI end-to-end automation with Playwright (AT2 starts in class)",
+      "readings": "ITST 3; Playwright documentation",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-02-04",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-02-04",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 4: พิกัดเชิงขั้ว",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -312,8 +408,8 @@
       "date": "2027-02-05",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 18: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 18: Joint Moments, Covariance/Correlation & Independence (อ.หนึ่ง)",
+      "readings": "Handout 15",
       "status": "class",
       "override_note": null
     },
@@ -324,10 +420,10 @@
       "date": "2027-02-06",
       "start_time": null,
       "end_time": null,
-      "title": "Big Data Workshop — คณะวิศวกรรมศาสตร์ ตึก 30 ปี ห้อง 713",
+      "title": "Big Data Workshop (Day 1) — คณะวิศวกรรมศาสตร์ ตึก 30 ปี ห้อง 713",
       "readings": null,
       "status": "class",
-      "override_note": null
+      "override_note": "นำคอมพิวเตอร์มาเอง · ไม่มีอาหารและของว่างเลี้ยง · นศ. CPE ทำ post-test ออนไลน์ในงาน"
     },
     {
       "id": "261441-2027-02-07",
@@ -336,10 +432,10 @@
       "date": "2027-02-07",
       "start_time": null,
       "end_time": null,
-      "title": "Big Data Workshop — คณะวิศวกรรมศาสตร์ ตึก 30 ปี ห้อง 713",
+      "title": "Big Data Workshop (Day 2) — คณะวิศวกรรมศาสตร์ ตึก 30 ปี ห้อง 713",
       "readings": null,
       "status": "class",
-      "override_note": null
+      "override_note": "นำคอมพิวเตอร์มาเอง · ไม่มีอาหารและของว่างเลี้ยง · นศ. CPE ทำ post-test ออนไลน์ในงาน"
     },
     {
       "id": "261449-2027-02-08",
@@ -348,7 +444,19 @@
       "date": "2027-02-08",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 21: Software Testing Lecture",
+      "title": "Session 21: API testing with pytest, CI pipeline, defect tracking & AI assistants",
+      "readings": "SEaG Ch 23/29; CT-GenAI Ch 4",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-02-08",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-02-08",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 4: พิกัดเชิงขั้ว",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -360,8 +468,8 @@
       "date": "2027-02-09",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 19: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 19: Continuous Uniform & Exponential Distributions (อ.หนึ่ง)",
+      "readings": "Handout 16",
       "status": "class",
       "override_note": null
     },
@@ -372,7 +480,19 @@
       "date": "2027-02-11",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 22: Software Testing Lecture",
+      "title": "Session 22: Mutation testing, flaky tests & test maintenance",
+      "readings": "Google Testing Blog: Flaky Tests",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-02-11",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-02-11",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 4: พื้นผิวในระบบพิกัด 3 มิติ",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -384,8 +504,8 @@
       "date": "2027-02-12",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 20: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 20: Normal Distribution (อ.หนึ่ง)",
+      "readings": "Handout 17",
       "status": "class",
       "override_note": null
     },
@@ -396,7 +516,19 @@
       "date": "2027-02-15",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 23: Software Testing Lecture",
+      "title": "Session 23: Performance and load testing",
+      "readings": "SEaG Ch 14/19; k6 documentation",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-02-15",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-02-15",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 4: พื้นผิวในระบบพิกัด 3 มิติ",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -408,8 +540,8 @@
       "date": "2027-02-16",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 21: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 21: Carbon Dating & Hire Engineer (อ.หนึ่ง)",
+      "readings": "Handout 18",
       "status": "class",
       "override_note": null
     },
@@ -420,7 +552,19 @@
       "date": "2027-02-18",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 24: Software Testing Lecture",
+      "title": "Session 24: Security testing",
+      "readings": "OWASP Top 10; OWASP ZAP documentation",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-02-18",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-02-18",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 5: ปริพันธ์สองชั้น",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -432,8 +576,8 @@
       "date": "2027-02-19",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 22: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 22: Bayes' Theorem (Continuous RV) & Law of Total Probability (อ.หนึ่ง)",
+      "readings": "Handout 19",
       "status": "class",
       "override_note": null
     },
@@ -444,7 +588,19 @@
       "date": "2027-02-22",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 25: Software Testing Lecture",
+      "title": "Session 25: Usability, accessibility & exploratory testing",
+      "readings": "WCAG 2.2; CTFL 4.4.2",
+      "status": "self_study",
+      "override_note": "Self-Study + LMS exercise (ตาม Syllabus 2/2569)"
+    },
+    {
+      "id": "206162-2027-02-22",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-02-22",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 5: ปริพันธ์สองชั้น",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -456,8 +612,8 @@
       "date": "2027-02-23",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 23: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 23: Beta Distribution & Conditional Expectation (อ.หนึ่ง)",
+      "readings": "Handout 20",
       "status": "class",
       "override_note": null
     },
@@ -468,7 +624,19 @@
       "date": "2027-02-25",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 26: Software Testing Lecture",
+      "title": "Session 26: Model-based testing, property-based testing (Hypothesis) & fuzzing (AT4 starts)",
+      "readings": "STCA 14; Hypothesis documentation",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-02-25",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-02-25",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 5: ปริพันธ์สองชั้นและการประยุกต์",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -480,8 +648,8 @@
       "date": "2027-02-26",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 24: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 24: Law of Large Numbers & Central Limit Theorem (อ.หนึ่ง)",
+      "readings": "Handout 21",
       "status": "class",
       "override_note": null
     },
@@ -492,7 +660,19 @@
       "date": "2027-03-01",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 27: Software Testing Lecture",
+      "title": "Session 27: Regression, smoke, compatibility testing, testing in production & observability",
+      "readings": "ITST 13",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-03-01",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-03-01",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 5: ปริพันธ์สามชั้นในพิกัดคาร์ทีเซียน",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -504,8 +684,8 @@
       "date": "2027-03-02",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 25: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 25: Samples and Population (อ.หนึ่ง)",
+      "readings": "Handout 22",
       "status": "class",
       "override_note": null
     },
@@ -516,7 +696,19 @@
       "date": "2027-03-04",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 28: Software Testing Lecture",
+      "title": "Session 28: Testing AI/LLM-based systems",
+      "readings": "ISTQB CT-AI",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-03-04",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-03-04",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 5: ปริพันธ์สามชั้นในพิกัดคาร์ทีเซียน",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -528,8 +720,8 @@
       "date": "2027-03-05",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 26: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 26: Sample Statistics (อ.หนึ่ง)",
+      "readings": "Handout 23",
       "status": "class",
       "override_note": null
     },
@@ -540,7 +732,19 @@
       "date": "2027-03-08",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 29: Software Testing Lecture",
+      "title": "Session 29: Defect reports, test progress/completion reports (29119-3) & verifying AI reports",
+      "readings": "ITST 12; CTFL 5.3",
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-03-08",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-03-08",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — บทที่ 5: ปริพันธ์สามชั้นในพิกัดทรงกระบอกและทรงกลม",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -552,8 +756,8 @@
       "date": "2027-03-09",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 27: Probability & Statistics",
-      "readings": null,
+      "title": "Lecture 27: Hypothesis Testing (อ.หนึ่ง)",
+      "readings": "Handout 24",
       "status": "class",
       "override_note": null
     },
@@ -564,7 +768,19 @@
       "date": "2027-03-11",
       "start_time": "09:30",
       "end_time": "11:00",
-      "title": "Session 30: Software Testing Lecture / Presentations",
+      "title": "Session 30: Final Project Presentations (A5) — Test completion report & release recommendation",
+      "readings": null,
+      "status": "class",
+      "override_note": null
+    },
+    {
+      "id": "206162-2027-03-11",
+      "course_code": "206162",
+      "session_no": null,
+      "date": "2027-03-11",
+      "start_time": "16:30",
+      "end_time": "18:00",
+      "title": "Calculus 2 Lecture — ทบทวนก่อนสอบปลายภาค (บทที่ 4–5)",
       "readings": null,
       "status": "class",
       "override_note": null
@@ -576,10 +792,22 @@
       "date": "2027-03-12",
       "start_time": "11:00",
       "end_time": "12:30",
-      "title": "Lecture 28: Probability & Statistics",
+      "title": "Lecture 28: Review Session (อ.หนึ่ง)",
       "readings": null,
       "status": "class",
       "override_note": null
+    },
+    {
+      "id": "261449-2027-03-16",
+      "course_code": "261449",
+      "session_no": null,
+      "date": "2027-03-16",
+      "start_time": "08:00",
+      "end_time": "11:00",
+      "title": "[261449] Final Exam",
+      "readings": "Comprehensive (All Topics)",
+      "status": "exam",
+      "override_note": "Open notes, no chat or AI tools · น้ำหนัก 20% (ตารางสอบจาก CMU REG)"
     },
     {
       "id": "261306-2027-03-17",
@@ -591,7 +819,7 @@
       "title": "[261306] Final Exam",
       "readings": null,
       "status": "exam",
-      "override_note": null
+      "override_note": "Closed-book (TBA) · น้ำหนัก 30%"
     },
     {
       "id": "206162-2027-03-20",
@@ -601,9 +829,9 @@
       "start_time": "08:00",
       "end_time": "11:00",
       "title": "[206162] สอบปลายภาค Calculus 2",
-      "readings": null,
+      "readings": "บทที่ 4–5",
       "status": "exam",
-      "override_note": null
+      "override_note": "เนื้อหาบทที่ 4–5 · น้ำหนัก 45% (ต้องเข้าสอบมิฉะนั้นได้ F)"
     }
   ],
   "tasks": [
@@ -620,28 +848,88 @@
       "notes": "SUT #1: icn_freeze"
     },
     {
+      "id": "261449-cp5",
+      "course_code": "261449",
+      "project_id": null,
+      "title": "<CP5> SS for S14 — Unit and Integration Test Setup",
+      "type": "assignment",
+      "due_at": "2027-01-04T23:59:00+07:00",
+      "weight_pct": null,
+      "status": "todo",
+      "priority": "high",
+      "notes": "Mango Discussion (เช็กชื่อคาบ Self-Study S14* + Class Participation 10%)"
+    },
+    {
+      "id": "261306-hw05-1",
+      "course_code": "261306",
+      "project_id": null,
+      "title": "การบ้านที่ 5: Random Variable (ส่วนที่ 1/2)",
+      "type": "quiz",
+      "due_at": "2027-01-05T11:00:00+07:00",
+      "weight_pct": 1,
+      "status": "todo",
+      "priority": "high",
+      "notes": "Mango Quiz · ปิดรับ 5 ม.ค. 11:00"
+    },
+    {
+      "id": "261306-hw05-2",
+      "course_code": "261306",
+      "project_id": null,
+      "title": "การบ้านที่ 5: Random Variable (ส่วนที่ 2/2)",
+      "type": "homework",
+      "due_at": "2027-01-05T11:00:00+07:00",
+      "weight_pct": 1,
+      "status": "todo",
+      "priority": "high",
+      "notes": "Mango File Upload · ปิดรับ 5 ม.ค. 11:00"
+    },
+    {
       "id": "206162-quiz-04",
       "course_code": "206162",
       "project_id": null,
       "title": "ปิดควิซ 4 — ฟังก์ชันหลายตัวแปรและอนุพันธ์ย่อย",
       "type": "quiz",
       "due_at": "2027-01-05T16:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 1,
       "status": "todo",
       "priority": "high",
-      "notes": "CMU EXAM (เปิด 1 ม.ค. 16:00)"
+      "notes": "CMU EXAM (เปิด 1 ม.ค. 16:00) · สอบย่อย 10 ครั้งรวม 10%"
     },
     {
-      "id": "261306-hw06-2",
-      "course_code": "261306",
+      "id": "261449-at1",
+      "course_code": "261449",
       "project_id": null,
-      "title": "HW 06.2 & Self-checkup 05",
-      "type": "homework",
-      "due_at": "2027-01-05T23:59:00+07:00",
-      "weight_pct": null,
+      "title": "AT1 Part 2 — Activity 1: Test design and coverage (Conceptual Test coverage)",
+      "type": "assignment",
+      "due_at": "2027-01-07T23:59:00+07:00",
+      "weight_pct": 2.5,
       "status": "todo",
       "priority": "high",
-      "notes": null
+      "notes": "AT1 รวม 5% (Part 1 ส่งแล้ว 2.5% + Part 2 ส่งบน Mango 7 ม.ค. 23:59)"
+    },
+    {
+      "id": "261449-l13-14-ex1",
+      "course_code": "261449",
+      "project_id": null,
+      "title": "Lecture 13-14 — Exercise 1 (Discussion)",
+      "type": "assignment",
+      "due_at": "2027-01-07T23:59:00+07:00",
+      "weight_pct": null,
+      "status": "todo",
+      "priority": "medium",
+      "notes": "Mango Discussion (28 Dec: Lecture 13-14 - Exercise 1 · Class Participation 10%)"
+    },
+    {
+      "id": "261306-hw06",
+      "course_code": "261306",
+      "project_id": null,
+      "title": "การบ้านที่ 6: PMF & CDF",
+      "type": "quiz",
+      "due_at": "2027-01-08T11:00:00+07:00",
+      "weight_pct": 2,
+      "status": "todo",
+      "priority": "high",
+      "notes": "Mango Quiz · ปิดรับ 8 ม.ค. 11:00"
     },
     {
       "id": "206162-quiz-05",
@@ -650,22 +938,10 @@
       "title": "ปิดควิซ 5 — อนุพันธ์รวม ค่าสุดขีด และตัวคูณลากร็องฌ์",
       "type": "quiz",
       "due_at": "2027-01-10T16:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 1,
       "status": "todo",
       "priority": "high",
-      "notes": "CMU EXAM (เปิด 6 ม.ค. 16:00)"
-    },
-    {
-      "id": "261449-midterm",
-      "course_code": "261449",
-      "project_id": null,
-      "title": "Midterm Week",
-      "type": "exam",
-      "due_at": "2027-01-18T09:30:00+07:00",
-      "weight_pct": 15,
-      "status": "todo",
-      "priority": "critical",
-      "notes": null
+      "notes": "CMU EXAM (เปิด 6 ม.ค. 16:00) · สอบย่อย 10 ครั้งรวม 10%"
     },
     {
       "id": "261306-midterm",
@@ -677,7 +953,7 @@
       "weight_pct": 30,
       "status": "todo",
       "priority": "critical",
-      "notes": "Closed-book"
+      "notes": "08:00–11:00 (TBA) · Closed-book · คำตอบต้องเป็นทศนิยมหรือเศษส่วนอย่างต่ำ"
     },
     {
       "id": "206162-midterm",
@@ -686,22 +962,22 @@
       "title": "สอบกลางภาค Calculus 2",
       "type": "exam",
       "due_at": "2027-01-22T12:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 45,
       "status": "todo",
       "priority": "critical",
-      "notes": "12:00–15:00"
+      "notes": "12:00–15:00 · เนื้อหาบทที่ 1–3 · ต้องเข้าสอบมิฉะนั้นได้ F ทันที"
     },
     {
-      "id": "261449-at1",
+      "id": "261449-midterm",
       "course_code": "261449",
       "project_id": null,
-      "title": "AT1 — Test design and coverage",
-      "type": "assignment",
-      "due_at": "2027-01-31T23:59:00+07:00",
-      "weight_pct": null,
+      "title": "Midterm Exam (In-Class · 10% · S01–S16)",
+      "type": "exam",
+      "due_at": "2027-01-25T09:30:00+07:00",
+      "weight_pct": 10,
       "status": "todo",
-      "priority": "high",
-      "notes": null
+      "priority": "critical",
+      "notes": "สอบกลางภาคในคาบหลังสัปดาห์ Midterm (จ. 25 ม.ค. 2027 เวลา 09:30–11:00 ห้อง 413A, น้ำหนัก 10%) · เนื้อหาออกสอบถึง Session 16 (S01–S16) · ห้ามใช้ AI"
     },
     {
       "id": "261449-at3",
@@ -710,10 +986,22 @@
       "title": "AT3 — TDD/BDD",
       "type": "assignment",
       "due_at": "2027-02-07T23:59:00+07:00",
+      "weight_pct": 5,
+      "status": "todo",
+      "priority": "high",
+      "notes": "เริ่มในคาบ S18 (28 ม.ค.) · น้ำหนัก 5%"
+    },
+    {
+      "id": "261441-bigdata-posttest",
+      "course_code": "261441",
+      "project_id": null,
+      "title": "Big Data Workshop — Post-test ออนไลน์ (CPE)",
+      "type": "quiz",
+      "due_at": "2027-02-07T23:59:00+07:00",
       "weight_pct": null,
       "status": "todo",
       "priority": "high",
-      "notes": null
+      "notes": "เฉพาะ นศ. CPE/ISNE/บูรณาการ · ทำตอนเข้าร่วม Workshop 6–7 ก.พ. (ทำซ้ำแก้ตัวได้) นำคะแนนรวมกับส่วน IoT ก่อนตัดเกรด (≥80% A)"
     },
     {
       "id": "261449-a2",
@@ -722,10 +1010,10 @@
       "title": "A2 — Black-box and white-box test suite",
       "type": "assignment",
       "due_at": "2027-02-14T23:59:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 7,
       "status": "todo",
       "priority": "high",
-      "notes": "SUT #1: icn_freeze"
+      "notes": "SUT #1: icn_freeze · EP/BVA/decision-table, traceability matrix, unit tests branch coverage ≥80% + AI usage log"
     },
     {
       "id": "206162-quiz-06",
@@ -734,10 +1022,10 @@
       "title": "ปิดควิซ 6 — พิกัดเชิงขั้ว",
       "type": "quiz",
       "due_at": "2027-02-16T16:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 1,
       "status": "todo",
       "priority": "high",
-      "notes": "CMU EXAM (เปิด 12 ก.พ. 16:00)"
+      "notes": "CMU EXAM (เปิด 12 ก.พ. 16:00) · สอบย่อย 10 ครั้งรวม 10%"
     },
     {
       "id": "261449-at2",
@@ -746,10 +1034,10 @@
       "title": "AT2 — Test automation",
       "type": "assignment",
       "due_at": "2027-02-21T23:59:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 5,
       "status": "todo",
       "priority": "high",
-      "notes": null
+      "notes": "เริ่มในคาบ S20 (4 ก.พ.) · น้ำหนัก 5%"
     },
     {
       "id": "206162-quiz-07",
@@ -758,10 +1046,10 @@
       "title": "ปิดควิซ 7 — พื้นผิวในระบบพิกัดสามมิติ",
       "type": "quiz",
       "due_at": "2027-02-23T16:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 1,
       "status": "todo",
       "priority": "high",
-      "notes": "CMU EXAM (เปิด 19 ก.พ. 16:00)"
+      "notes": "CMU EXAM (เปิด 19 ก.พ. 16:00) · สอบย่อย 10 ครั้งรวม 10%"
     },
     {
       "id": "261449-a3",
@@ -770,10 +1058,10 @@
       "title": "A3 — Test automation and CI",
       "type": "assignment",
       "due_at": "2027-02-28T23:59:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 7,
       "status": "todo",
       "priority": "high",
-      "notes": "SUT #1: icn_freeze"
+      "notes": "SUT #1: icn_freeze · UI (Playwright) & API tests + GitHub Actions CI + AI usage log"
     },
     {
       "id": "206162-quiz-08",
@@ -782,10 +1070,10 @@
       "title": "ปิดควิซ 8 — ปริพันธ์สองชั้น",
       "type": "quiz",
       "due_at": "2027-03-02T16:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 1,
       "status": "todo",
       "priority": "high",
-      "notes": "CMU EXAM (เปิด 26 ก.พ. 16:00)"
+      "notes": "CMU EXAM (เปิด 26 ก.พ. 16:00) · สอบย่อย 10 ครั้งรวม 10%"
     },
     {
       "id": "261449-at4",
@@ -794,10 +1082,10 @@
       "title": "AT4 — Model-based and AI-system testing",
       "type": "assignment",
       "due_at": "2027-03-07T23:59:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 5,
       "status": "todo",
       "priority": "high",
-      "notes": null
+      "notes": "เริ่มในคาบ S26 (25 ก.พ.) · น้ำหนัก 5%"
     },
     {
       "id": "206162-quiz-09",
@@ -806,10 +1094,10 @@
       "title": "ปิดควิซ 9 — ปริพันธ์สามชั้นในพิกัดคาร์ทีเซียน",
       "type": "quiz",
       "due_at": "2027-03-09T16:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 1,
       "status": "todo",
       "priority": "high",
-      "notes": "CMU EXAM (เปิด 5 มี.ค. 16:00)"
+      "notes": "CMU EXAM (เปิด 5 มี.ค. 16:00) · สอบย่อย 10 ครั้งรวม 10%"
     },
     {
       "id": "261449-a5",
@@ -818,10 +1106,10 @@
       "title": "A5 Presentation",
       "type": "project",
       "due_at": "2027-03-11T09:30:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 8,
       "status": "todo",
-      "priority": "medium",
-      "notes": "SUT #1: icn_freeze"
+      "priority": "high",
+      "notes": "SUT #1: icn_freeze · Final presentation & Q&A (7 min + 8 min Q&A)"
     },
     {
       "id": "206162-quiz-10",
@@ -830,22 +1118,34 @@
       "title": "ปิดควิซ 10 — ปริพันธ์สามชั้นในพิกัดทรงกระบอกและทรงกลม",
       "type": "quiz",
       "due_at": "2027-03-14T16:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 1,
       "status": "todo",
       "priority": "high",
-      "notes": "CMU EXAM (เปิด 10 มี.ค. 16:00)"
+      "notes": "CMU EXAM (เปิด 10 มี.ค. 16:00) · สอบย่อย 10 ครั้งรวม 10%"
     },
     {
       "id": "261449-a4",
       "course_code": "261449",
       "project_id": "icn_freeze",
-      "title": "A4 — Test execution and report",
+      "title": "A4 — Non-functional testing and test completion report",
       "type": "assignment",
       "due_at": "2027-03-14T23:59:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 10,
       "status": "todo",
       "priority": "high",
-      "notes": "SUT #1: icn_freeze"
+      "notes": "SUT #1: icn_freeze · Performance, security, accessibility test + defect reports + release recommendation"
+    },
+    {
+      "id": "261449-final",
+      "course_code": "261449",
+      "project_id": null,
+      "title": "Final Exam (Comprehensive · Open Notes)",
+      "type": "exam",
+      "due_at": "2027-03-16T08:00:00+07:00",
+      "weight_pct": 20,
+      "status": "todo",
+      "priority": "critical",
+      "notes": "08:00–11:00 (จาก CMU REG) · Comprehensive · Open notes, no chat or AI tools"
     },
     {
       "id": "261306-final",
@@ -857,7 +1157,7 @@
       "weight_pct": 30,
       "status": "todo",
       "priority": "critical",
-      "notes": null
+      "notes": "12:00–15:00 (TBA) · Closed-book"
     },
     {
       "id": "206162-final",
@@ -866,10 +1166,10 @@
       "title": "สอบปลายภาค Calculus 2",
       "type": "exam",
       "due_at": "2027-03-20T08:00:00+07:00",
-      "weight_pct": null,
+      "weight_pct": 45,
       "status": "todo",
       "priority": "critical",
-      "notes": "08:00–11:00"
+      "notes": "08:00–11:00 · เนื้อหาบทที่ 4–5 · ต้องเข้าสอบมิฉะนั้นได้ F ทันที"
     }
   ],
   "resources": [
@@ -880,6 +1180,30 @@
       "title": "Mango Canvas LMS — 261306",
       "kind": "syllabus",
       "url": "https://mango-cmu.instructure.com/courses/34742"
+    },
+    {
+      "id": "261306-drive-annotated",
+      "course_code": "261306",
+      "project_id": null,
+      "title": "Google Drive — 261306 Annotated Handouts (อ.เอ็ม)",
+      "kind": "drive_folder",
+      "url": "https://drive.google.com/drive/folders/1NyGlxSSx9B1yfM_8-ppum81ywP9Hek_7?usp=sharing"
+    },
+    {
+      "id": "261306-intro-handout",
+      "course_code": "261306",
+      "project_id": null,
+      "title": "Course Introduction PDF — 261306",
+      "kind": "handout",
+      "url": "https://drive.google.com/file/d/1VDhoMRfkxUjamZza9JonipIdHELpBobt/view?usp=sharing"
+    },
+    {
+      "id": "261306-ho10",
+      "course_code": "261306",
+      "project_id": null,
+      "title": "Handout 10 — Discrete Distributions",
+      "kind": "handout",
+      "url": "https://drive.google.com/file/d/19oJyy7IrYpb62WfStyLaI8PcgAtr1bw4/view?usp=drive_link"
     },
     {
       "id": "261306-mine-note",
@@ -895,7 +1219,39 @@
       "project_id": null,
       "title": "Mango Canvas Syllabus — 261449",
       "kind": "syllabus",
-      "url": "https://mango-cmu.instructure.com/courses/35509/files/6653553"
+      "url": "https://mango-cmu.instructure.com/courses/35509/modules/items/972061"
+    },
+    {
+      "id": "261449-syllabus-drive",
+      "course_code": "261449",
+      "project_id": null,
+      "title": "261449 Syllabus 2/2569 PDF (Google Drive)",
+      "kind": "syllabus",
+      "url": "https://drive.google.com/file/d/1FYvEIKl_VAVl5N90kzrmMRoXJwB6A8vQ/view"
+    },
+    {
+      "id": "261449-drive-folder",
+      "course_code": "261449",
+      "project_id": null,
+      "title": "Google Drive — 261449-SoftwareTesting-Files",
+      "kind": "drive_folder",
+      "url": "https://drive.google.com/drive/folders/1uEacXJHRjVLz601imjC3i8EpqlV-h96i"
+    },
+    {
+      "id": "261449-inclass-sheet",
+      "course_code": "261449",
+      "project_id": null,
+      "title": "261449 In-Class Activities Sheet",
+      "kind": "handout",
+      "url": "https://docs.google.com/spreadsheets/d/1LxGTkzMJLGx3cXRhPhMrzOYSEGTar2TsW6FmtjhB9jk/edit?usp=sharing"
+    },
+    {
+      "id": "261449-l13-14-slides",
+      "course_code": "261449",
+      "project_id": null,
+      "title": "L13-14 Slides (Full 31p) — Test Levels, Integration & API Contract Testing",
+      "kind": "handout",
+      "url": "https://drive.google.com/file/d/1WLk-waiySgPGSvv0c0YGcKpgRpgU0XpJ/view?usp=drivesdk"
     },
     {
       "id": "261449-mine-note",
@@ -917,9 +1273,17 @@
       "id": "261441-mango-lms",
       "course_code": "261441",
       "project_id": null,
-      "title": "Mango Canvas Intro — 261441",
+      "title": "Mango Canvas Intro — 261441 นัดแนะวิชา",
       "kind": "syllabus",
       "url": "https://mango-cmu.instructure.com/courses/34616/pages/nadaenawichaa"
+    },
+    {
+      "id": "261441-workshop-signup",
+      "course_code": "261441",
+      "project_id": null,
+      "title": "Link สมัคร Workshop — 261441",
+      "kind": "handout",
+      "url": "https://mango-cmu.instructure.com/courses/34616/modules/items/991998"
     },
     {
       "id": "261441-mine-note",
@@ -933,9 +1297,33 @@
       "id": "206162-mango-lms",
       "course_code": "206162",
       "project_id": null,
-      "title": "Mango Canvas Syllabus — 206162 Calculus 2",
+      "title": "Mango Canvas — 206162 Calculus 2",
       "kind": "syllabus",
-      "url": "https://mango-cmu.instructure.com/courses/35166/files/6691807"
+      "url": "https://mango-cmu.instructure.com/courses/35166"
+    },
+    {
+      "id": "206162-quiz-schedule",
+      "course_code": "206162",
+      "project_id": null,
+      "title": "กำหนดการ Quiz — Quiz-schedule-269.pdf",
+      "kind": "handout",
+      "url": "https://mango-cmu.instructure.com/courses/35166/modules/items/983513"
+    },
+    {
+      "id": "206162-exercises-midterm",
+      "course_code": "206162",
+      "project_id": null,
+      "title": "แบบฝึกหัดทบทวนก่อนสอบกลางภาค — Exercises-206162.pdf",
+      "kind": "handout",
+      "url": "https://mango-cmu.instructure.com/courses/35166/modules/items/1004637"
+    },
+    {
+      "id": "206162-drive-videos",
+      "course_code": "206162",
+      "project_id": null,
+      "title": "Google Drive — Calculus_2_M_2-2569 (Videos)",
+      "kind": "drive_folder",
+      "url": "https://drive.google.com/drive/folders/18bGHrGr2gUTLcoc_j-YFhVAbzO04gwr1"
     }
   ],
   "drive_watched_folders": [

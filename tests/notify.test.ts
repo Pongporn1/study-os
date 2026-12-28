@@ -53,7 +53,7 @@ describe("StudyOS Phase 2 — Deterministic Notification Engine", () => {
     expect(text28).toContain("StudyOS เช้านี้ (2026-12-28)");
     expect(text28).toContain("[CLASS] 09:30–11:00 | 261449 ห้อง 413A");
     expect(text28).toContain("สอบใกล้สุด");
-    expect(text28).toContain("Midterm Week");
+    expect(text28).toContain("Midterm Exam");
 
     // Morning of Dec 29 (no_class) and Dec 31 (self_study) clearly marked as no regular class
     const dec29Res = await runNotifications(

@@ -83,12 +83,12 @@ describe("StudyOS Phase 2 — Google Calendar One-Way Sync", () => {
       now: fixedNow,
     });
 
-    // 40 synced sessions (35 class + 1 self_study + 4 exam) + 22 active tasks = 62 creates; 3 no_class skipped
+    // 58 synced sessions (50 class + 2 self_study + 6 exam) + 28 active tasks = 86 creates; 4 no_class skipped
     expect(result.dry_run).toBe(true);
-    expect(result.created).toBe(62);
+    expect(result.created).toBe(86);
     expect(result.updated).toBe(0);
     expect(result.deleted).toBe(0);
-    expect(result.skipped).toBe(3);
+    expect(result.skipped).toBe(4);
 
     expect(mock.createEvent).not.toHaveBeenCalled();
     expect(mock.updateEvent).not.toHaveBeenCalled();
@@ -110,11 +110,11 @@ describe("StudyOS Phase 2 — Google Calendar One-Way Sync", () => {
     });
 
     expect(run1.dry_run).toBe(false);
-    expect(run1.created).toBe(62);
+    expect(run1.created).toBe(86);
     expect(run1.updated).toBe(0);
     expect(run1.deleted).toBe(0);
-    expect(run1.skipped).toBe(3);
-    expect(mock.createEvent).toHaveBeenCalledTimes(62);
+    expect(run1.skipped).toBe(4);
+    expect(mock.createEvent).toHaveBeenCalledTimes(86);
 
     // Check formatted payloads
     const allPayloads = Array.from(mock.events.values());
@@ -154,7 +154,7 @@ describe("StudyOS Phase 2 — Google Calendar One-Way Sync", () => {
     expect(run2.created).toBe(0);
     expect(run2.updated).toBe(0);
     expect(run2.deleted).toBe(0);
-    expect(run2.skipped).toBe(65);
+    expect(run2.skipped).toBe(90);
     expect(mock.createEvent).not.toHaveBeenCalled();
     expect(mock.updateEvent).not.toHaveBeenCalled();
     expect(mock.deleteEvent).not.toHaveBeenCalled();
@@ -210,7 +210,7 @@ describe("StudyOS Phase 2 — Google Calendar One-Way Sync", () => {
     );
 
     const afterRows = await handle.db.select().from(calendarSyncMap);
-    expect(afterRows).toHaveLength(61);
+    expect(afterRows).toHaveLength(85);
     expect(
       afterRows.some(
         (r) =>
@@ -235,7 +235,7 @@ describe("StudyOS Phase 2 — Google Calendar One-Way Sync", () => {
       (r) => r.entity_type === "task" && r.entity_id === "261449-a1",
     );
     const mappedHw = beforeRows.find(
-      (r) => r.entity_type === "task" && r.entity_id === "261306-hw06-2",
+      (r) => r.entity_type === "task" && r.entity_id === "261306-hw06",
     );
     expect(mappedA1).toBeDefined();
     expect(mappedHw).toBeDefined();
@@ -245,9 +245,9 @@ describe("StudyOS Phase 2 — Google Calendar One-Way Sync", () => {
     await upsertTask(
       handle.db,
       {
-        id: "261306-hw06-2",
-        title: "HW 06.2 & Self-checkup 05 (Extended)",
-        type: "homework",
+        id: "261306-hw06",
+        title: "การบ้านที่ 6: PMF & CDF (Extended)",
+        type: "quiz",
         status: "in_progress",
       },
       { now: fixedNow },
@@ -277,13 +277,13 @@ describe("StudyOS Phase 2 — Google Calendar One-Way Sync", () => {
       calendarId,
       mappedHw?.calendar_event_id,
       expect.objectContaining({
-        summary: "[DUE][261306] HW 06.2 & Self-checkup 05 (Extended)",
+        summary: "[DUE][261306] การบ้านที่ 6: PMF & CDF (Extended)",
       }),
     );
 
     const afterRows = await handle.db.select().from(calendarSyncMap);
     expect(afterRows.some((r) => r.entity_id === "261449-a1")).toBe(false);
-    const updatedHwRow = afterRows.find((r) => r.entity_id === "261306-hw06-2");
+    const updatedHwRow = afterRows.find((r) => r.entity_id === "261306-hw06");
     expect(updatedHwRow?.payload_hash).not.toBe(mappedHw?.payload_hash);
   });
 
@@ -308,10 +308,13 @@ describe("StudyOS Phase 2 — Google Calendar One-Way Sync", () => {
       now: fixedNow,
     });
 
-    expect(res.deleted).toBe(1);
-    expect(mock.deleteEvent).toHaveBeenCalledTimes(1);
+    expect(res.deleted).toBe(2);
+    expect(mock.deleteEvent).toHaveBeenCalledTimes(2);
     const afterRows = await handle.db.select().from(calendarSyncMap);
     expect(afterRows.some((r) => r.entity_id === "261449-2026-12-31")).toBe(
+      false,
+    );
+    expect(afterRows.some((r) => r.entity_id === "261449-2027-02-22")).toBe(
       false,
     );
   });

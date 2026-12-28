@@ -1,11 +1,9 @@
 name: StudyOS Scheduled Sync, Drive Watcher & Notifications
 
 on:
-  schedule:
-    # 07:30 Asia/Bangkok (+07:00) == 00:30 UTC daily (Calendar Sync + Morning Digest + Drive Check)
-    - cron: "30 0 * * *"
-    # Every 3 hours UTC (Deadline 24h/3h Alerts + Drive Check with DB deduplication)
-    - cron: "0 */3 * * *"
+  # Scheduled runs are handled by Cloudflare Workers Cron (`30 */3 * * *` in wrangler.toml)
+  # against Cloudflare D1 (`study-os-db`). Keep workflow_dispatch for optional manual CLI runs
+  # when Turso/libSQL GitHub Secrets (`DB_URL`, etc.) are configured.
   workflow_dispatch:
     inputs:
       job_mode:

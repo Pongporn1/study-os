@@ -33,9 +33,9 @@ describe("StudyOS Agenda, Overrides, Courses & Projects", () => {
     expect(first.totals).toEqual({
       courses: 4,
       projects: 4,
-      sessions: 43,
-      tasks: 22,
-      resources: 8,
+      sessions: 62,
+      tasks: 28,
+      resources: 19,
       drive_watched_folders: 1,
     });
     expect(second.totals).toEqual(first.totals);
@@ -56,9 +56,9 @@ describe("StudyOS Agenda, Overrides, Courses & Projects", () => {
     );
 
     expect(agenda.has_class).toBe(true);
-    expect(agenda.summary.class_count).toBe(1);
+    expect(agenda.summary.class_count).toBe(2);
     expect(agenda.summary.non_class_count).toBe(0);
-    expect(agenda.classes).toHaveLength(1);
+    expect(agenda.classes).toHaveLength(2);
     expect(agenda.non_class_sessions).toHaveLength(0);
 
     const firstClass = agenda.classes[0];
@@ -70,6 +70,12 @@ describe("StudyOS Agenda, Overrides, Courses & Projects", () => {
     expect(firstClass?.end_time).toBe("11:00");
     expect(firstClass?.status).toBe("class");
     expect(firstClass?.has_class).toBe(true);
+
+    const secondClass = agenda.classes[1];
+    expect(secondClass?.id).toBe("206162-2026-12-28");
+    expect(secondClass?.course_code).toBe("206162");
+    expect(secondClass?.start_time).toBe("16:30");
+    expect(secondClass?.end_time).toBe("18:00");
   });
 
   it("does NOT report no_class day (2026-12-29) as a regular class", async () => {
@@ -100,9 +106,11 @@ describe("StudyOS Agenda, Overrides, Courses & Projects", () => {
     expect(agenda.has_class).toBe(false);
     expect(agenda.summary.class_count).toBe(0);
     expect(agenda.classes).toHaveLength(0);
-    expect(agenda.non_class_sessions).toHaveLength(1);
+    expect(agenda.non_class_sessions).toHaveLength(2);
 
-    const notice = agenda.non_class_sessions[0];
+    const notice = agenda.non_class_sessions.find(
+      (s) => s.id === "261449-2026-12-31",
+    );
     expect(notice?.id).toBe("261449-2026-12-31");
     expect(notice?.status).toBe("self_study");
     expect(notice?.has_class).toBe(false);
@@ -115,6 +123,7 @@ describe("StudyOS Agenda, Overrides, Courses & Projects", () => {
       { now: fixedNow },
     );
     expect(before.has_class).toBe(true);
+    expect(before.classes).toHaveLength(2);
 
     const overridden = await overrideSession(
       handle.db,
@@ -142,9 +151,10 @@ describe("StudyOS Agenda, Overrides, Courses & Projects", () => {
       { date: "2026-12-28" },
       { now: fixedNow },
     );
-    expect(after.has_class).toBe(false);
-    expect(after.classes).toHaveLength(0);
+    expect(after.has_class).toBe(true);
+    expect(after.classes.map((c) => c.id)).toEqual(["206162-2026-12-28"]);
     expect(after.non_class_sessions).toHaveLength(1);
+    expect(after.non_class_sessions[0]?.id).toBe("261449-2026-12-28");
     expect(after.non_class_sessions[0]?.status).toBe("no_class");
     expect(after.non_class_sessions[0]?.override_note).toBe(
       "Class moved to self-study per instructor notice",
@@ -187,7 +197,7 @@ describe("StudyOS Agenda, Overrides, Courses & Projects", () => {
     );
     expect(overview.next_class?.id).toBe("261306-2027-01-05");
     expect(overview.next_class?.status).toBe("class");
-    expect(overview.pending_tasks).toHaveLength(3);
+    expect(overview.pending_tasks).toHaveLength(5);
     expect(overview.resources.length).toBeGreaterThanOrEqual(2);
   });
 
