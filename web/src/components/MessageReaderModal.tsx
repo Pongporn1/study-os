@@ -4,14 +4,14 @@ import {
   ArrowRight01Icon,
   Calendar03Icon,
   Cancel01Icon,
-  Clock01Icon,
-  CloudIcon,
-  InboxCheckIcon,
   LinkSquare01Icon,
-  SparklesIcon,
 } from "@hugeicons/core-free-icons";
 import { useEffect } from "react";
 
+import {
+  AGENT_BOT_ROSTER,
+  AgentBotAvatar,
+} from "@/components/AgentBotAvatar";
 import {
   courseAccentColor,
   formatBangkokTimestamp,
@@ -25,53 +25,17 @@ import type {
   DashboardTab,
 } from "@/lib/types";
 
-const SOURCE_META: Record<
+const SOURCE_BADGE: Record<
   AgentAlertSource,
-  {
-    label: string;
-    senderName: string;
-    senderSub: string;
-    bg: string;
-    color: string;
-    avatarBg: string;
-    icon: typeof SparklesIcon;
-  }
+  { label: string; bg: string; color: string }
 > = {
-  mcp: {
-    label: "MCP",
-    senderName: "โบ (Gemini MCP)",
-    senderSub: "ถึง ฉัน · ผ่าน StudyOS MCP",
-    bg: "var(--accent-soft)",
-    color: "var(--accent)",
-    avatarBg: "linear-gradient(135deg, #4285f4 0%, #9b72cb 54%, #d96570 100%)",
-    icon: SparklesIcon,
-  },
-  drive: {
-    label: "Drive",
-    senderName: "Google Drive Sync",
-    senderSub: "ถึง ฉัน · โฟลเดอร์รายวิชา",
-    bg: "var(--success-soft)",
-    color: "var(--success)",
-    avatarBg: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-    icon: CloudIcon,
-  },
-  cron: {
-    label: "Cron",
-    senderName: "StudyOS Cron",
-    senderSub: "ถึง ฉัน · ระบบเตือนอัตโนมัติ",
-    bg: "var(--warning-soft)",
-    color: "var(--warning)",
-    avatarBg: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)",
-    icon: Clock01Icon,
-  },
+  mcp: { label: "MCP", bg: "var(--accent-soft)", color: "var(--accent)" },
+  drive: { label: "Drive", bg: "var(--success-soft)", color: "var(--success)" },
+  cron: { label: "Cron", bg: "var(--warning-soft)", color: "var(--warning)" },
   proposal: {
     label: "Proposal",
-    senderName: "StudyOS Proposal Gate",
-    senderSub: "ถึง ฉัน · รอตรวจสอบก่อนอัปเดต",
     bg: "var(--danger-soft)",
     color: "var(--danger)",
-    avatarBg: "linear-gradient(135deg, #f43f5e 0%, #e11d48 100%)",
-    icon: InboxCheckIcon,
   },
 };
 
@@ -144,7 +108,8 @@ export function MessageReaderModal({
 
   if (!item) return null;
 
-  const src = SOURCE_META[item.source] ?? SOURCE_META.mcp;
+  const badge = SOURCE_BADGE[item.source] ?? SOURCE_BADGE.mcp;
+  const botProfile = AGENT_BOT_ROSTER[item.source] ?? AGENT_BOT_ROSTER.mcp;
   const metaObj = item.meta ?? {};
   const toolName =
     typeof metaObj.tool === "string" ? metaObj.tool : `study-os/${item.source}`;
@@ -318,9 +283,9 @@ export function MessageReaderModal({
             <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
               <span
                 className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                style={{ background: src.bg, color: src.color }}
+                style={{ background: badge.bg, color: badge.color }}
               >
-                {src.label}
+                {badge.label}
               </span>
               {item.course_code ? (
                 <span
@@ -336,27 +301,39 @@ export function MessageReaderModal({
             </div>
           </div>
 
-          {/* 3. Sender Row */}
+          {/* 3. Sender Row with Interactive Plush BotAvatar */}
           <div
             className="mb-5 flex items-center justify-between gap-3 border-b pb-4"
             style={{ borderColor: "var(--border-outer)" }}
           >
             <div className="flex min-w-0 items-center gap-3">
               <div
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-md"
-                style={{ background: src.avatarBg }}
+                className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl"
+                style={{
+                  background: "var(--bg-inset)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+                title="คลิกเพื่อให้บอทกระโดด!"
               >
-                <HugeiconsIcon icon={src.icon} className="h-5 w-5" />
+                <AgentBotAvatar
+                  source={item.source}
+                  size={52}
+                  shading="fabric"
+                  interactive={true}
+                  state={busy ? "working" : "default"}
+                  whirl={busy ? 1 : 0}
+                  seedKey={`reader-${item.id}`}
+                />
               </div>
               <div className="min-w-0">
-                <div className="truncate text-[13.5px] font-semibold">
-                  {src.senderName}
+                <div className="truncate text-[14px] font-semibold">
+                  {botProfile.senderName}
                 </div>
                 <div
                   className="truncate text-[11.5px]"
                   style={{ color: "var(--text-tertiary)" }}
                 >
-                  {src.senderSub}
+                  {botProfile.senderSub}
                 </div>
               </div>
             </div>

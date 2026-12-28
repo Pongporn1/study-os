@@ -8,6 +8,10 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  AGENT_BOT_ROSTER,
+  AgentBotAvatar,
+} from "@/components/AgentBotAvatar";
 import { studyApi } from "@/lib/api";
 import {
   courseAccentColor,
@@ -124,6 +128,7 @@ export function AgentFeed({
 
   const renderCard = (item: AgentFeedItem, extraClass: string) => {
     const st = SOURCE_STYLE[item.source] ?? SOURCE_STYLE.mcp;
+    const botProfile = AGENT_BOT_ROSTER[item.source] ?? AGENT_BOT_ROSTER.mcp;
     const isNew = Boolean(newIds[item.id]);
 
     return (
@@ -131,67 +136,97 @@ export function AgentFeed({
         key={item.id}
         type="button"
         onClick={() => onOpenMessage(item, filteredItems)}
-        className={`agent-feed-item cursor-pointer p-2.5 text-left ${extraClass} ${
+        className={`agent-feed-item flex cursor-pointer items-start gap-2.5 p-2.5 text-left ${extraClass} ${
           item.read ? "is-read" : ""
         } ${isNew ? "is-new" : ""}`}
       >
-        <div className="mb-1 flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
+        {/* Animated Bot Agent Avatar (awake when unread, sleeping when read) */}
+        <div
+          className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+          style={{
+            background: "var(--bg-inset)",
+            border: "1px solid var(--border-outer)",
+          }}
+        >
+          <AgentBotAvatar
+            source={item.source}
+            size={34}
+            shading="plastic"
+            interactive={false}
+            state={item.read ? "sleeping" : "default"}
+            seedKey={item.id}
+            jumpEvery={item.read ? 0 : 12}
+          />
+          {!item.read ? (
             <span
-              className="rounded-full px-1.5 py-0.5 text-[9.5px] font-bold"
-              style={{ background: st.bg, color: st.color }}
-            >
-              {st.label}
-            </span>
-            {item.course_code ? (
+              className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2"
+              style={{
+                background: "var(--accent)",
+                borderColor: "var(--bg-card)",
+              }}
+            />
+          ) : null}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="mb-0.5 flex items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1">
               <span
-                className="rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold"
-                style={{
-                  background: `${courseAccentColor(item.course_code)}22`,
-                  color: courseAccentColor(item.course_code),
-                }}
+                className="truncate text-[10.5px] font-semibold"
+                style={{ color: "var(--text-secondary)" }}
               >
-                {item.course_code}
+                {botProfile.shortName}
               </span>
-            ) : null}
-            {!item.read ? (
               <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{ background: "var(--accent)" }}
-              />
-            ) : null}
-            {item.starred ? (
-              <svg
-                className="h-2.5 w-2.5 shrink-0"
-                style={{ color: "var(--warning)" }}
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-label="ติดดาว"
+                className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] leading-none font-bold"
+                style={{ background: st.bg, color: st.color }}
               >
-                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-              </svg>
-            ) : null}
+                {st.label}
+              </span>
+              {item.course_code ? (
+                <span
+                  className="hidden shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[9px] leading-none font-semibold sm:inline"
+                  style={{
+                    background: `${courseAccentColor(item.course_code)}22`,
+                    color: courseAccentColor(item.course_code),
+                  }}
+                >
+                  {item.course_code}
+                </span>
+              ) : null}
+              {item.starred ? (
+                <svg
+                  className="h-2.5 w-2.5 shrink-0"
+                  style={{ color: "var(--warning)" }}
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-label="ติดดาว"
+                >
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                </svg>
+              ) : null}
+            </div>
+
+            <span
+              className="shrink-0 text-[9.5px] tabular-nums"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              {formatRelativeThaiTime(item.created_at)}
+            </span>
           </div>
 
-          <span
-            className="shrink-0 text-[10px] tabular-nums"
-            style={{ color: "var(--text-tertiary)" }}
-          >
-            {formatRelativeThaiTime(item.created_at)}
-          </span>
-        </div>
-
-        <div className="line-clamp-1 text-[11.5px] leading-snug font-semibold">
-          {item.title}
-        </div>
-        {item.body ? (
-          <div
-            className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            {item.body}
+          <div className="line-clamp-1 text-[11.5px] leading-snug font-semibold">
+            {item.title}
           </div>
-        ) : null}
+          {item.body ? (
+            <div
+              className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {item.body}
+            </div>
+          ) : null}
+        </div>
       </button>
     );
   };
@@ -201,8 +236,22 @@ export function AgentFeed({
     return (
       <section aria-label="Gemini Feed" className="mb-4 lg:hidden">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="agent-pulse shrink-0" aria-hidden="true" />
+          <div className="flex min-w-0 items-center gap-1.5">
+            <AgentBotAvatar
+              source="mcp"
+              size={24}
+              shading="fabric"
+              interactive={true}
+              state={
+                refreshing || sendingNote
+                  ? "working"
+                  : unreadCount > 0
+                    ? "default"
+                    : "sleeping"
+              }
+              whirl={refreshing || sendingNote ? 1 : 0}
+              seedKey="header-strip-bot"
+            />
             <span className="text-xs font-bold tracking-tight whitespace-nowrap">
               Gemini Feed
             </span>
@@ -375,7 +424,7 @@ export function AgentFeed({
         ) : (
           <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1">
             {filteredItems.map((item) =>
-              renderCard(item, "w-[236px] sm:w-[248px] shrink-0 snap-start"),
+              renderCard(item, "w-[244px] sm:w-[256px] shrink-0 snap-start"),
             )}
           </div>
         )}
@@ -390,8 +439,22 @@ export function AgentFeed({
       className="agent-feed-box mt-4 hidden min-h-0 flex-1 flex-col pt-4 lg:flex"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="agent-pulse shrink-0" aria-hidden="true" />
+        <div className="flex min-w-0 items-center gap-1.5">
+          <AgentBotAvatar
+            source="mcp"
+            size={26}
+            shading="fabric"
+            interactive={true}
+            state={
+              refreshing || sendingNote
+                ? "working"
+                : unreadCount > 0
+                  ? "default"
+                  : "sleeping"
+            }
+            whirl={refreshing || sendingNote ? 1 : 0}
+            seedKey="header-sidebar-bot"
+          />
           <span className="text-xs font-bold tracking-tight whitespace-nowrap">
             Gemini Feed
           </span>
@@ -538,13 +601,22 @@ export function AgentFeed({
       >
         {filteredItems.length === 0 ? (
           <div
-            className="rounded-xl p-3 text-center text-[11px] leading-relaxed"
+            className="flex flex-col items-center rounded-xl p-3 text-center text-[11px] leading-relaxed"
             style={{
               background: "var(--bg-card)",
               border: "1px dashed var(--border-outer)",
               color: "var(--text-tertiary)",
             }}
           >
+            <AgentBotAvatar
+              source={filter === "all" ? "mcp" : filter}
+              size={48}
+              shading="fabric"
+              interactive={true}
+              state="default"
+              seedKey={`empty-${filter}`}
+              className="mb-1.5"
+            />
             <div>
               {filter === "all"
                 ? "ยังไม่มีแจ้งเตือนใหม่จาก Gemini"
