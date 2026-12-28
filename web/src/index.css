@@ -153,15 +153,14 @@ body {
   }
 }
 
-/* Main Liquid Glass Application Shell */
+/* Main Liquid Glass Application Shell (Full-viewport edge-to-edge) */
 .mac-window {
   background: var(--bg-window);
   backdrop-filter: blur(36px) saturate(190%);
   -webkit-backdrop-filter: blur(36px) saturate(190%);
-  box-shadow: var(--shadow-window);
-  border-radius: 26px;
+  box-shadow: none;
+  border-radius: 0;
   overflow: hidden;
-  transition: max-width 0.42s var(--ease-out), border-radius 0.36s var(--ease-out), box-shadow 0.36s ease;
 }
 
 .mac-sidebar {

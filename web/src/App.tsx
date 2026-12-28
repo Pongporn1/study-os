@@ -392,7 +392,7 @@ export function App() {
       ) : null}
 
       {!authChecked ? (
-        <div className="relative z-10 flex min-h-[calc(100vh-3rem)] items-center justify-center">
+        <div className="relative z-10 flex min-h-screen items-center justify-center">
           <div className="mac-card px-5 py-3 text-sm font-semibold">
             กำลังเชื่อมต่อ StudyOS…
           </div>
@@ -412,8 +412,8 @@ export function App() {
         />
       ) : (
         <>
-          {/* Main Liquid Glass Window (Auto-responsive: PC >=1024px, iPad 768–1023px, Mobile <768px) */}
-          <div className="mac-window relative z-10 mx-auto flex min-h-[calc(100vh-3rem)] w-full max-w-[1440px] flex-col lg:h-[calc(100vh-3rem)] lg:flex-row">
+          {/* Main Liquid Glass Window (Full-screen edge-to-edge, auto-responsive: PC >=1024px, iPad 768–1023px, Mobile <768px) */}
+          <div className="mac-window relative z-10 flex min-h-screen w-full flex-col lg:h-screen lg:flex-row">
             {/* Mobile & iPad Top Bar (auto-hidden on PC >=1024px) */}
             <header
               className="mobile-header-bar flex shrink-0 items-center justify-between border-b px-4 py-2.5 lg:hidden"
