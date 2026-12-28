@@ -13,6 +13,7 @@ import {
   AgentBotAvatar,
   useBotRoster,
 } from "@/components/AgentBotAvatar";
+import { NotificationBadge } from "@/components/NotificationBadge";
 import { studyApi } from "@/lib/api";
 import {
   courseAccentColor,
@@ -144,7 +145,7 @@ export function AgentFeed({
           item.read ? "is-read" : ""
         } ${isNew ? "is-new" : ""}`}
       >
-        {/* Borderless floating BotAvatar (no box clipping jump overscan) */}
+        {/* Borderless floating BotAvatar with transitions.dev Notification badge */}
         <div className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center overflow-visible">
           <AgentBotAvatar
             source={item.source}
@@ -155,15 +156,7 @@ export function AgentFeed({
             seedKey={item.id}
             jumpEvery={item.read ? 0 : 12}
           />
-          {!item.read ? (
-            <span
-              className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full"
-              style={{
-                background: "var(--accent)",
-                boxShadow: "0 0 6px rgba(10, 132, 255, 0.85)",
-              }}
-            />
-          ) : null}
+          <NotificationBadge open={!item.read} dot tight tone="accent" />
         </div>
 
         <div className="min-w-0 flex-1">
@@ -234,33 +227,26 @@ export function AgentFeed({
     return (
       <section aria-label="Gemini Feed" className="mb-4 lg:hidden">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <AgentBotAvatar
-              source="mcp"
-              size={24}
-              interactive={true}
-              state={
-                refreshing || sendingNote
-                  ? "working"
-                  : unreadCount > 0
-                    ? "default"
-                    : "sleeping"
-              }
-              whirl={refreshing || sendingNote ? 1 : 0}
-              seedKey="header-strip-bot"
-            />
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="relative inline-flex items-center justify-center">
+              <AgentBotAvatar
+                source="mcp"
+                size={24}
+                interactive={true}
+                state={
+                  refreshing || sendingNote
+                    ? "working"
+                    : unreadCount > 0
+                      ? "default"
+                      : "sleeping"
+                }
+                whirl={refreshing || sendingNote ? 1 : 0}
+                seedKey="header-strip-bot"
+              />
+              <NotificationBadge count={unreadCount} max={9} tone="danger" tight />
+            </div>
             <span className="text-xs font-bold tracking-tight whitespace-nowrap">
               Gemini Feed
-            </span>
-            <span
-              className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
-              style={{
-                background: "var(--accent-soft)",
-                color: "var(--accent)",
-                opacity: unreadCount > 0 ? 1 : 0.45,
-              }}
-            >
-              {unreadCount}
             </span>
 
             {/* Filter pills visible on iPad (>=768px), hidden on Mobile (<768px) to avoid crowding */}
@@ -446,34 +432,26 @@ export function AgentFeed({
       className="agent-feed-box mt-4 hidden min-h-0 flex-1 flex-col pt-4 lg:flex"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <AgentBotAvatar
-            source="mcp"
-            size={26}
-            interactive={true}
-            state={
-              refreshing || sendingNote
-                ? "working"
-                : unreadCount > 0
-                  ? "default"
-                  : "sleeping"
-            }
-            whirl={refreshing || sendingNote ? 1 : 0}
-            seedKey="header-sidebar-bot"
-          />
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="relative inline-flex items-center justify-center">
+            <AgentBotAvatar
+              source="mcp"
+              size={26}
+              interactive={true}
+              state={
+                refreshing || sendingNote
+                  ? "working"
+                  : unreadCount > 0
+                    ? "default"
+                    : "sleeping"
+              }
+              whirl={refreshing || sendingNote ? 1 : 0}
+              seedKey="header-sidebar-bot"
+            />
+            <NotificationBadge count={unreadCount} max={9} tone="danger" tight />
+          </div>
           <span className="text-xs font-bold tracking-tight whitespace-nowrap">
             Gemini Feed
-          </span>
-          <span
-            id="agentFeedBadge"
-            className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
-            style={{
-              background: "var(--accent-soft)",
-              color: "var(--accent)",
-              opacity: unreadCount > 0 ? 1 : 0.45,
-            }}
-          >
-            {unreadCount}
           </span>
         </div>
 

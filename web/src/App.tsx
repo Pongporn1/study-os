@@ -17,6 +17,7 @@ import { BotCustomizerModal } from "@/components/BotCustomizer";
 import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
 import { MessageReaderModal } from "@/components/MessageReaderModal";
+import { NotificationBadge } from "@/components/NotificationBadge";
 import { OverviewTab } from "@/components/OverviewTab";
 import { ProposalsTab } from "@/components/ProposalsTab";
 import { useMobilePush } from "@/components/PushToggleButton";
@@ -604,7 +605,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
-                  className="mac-btn-glass flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold"
+                  className="mac-btn-glass relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold"
                   aria-label="เปิดเมนูและ Gemini Feed"
                 >
                   <svg
@@ -619,15 +620,7 @@ export function App() {
                     <rect width="18" height="18" x="3" y="3" rx="2" />
                     <path d="M9 3v18" />
                   </svg>
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8]" />
-                  {feedUnreadCount > 0 ? (
-                    <span
-                      className="text-[10px] font-bold tabular-nums"
-                      style={{ color: "var(--accent)" }}
-                    >
-                      {feedUnreadCount > 9 ? "9+" : feedUnreadCount}
-                    </span>
-                  ) : null}
+                  <NotificationBadge count={feedUnreadCount} max={9} tone="danger" />
                 </button>
                 <div className="flex items-center gap-2">
                   <span
@@ -1087,21 +1080,18 @@ export function App() {
                 }}
                 type="button"
                 onClick={() => switchTab("proposals")}
-                className={`glass-tab-btn ${activeTab === "proposals" ? "active" : ""}`}
+                className={`glass-tab-btn relative ${activeTab === "proposals" ? "active" : ""}`}
               >
-                <HugeiconsIcon icon={InboxCheckIcon} className="h-4 w-4" />
+                <span className="relative inline-flex">
+                  <HugeiconsIcon icon={InboxCheckIcon} className="h-4 w-4" />
+                  <NotificationBadge
+                    count={pendingProposalsCount}
+                    max={9}
+                    tone="warning"
+                    tight
+                  />
+                </span>
                 <span className="tab-label">อนุมัติ</span>
-                {pendingProposalsCount > 0 ? (
-                  <span
-                    className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
-                    style={{
-                      background: "var(--warning-soft)",
-                      color: "var(--warning)",
-                    }}
-                  >
-                    {pendingProposalsCount}
-                  </span>
-                ) : null}
               </button>
             </div>
           </div>
