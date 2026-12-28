@@ -212,6 +212,28 @@ describe("StudyOS Phase 2 — Deterministic Notification Engine", () => {
     expect(afterDone.sent_count).toBe(0);
   });
 
+  it("delivers morning & deadline alerts to built-in 'agent' Gemini Feed when no Telegram/Discord webhooks are configured", async () => {
+    const emptyEnv: Record<string, string | undefined> = {};
+
+    const res = await runNotifications(
+      handle.db,
+      { mode: "deadlines", dry_run: false },
+      {
+        now: new Date("2026-12-27T06:00:00+07:00"),
+        env: emptyEnv,
+      },
+    );
+
+    expect(res.configured_channels).toEqual(["agent"]);
+    expect(res.sent_count).toBe(1);
+    expect(res.warnings).toEqual([]);
+
+    const logs = await handle.db.select().from(notificationLogs);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.channel).toBe("agent");
+    expect(logs[0]?.dedupe_key).toBe("deadline24h:261449-a1");
+  });
+
   it("validates notification inputs strictly and exposes all 8 MCP tools", async () => {
     await expect(
       runNotifications(handle.db, { mode: "evening" }),

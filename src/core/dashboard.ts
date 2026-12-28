@@ -428,8 +428,12 @@ export async function getDashboardOverview(
     seenLogKeys.add(log.dedupe_key);
     if (seenLogKeys.size > 12) break;
 
+    const isDriveLog = log.dedupe_key.startsWith("drive:");
+    const isDeadlineLog = log.dedupe_key.startsWith("deadline");
+    const isMorningLog = log.dedupe_key.startsWith("morning:");
     const isGeminiCustom =
-      log.channel === "agent" || log.dedupe_key.startsWith("custom:");
+      log.dedupe_key.startsWith("custom:") ||
+      (log.channel === "agent" && !isDriveLog && !isDeadlineLog && !isMorningLog);
     const lines = log.summary
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -438,20 +442,22 @@ export async function getDashboardOverview(
       ? lines.length > 1
         ? lines[0]!
         : "Gemini แจ้งเตือน"
-      : log.dedupe_key.startsWith("drive:")
+      : isDriveLog
         ? "พบไฟล์ใหม่ใน Google Drive"
-        : log.dedupe_key.startsWith("deadline")
+        : isDeadlineLog
           ? "เตือนเดดไลน์ใกล้ถึง"
           : "สรุปตารางเช้านี้";
     const body = isGeminiCustom
       ? lines.length > 1
         ? lines.slice(1).join(" ")
         : (lines[0] ?? log.summary).replace(/^Custom alert:\s*/i, "")
-      : log.summary;
+      : lines.length > 1
+        ? lines.slice(1).join(" · ")
+        : log.summary;
 
     const logSource: AgentAlertItem["source"] = isGeminiCustom
       ? "mcp"
-      : log.dedupe_key.startsWith("drive:")
+      : isDriveLog
         ? "drive"
         : "cron";
 

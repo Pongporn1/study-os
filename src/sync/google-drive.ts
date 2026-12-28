@@ -274,11 +274,8 @@ export async function checkDriveUpdates(
 
   const warnings: string[] = [];
   const channels = deps.channels ?? resolveChannelsFromEnv(env);
-  if (channels.length === 0) {
-    warnings.push(
-      "No notification channels configured (set TELEGRAM_BOT_TOKEN+TELEGRAM_CHAT_ID and/or DISCORD_WEBHOOK_URL)",
-    );
-  }
+  const effectiveChannels: Array<ConfiguredChannel | { channel: "agent" }> =
+    channels.length === 0 ? [{ channel: "agent" }] : channels;
 
   if (watchedFolders.length === 0) {
     return {
@@ -335,7 +332,7 @@ export async function checkDriveUpdates(
     if (input.dry_run) {
       for (const file of newFiles) {
         const dedupeKey = `drive:${file.id}`;
-        for (const ch of channels) {
+        for (const ch of effectiveChannels) {
           const [existingLog] = await db
             .select({ dedupe_key: notificationLogs.dedupe_key })
             .from(notificationLogs)
@@ -404,7 +401,7 @@ export async function checkDriveUpdates(
         web_view_link: file.webViewLink,
       });
 
-      for (const ch of channels) {
+      for (const ch of effectiveChannels) {
         const [existingLog] = await db
           .select({ dedupe_key: notificationLogs.dedupe_key })
           .from(notificationLogs)
@@ -425,7 +422,9 @@ export async function checkDriveUpdates(
           continue;
         }
 
-        await dispatchToChannel(ch, alertText, fetchFn);
+        if (ch.channel !== "agent") {
+          await dispatchToChannel(ch, alertText, fetchFn);
+        }
         await db
           .insert(notificationLogs)
           .values({

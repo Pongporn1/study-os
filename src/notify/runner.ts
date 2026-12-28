@@ -226,11 +226,9 @@ export async function runNotifications(
       : await buildDeadlineAlertMessages(db, refNow);
 
   const warnings: string[] = [];
-  if (channels.length === 0) {
-    warnings.push(
-      "No notification channels configured (set TELEGRAM_BOT_TOKEN+TELEGRAM_CHAT_ID and/or DISCORD_WEBHOOK_URL)",
-    );
-  }
+  const useAgentFallback = channels.length === 0;
+  const effectiveChannels: Array<ConfiguredChannel | { channel: "agent" }> =
+    useAgentFallback ? [{ channel: "agent" }] : channels;
 
   const deliveries: NotificationDeliveryRecord[] = [];
   let sentCount = 0;
@@ -238,7 +236,7 @@ export async function runNotifications(
   let skippedDuplicateCount = 0;
 
   for (const msg of messages) {
-    for (const ch of channels) {
+    for (const ch of effectiveChannels) {
       const [existingLog] = await db
         .select({ dedupe_key: notificationLogs.dedupe_key })
         .from(notificationLogs)
@@ -270,14 +268,17 @@ export async function runNotifications(
         continue;
       }
 
-      await dispatchToChannel(ch, msg.text, fetchFn);
+      if (ch.channel !== "agent") {
+        await dispatchToChannel(ch, msg.text, fetchFn);
+      }
       await db
         .insert(notificationLogs)
         .values({
           dedupe_key: msg.dedupe_key,
           channel: ch.channel,
           sent_at: formatBangkokIso(realNow),
-          summary: msg.summary,
+          summary:
+            ch.channel === "agent" ? msg.text.slice(0, 600) : msg.summary,
         })
         .onConflictDoNothing();
 
@@ -296,7 +297,7 @@ export async function runNotifications(
     timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
     as_of: asOf,
     date: targetDate,
-    configured_channels: channels.map((c) => c.channel),
+    configured_channels: effectiveChannels.map((c) => c.channel),
     messages,
     deliveries,
     sent_count: sentCount,
@@ -351,12 +352,12 @@ export async function sendCustomNotification(
     : `Custom alert: ${input.message}`.slice(0, 200);
 
   const warnings: string[] = [];
-  const isAgentOnly = input.channel === "agent";
-  if (!isAgentOnly && selectedChannels.length === 0) {
+  const deliverToAgentAsPrimary =
+    input.channel === "agent" ||
+    (input.channel === "all" && selectedChannels.length === 0);
+  if (!deliverToAgentAsPrimary && selectedChannels.length === 0) {
     warnings.push(
-      input.channel === "all"
-        ? "No notification channels configured (set TELEGRAM_BOT_TOKEN+TELEGRAM_CHAT_ID and/or DISCORD_WEBHOOK_URL)"
-        : `Requested channel "${input.channel}" is not configured in environment secrets`,
+      `Requested channel "${input.channel}" is not configured in environment secrets`,
     );
   }
 
@@ -376,7 +377,7 @@ export async function sendCustomNotification(
         summary: agentSummary,
       })
       .onConflictDoNothing();
-    if (isAgentOnly) {
+    if (deliverToAgentAsPrimary) {
       sentCount++;
       deliveries.push({
         dedupe_key: dedupeKey,
@@ -384,7 +385,7 @@ export async function sendCustomNotification(
         status: "sent",
       });
     }
-  } else if (isAgentOnly) {
+  } else if (deliverToAgentAsPrimary) {
     wouldSendCount++;
     deliveries.push({
       dedupe_key: dedupeKey,
@@ -393,7 +394,7 @@ export async function sendCustomNotification(
     });
   }
 
-  for (const ch of isAgentOnly ? [] : selectedChannels) {
+  for (const ch of deliverToAgentAsPrimary ? [] : selectedChannels) {
     if (input.dry_run) {
       wouldSendCount++;
       deliveries.push({
@@ -429,7 +430,7 @@ export async function sendCustomNotification(
     as_of: asOf,
     dedupe_key: dedupeKey,
     text,
-    configured_channels: isAgentOnly
+    configured_channels: deliverToAgentAsPrimary
       ? ["agent"]
       : selectedChannels.map((c) => c.channel),
     deliveries,
