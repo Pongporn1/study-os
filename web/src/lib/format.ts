@@ -82,6 +82,29 @@ export function formatThaiDateTime(iso: string): string {
   return `${formatThaiDateShort(datePart)} ${timePart}`;
 }
 
+export function formatBangkokTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return formatThaiDateTime(iso);
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Bangkok",
+      day: "numeric",
+      month: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date(ms));
+    const day = Number(parts.find((p) => p.type === "day")?.value ?? 1);
+    const monthIdx = Number(parts.find((p) => p.type === "month")?.value ?? 1) - 1;
+    const hour = parts.find((p) => p.type === "hour")?.value ?? "00";
+    const minute = parts.find((p) => p.type === "minute")?.value ?? "00";
+    return `${day} ${THAI_MONTHS_SHORT[monthIdx] ?? ""} ${hour}:${minute}`;
+  } catch {
+    return formatThaiDateTime(iso);
+  }
+}
+
 export function addMinutesHHMM(hhmm: string, minsToAdd: number): string {
   const [h, m] = hhmm.split(":").map(Number);
   const total = Math.min(23 * 60 + 59, (h || 0) * 60 + (m || 0) + minsToAdd);

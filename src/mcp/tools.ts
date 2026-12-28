@@ -975,14 +975,14 @@ export function createStudyOsMcpServer(
     {
       title: "Send Immediate Custom Reminder / Alert",
       description:
-        "Immediately sends a custom reminder or notification message to configured Telegram and/or Discord channels (and logs it in notification_logs). For future timed reminders, also create a task with type='reminder' and due_at via upsert_task.",
+        "Immediately posts a reminder or alert to the StudyOS Dashboard left-sidebar Gemini Agent Feed (and also dispatches to configured Telegram/Discord webhooks). Use channel='agent' to post directly to the StudyOS sidebar without external webhooks, or channel='all' (default) for both. For future scheduled reminders, also create a task with type='reminder' and due_at via upsert_task.",
       inputSchema: {
         title: z.string().optional().describe("Optional short headline."),
         message: z.string().describe("Notification body text."),
         channel: z
-          .enum(["all", "telegram", "discord"])
+          .enum(["all", "telegram", "discord", "agent"])
           .optional()
-          .describe("Target channel(s): 'all' (default), 'telegram', or 'discord'."),
+          .describe("Target channel(s): 'all' (default, dashboard + webhooks), 'agent' (StudyOS sidebar only), 'telegram', or 'discord'."),
         dry_run: z
           .boolean()
           .optional()

@@ -48,7 +48,7 @@ export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 export const SYNC_ENTITY_TYPES = ["session", "task"] as const;
 export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
 
-export const NOTIFICATION_CHANNELS = ["telegram", "discord"] as const;
+export const NOTIFICATION_CHANNELS = ["telegram", "discord", "agent"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 export const INGEST_SOURCE_KINDS = [

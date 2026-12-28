@@ -343,12 +343,16 @@ export async function sendCustomNotification(
     ? `🔔 ${input.title}\n${input.message}`
     : `🔔 ${input.message}`;
   const dedupeKey = `custom:${realNow.getTime()}:${randomBytes(4).toString("hex")}`;
+  const agentSummary = input.title
+    ? `${input.title}\n${input.message}`.slice(0, 600)
+    : input.message.slice(0, 600);
   const summary = input.title
     ? `Custom alert: ${input.title}`.slice(0, 200)
     : `Custom alert: ${input.message}`.slice(0, 200);
 
   const warnings: string[] = [];
-  if (selectedChannels.length === 0) {
+  const isAgentOnly = input.channel === "agent";
+  if (!isAgentOnly && selectedChannels.length === 0) {
     warnings.push(
       input.channel === "all"
         ? "No notification channels configured (set TELEGRAM_BOT_TOKEN+TELEGRAM_CHAT_ID and/or DISCORD_WEBHOOK_URL)"
@@ -360,7 +364,36 @@ export async function sendCustomNotification(
   let sentCount = 0;
   let wouldSendCount = 0;
 
-  for (const ch of selectedChannels) {
+  // Always record in dashboard Agent Feed (`channel = 'agent'`) on real sends so Gemini
+  // alerts appear immediately in the StudyOS left sidebar even without external webhooks.
+  if (!input.dry_run) {
+    await db
+      .insert(notificationLogs)
+      .values({
+        dedupe_key: dedupeKey,
+        channel: "agent",
+        sent_at: asOf,
+        summary: agentSummary,
+      })
+      .onConflictDoNothing();
+    if (isAgentOnly) {
+      sentCount++;
+      deliveries.push({
+        dedupe_key: dedupeKey,
+        channel: "agent",
+        status: "sent",
+      });
+    }
+  } else if (isAgentOnly) {
+    wouldSendCount++;
+    deliveries.push({
+      dedupe_key: dedupeKey,
+      channel: "agent",
+      status: "would_send",
+    });
+  }
+
+  for (const ch of isAgentOnly ? [] : selectedChannels) {
     if (input.dry_run) {
       wouldSendCount++;
       deliveries.push({
@@ -396,7 +429,9 @@ export async function sendCustomNotification(
     as_of: asOf,
     dedupe_key: dedupeKey,
     text,
-    configured_channels: selectedChannels.map((c) => c.channel),
+    configured_channels: isAgentOnly
+      ? ["agent"]
+      : selectedChannels.map((c) => c.channel),
     deliveries,
     sent_count: sentCount,
     would_send_count: wouldSendCount,

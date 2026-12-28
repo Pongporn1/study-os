@@ -277,6 +277,45 @@ body {
   box-shadow: var(--lens-shadow);
 }
 
+/* Gemini Agent Notification Feed (Sidebar) */
+.agent-feed-shell {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--specular);
+  border-radius: 18px;
+}
+
+.agent-alert-card {
+  position: relative;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--specular);
+  border-radius: 14px;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.2s var(--spring);
+}
+
+.agent-alert-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.gemini-orb-badge {
+  background: linear-gradient(135deg, #4285f4 0%, #9b72cb 54%, #d96570 100%);
+  box-shadow: 0 4px 12px -2px rgba(155, 114, 203, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.gemini-pill {
+  background: linear-gradient(135deg, rgba(66, 133, 244, 0.18), rgba(155, 114, 203, 0.22));
+  color: #8ab4f8;
+  border: 1px solid rgba(155, 114, 203, 0.28);
+}
+
+html:not(.dark) .gemini-pill {
+  background: linear-gradient(135deg, rgba(66, 133, 244, 0.13), rgba(155, 114, 203, 0.16));
+  color: #5b4fcf;
+  border-color: rgba(155, 114, 203, 0.28);
+}
+
 /* Floating GlassTabBar with Traveling Refracting Lens */
 .glass-tabbar-wrap {
   position: fixed;

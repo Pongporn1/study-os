@@ -10,11 +10,11 @@ import {
   Logout01Icon,
   Moon02Icon,
   PlusSignIcon,
-  SparklesIcon,
   Sun03Icon,
 } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { AgentFeed } from "@/components/AgentFeed";
 import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
 import { OverviewTab } from "@/components/OverviewTab";
@@ -33,6 +33,7 @@ import type {
   ProposalsResponse,
   TaskOverviewItem,
   TasksResponse,
+  TaskType,
 } from "@/lib/types";
 
 function pathnameToTab(pathname: string): DashboardTab {
@@ -99,7 +100,12 @@ export function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<QuickModalMode>("task");
   const [modalDate, setModalDate] = useState("2026-12-28");
+  const [modalTaskType, setModalTaskType] = useState<TaskType>("assignment");
   const [editingTask, setEditingTask] = useState<TaskOverviewItem | null>(null);
+
+  // Agent Feed live refresh state
+  const [feedRefreshing, setFeedRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   // Liquid Glass Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -244,32 +250,52 @@ export function App() {
     };
   }, []);
 
-  const loadAll = useCallback(async () => {
-    try {
-      const [ov, tk, cr, pr] = await Promise.all([
-        studyApi.getOverview(),
-        studyApi.getTasks(),
-        studyApi.getCourses(),
-        studyApi.getProposals(),
-      ]);
-      setOverview(ov);
-      setTasksData(tk);
-      setCoursesData(cr);
-      setProposalsData(pr);
-      setToday(ov.today);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setAuthenticated(false);
-        return;
+  const loadAll = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!opts?.silent) setFeedRefreshing(true);
+      try {
+        const [ov, tk, cr, pr] = await Promise.all([
+          studyApi.getOverview(),
+          studyApi.getTasks(),
+          studyApi.getCourses(),
+          studyApi.getProposals(),
+        ]);
+        setOverview(ov);
+        setTasksData(tk);
+        setCoursesData(cr);
+        setProposalsData(pr);
+        setToday(ov.today);
+        setLastSyncedAt(ov.now_time || null);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setAuthenticated(false);
+          return;
+        }
+        if (!opts?.silent) {
+          showToast(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
+        }
+      } finally {
+        if (!opts?.silent) setFeedRefreshing(false);
       }
-      showToast(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
-    }
-  }, [showToast]);
+    },
+    [showToast],
+  );
 
   useEffect(() => {
     if (!authenticated) return;
     void loadAll();
   }, [authenticated, loadAll]);
+
+  // Auto-refresh Gemini Agent Feed every 60s while tab is visible
+  useEffect(() => {
+    if (!authenticated) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !modalOpen) {
+        void loadAll({ silent: true });
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, modalOpen, loadAll]);
 
   const jumpToDate = useCallback(
     (iso: string, msg?: string) => {
@@ -284,9 +310,26 @@ export function App() {
     [showToast],
   );
 
-  const openModal = (mode: QuickModalMode, dateOverride?: string) => {
+  const jumpToDateFromFeed = useCallback(
+    (iso: string, msg?: string) => {
+      jumpToDate(iso, msg);
+      if (activeTab !== "overview") {
+        switchTab("overview");
+      } else {
+        setMobileMenuOpen(false);
+      }
+    },
+    [activeTab, jumpToDate, switchTab],
+  );
+
+  const openModal = (
+    mode: QuickModalMode,
+    dateOverride?: string,
+    taskTypeOverride: TaskType = "assignment",
+  ) => {
     setEditingTask(null);
     setModalMode(mode);
+    setModalTaskType(taskTypeOverride);
     setModalDate(dateOverride ?? selectedDate ?? today);
     setModalOpen(true);
   };
@@ -320,6 +363,7 @@ export function App() {
     overview?.courses ?? coursesData?.courses ?? tasksData?.courses ?? [];
   const pendingProposalsCount =
     proposalsData?.pending_count ?? overview?.kpi.pending_proposals_count ?? 0;
+  const agentAlerts = overview?.agent_alerts ?? [];
   const termLabel = coursesList[0]?.term ?? "2/2569";
 
   return (
@@ -382,8 +426,8 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
-                  className="mac-btn-glass p-2"
-                  aria-label="เปิดเมนู"
+                  className="mac-btn-glass relative p-2"
+                  aria-label="เปิดเมนูและแจ้งเตือน Gemini"
                 >
                   <svg
                     className="h-4 w-4"
@@ -397,6 +441,14 @@ export function App() {
                     <line x1="4" y1="12" x2="20" y2="12" />
                     <line x1="4" y1="18" x2="20" y2="18" />
                   </svg>
+                  {agentAlerts.length > 0 ? (
+                    <span
+                      className="gemini-orb-badge absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white tabular-nums"
+                      aria-label={`มีแจ้งเตือน ${agentAlerts.length} รายการ`}
+                    >
+                      {agentAlerts.length > 9 ? "9+" : agentAlerts.length}
+                    </span>
+                  ) : null}
                 </button>
                 <div className="flex items-center gap-2">
                   <span
@@ -445,11 +497,11 @@ export function App() {
 
             {/* macOS Liquid Glass Sidebar */}
             <aside
-              className={`mac-sidebar fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col justify-between p-4 transition-transform duration-200 md:static md:translate-x-0 ${
+              className={`mac-sidebar fixed inset-y-0 left-0 z-50 flex w-72 shrink-0 flex-col p-4 transition-transform duration-200 md:static md:w-[296px] md:translate-x-0 ${
                 mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
               }`}
             >
-              <div>
+              <div className="shrink-0">
                 {/* macOS Traffic Lights */}
                 <div className="mb-5 flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
@@ -593,35 +645,29 @@ export function App() {
                     </span>
                   </button>
                 </nav>
+              </div>
 
-                {/* Quick Tip */}
-                <div
-                  className="mt-6 rounded-2xl p-3.5 text-[11.5px] leading-relaxed"
-                  style={{
-                    background: "var(--bg-inset)",
-                    border: "1px solid var(--border-subtle)",
-                    color: "var(--text-secondary)",
+              {/* Gemini Agent Notification Feed (fills remaining left sidebar height) */}
+              <div className="mt-4 mb-3 flex min-h-0 flex-1 flex-col">
+                <AgentFeed
+                  alerts={agentAlerts}
+                  nextSession={overview?.next_session ?? null}
+                  lastSyncedAt={lastSyncedAt}
+                  refreshing={feedRefreshing}
+                  onRefresh={() => loadAll()}
+                  onOpenProposals={() => switchTab("proposals")}
+                  onJumpToDate={jumpToDateFromFeed}
+                  onOpenAddReminder={() => {
+                    setMobileMenuOpen(false);
+                    openModal("task", today, "reminder");
                   }}
-                >
-                  <div
-                    className="mb-1 flex items-center gap-1.5 font-semibold"
-                    style={{ color: "var(--text-primary)" }}
-                  >
-                    <HugeiconsIcon
-                      icon={SparklesIcon}
-                      className="h-3.5 w-3.5"
-                      style={{ color: "var(--accent)" }}
-                    />
-                    <span>StudyOS · D1 Live</span>
-                  </div>
-                  คลิกวิชาสอบทางขวาเพื่อกระโดดปฏิทินทันที หรือกด{" "}
-                  <b>+ เพิ่มงาน</b> เพื่อหมุนวงล้อ <b>GlassDateReel</b>
-                </div>
+                  onToast={showToast}
+                />
               </div>
 
               {/* Bottom Utilities */}
               <div
-                className="space-y-1 border-t pt-4"
+                className="shrink-0 space-y-1 border-t pt-3"
                 style={{ borderColor: "var(--border-outer)" }}
               >
                 <button
@@ -833,6 +879,7 @@ export function App() {
             open={modalOpen}
             initialMode={modalMode}
             initialDate={modalDate}
+            initialTaskType={modalTaskType}
             today={today}
             courses={coursesList}
             editingTask={editingTask}

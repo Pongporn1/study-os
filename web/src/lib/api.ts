@@ -156,7 +156,7 @@ export const studyApi = {
   sendCustomAlert: (payload: {
     title?: string;
     message: string;
-    channel: "all" | "telegram" | "discord";
+    channel: "all" | "telegram" | "discord" | "agent";
     dry_run?: boolean;
   }) =>
     apiPost<{
@@ -164,4 +164,9 @@ export const studyApi = {
       warnings: string[];
       text: string;
     }>("/api/notify/send", payload),
+
+  dismissAgentAlert: (dedupeKey: string) =>
+    apiPost<{ ok: true; dedupe_key: string }>("/api/agent-feed/dismiss", {
+      dedupe_key: dedupeKey,
+    }),
 };

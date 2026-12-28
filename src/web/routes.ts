@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { asc, eq, sql } from "drizzle-orm";
 import { z, ZodError } from "zod";
 import type { StudyOsDb } from "../db/client.js";
-import { courses, ingestProposals } from "../db/schema.js";
+import { courses, ingestProposals, notificationLogs } from "../db/schema.js";
 import {
   deleteSession,
   overrideSession,
@@ -622,6 +622,7 @@ export async function handleWebRequest(
             upcoming_exams: overview.upcoming_exams,
             task_stats: overview.task_stats,
             sync_telemetry: overview.sync_telemetry,
+            agent_alerts: overview.agent_alerts,
             kpi: {
               week_class_count: overview.agenda.summary.class_count,
               week_non_class_count: overview.agenda.summary.non_class_count,
@@ -900,6 +901,20 @@ export async function handleWebRequest(
           { now, env: options.env },
         );
         return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/agent-feed/dismiss") {
+        const body = z
+          .object({ dedupe_key: z.string().trim().min(1).max(300) })
+          .strict()
+          .parse(await parseJsonBody(request));
+        await options.db
+          .delete(notificationLogs)
+          .where(eq(notificationLogs.dedupe_key, body.dedupe_key));
+        return createJsonResponse(200, {
+          dismissed: true,
+          dedupe_key: body.dedupe_key,
+        });
       }
 
       const proposalMatch =

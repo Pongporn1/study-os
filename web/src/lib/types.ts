@@ -236,6 +236,19 @@ export interface DashboardSyncTelemetry {
   last_notification_at: string | null;
 }
 
+export interface AgentAlertItem {
+  id: string;
+  kind: "gemini" | "reminder" | "proposal" | "urgent" | "system";
+  title: string;
+  body: string;
+  timestamp: string | null;
+  course_code: string | null;
+  action_type: "dismiss" | "toggle_task" | "open_proposals" | "jump_date" | "none";
+  action_id: string | null;
+  jump_date: string | null;
+  severity: "accent" | "warning" | "danger" | "info";
+}
+
 export interface OverviewResponse {
   timezone: string;
   as_of: string;
@@ -259,6 +272,7 @@ export interface OverviewResponse {
     completion_pct: number;
   };
   sync_telemetry: DashboardSyncTelemetry;
+  agent_alerts: AgentAlertItem[];
   kpi: {
     week_class_count: number;
     week_non_class_count: number;

@@ -29,6 +29,7 @@ interface QuickAddModalProps {
   open: boolean;
   initialMode: QuickModalMode;
   initialDate: string;
+  initialTaskType?: TaskType;
   today: string;
   courses: CourseListItem[];
   editingTask?: TaskOverviewItem | null;
@@ -59,6 +60,7 @@ export function QuickAddModal({
   open,
   initialMode,
   initialDate,
+  initialTaskType = "assignment",
   today,
   courses,
   editingTask = null,
@@ -98,15 +100,15 @@ export function QuickAddModal({
       setTitle("");
       setDate(initialDate || today);
       setTime(initialMode === "task" ? "23:59" : "09:30");
-      setTaskType("assignment");
-      setPriority("medium");
+      setTaskType(initialTaskType);
+      setPriority(initialTaskType === "reminder" ? "high" : "medium");
       setWeightPct("");
       setNotes("");
       setSessionStatus("class");
     }
     const id = window.setTimeout(() => inputRef.current?.focus(), 60);
     return () => window.clearTimeout(id);
-  }, [open, initialMode, initialDate, today, courses, editingTask]);
+  }, [open, initialMode, initialDate, initialTaskType, today, courses, editingTask]);
 
   useEffect(() => {
     if (!open) return;

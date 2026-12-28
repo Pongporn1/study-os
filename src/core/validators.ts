@@ -328,7 +328,7 @@ export const sendCustomNotificationInputSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
     message: z.string().trim().min(1, "Message must not be empty").max(2000),
-    channel: z.enum(["all", "telegram", "discord"]).default("all"),
+    channel: z.enum(["all", "telegram", "discord", "agent"]).default("all"),
     dry_run: z.boolean().default(false),
   })
   .strict();

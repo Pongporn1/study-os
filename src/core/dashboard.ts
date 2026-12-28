@@ -95,6 +95,19 @@ export interface DashboardSyncTelemetry {
   last_notification_at: string | null;
 }
 
+export interface AgentAlertItem {
+  id: string;
+  kind: "gemini" | "reminder" | "proposal" | "urgent" | "system";
+  title: string;
+  body: string;
+  timestamp: string | null;
+  course_code: string | null;
+  action_type: "dismiss" | "toggle_task" | "open_proposals" | "jump_date" | "none";
+  action_id: string | null;
+  jump_date: string | null;
+  severity: "accent" | "warning" | "danger" | "info";
+}
+
 export interface DashboardOverview {
   today: string;
   anchor_date: string;
@@ -122,6 +135,7 @@ export interface DashboardOverview {
   drive_watches: DriveWatchedFolderRow[];
   pending_proposals_count: number;
   sync_telemetry: DashboardSyncTelemetry;
+  agent_alerts: AgentAlertItem[];
 }
 
 function isUpcomingSession(
@@ -190,12 +204,24 @@ export async function getDashboardOverview(
       .from(driveWatchedFolders)
       .orderBy(asc(driveWatchedFolders.course_code), asc(driveWatchedFolders.label)),
     db
-      .select({ id: ingestProposals.id })
+      .select({
+        id: ingestProposals.id,
+        source_kind: ingestProposals.source_kind,
+        source_ref: ingestProposals.source_ref,
+        course_code: ingestProposals.course_code,
+        created_at: ingestProposals.created_at,
+      })
       .from(ingestProposals)
-      .where(eq(ingestProposals.status, "pending")),
+      .where(eq(ingestProposals.status, "pending"))
+      .orderBy(desc(ingestProposals.created_at)),
     db.select({ synced_at: calendarSyncMap.synced_at }).from(calendarSyncMap),
     db
-      .select({ sent_at: notificationLogs.sent_at })
+      .select({
+        dedupe_key: notificationLogs.dedupe_key,
+        channel: notificationLogs.channel,
+        sent_at: notificationLogs.sent_at,
+        summary: notificationLogs.summary,
+      })
       .from(notificationLogs)
       .orderBy(desc(notificationLogs.sent_at)),
   ]);
@@ -365,6 +391,127 @@ export async function getDashboardOverview(
   const completionPct =
     totalTasks > 0 ? Math.round((doneCount / totalTasks) * 100) : 0;
 
+  // Build unified Gemini / Background Agent sidebar alert feed
+  const agentAlerts: AgentAlertItem[] = [];
+
+  // 1. Pending proposals staged by Gemini (propose_ingest)
+  for (const prop of pendingProposalRows.slice(0, 5)) {
+    agentAlerts.push({
+      id: `proposal:${prop.id}`,
+      kind: "proposal",
+      title: "Gemini เสนออัปเดตข้อมูล",
+      body: prop.source_ref,
+      timestamp: prop.created_at,
+      course_code: prop.course_code,
+      action_type: "open_proposals",
+      action_id: prop.id,
+      jump_date: null,
+      severity: "accent",
+    });
+  }
+
+  // 2. Direct Gemini notifications & background Cron/Drive logs (deduped by dedupe_key)
+  const seenLogKeys = new Set<string>();
+  const prioritizedLogs = [...notificationRows].sort((a, b) => {
+    const timeCmp = b.sent_at.localeCompare(a.sent_at);
+    if (timeCmp !== 0) return timeCmp;
+    // Prefer 'agent' channel row which holds full message text
+    if (a.channel === "agent" && b.channel !== "agent") return -1;
+    if (b.channel === "agent" && a.channel !== "agent") return 1;
+    return 0;
+  });
+
+  for (const log of prioritizedLogs) {
+    if (seenLogKeys.has(log.dedupe_key)) continue;
+    seenLogKeys.add(log.dedupe_key);
+    if (seenLogKeys.size > 12) break;
+
+    const isGeminiCustom =
+      log.channel === "agent" || log.dedupe_key.startsWith("custom:");
+    const lines = log.summary
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const title = isGeminiCustom
+      ? lines.length > 1
+        ? lines[0]!
+        : "Gemini แจ้งเตือน"
+      : log.dedupe_key.startsWith("drive:")
+        ? "พบไฟล์ใหม่ใน Google Drive"
+        : log.dedupe_key.startsWith("deadline")
+          ? "เตือนเดดไลน์ใกล้ถึง"
+          : "สรุปตารางเช้านี้";
+    const body = isGeminiCustom
+      ? lines.length > 1
+        ? lines.slice(1).join(" ")
+        : (lines[0] ?? log.summary).replace(/^Custom alert:\s*/i, "")
+      : log.summary;
+
+    agentAlerts.push({
+      id: `log:${log.dedupe_key}`,
+      kind: isGeminiCustom ? "gemini" : "system",
+      title,
+      body,
+      timestamp: log.sent_at,
+      course_code: null,
+      action_type: "dismiss",
+      action_id: log.dedupe_key,
+      jump_date: null,
+      severity: isGeminiCustom
+        ? "accent"
+        : log.dedupe_key.startsWith("deadline")
+          ? "warning"
+          : "info",
+    });
+  }
+
+  // 3. Open reminders created by Gemini / user (type === 'reminder')
+  const openReminders = allTasks.filter(
+    (t) => t.status !== "done" && t.type === "reminder",
+  );
+  for (const rem of openReminders.slice(0, 6)) {
+    const dueDate = rem.due_at ? extractBangkokDate(rem.due_at) : null;
+    const dueTime = rem.due_at
+      ? currentBangkokTimeHHMM(new Date(Date.parse(rem.due_at)))
+      : null;
+    agentAlerts.push({
+      id: `reminder:${rem.id}`,
+      kind: "reminder",
+      title: rem.title,
+      body: rem.notes
+        ? rem.notes
+        : dueDate
+          ? `ครบกำหนด ${dueDate}${dueTime ? ` · ${dueTime}` : ""}`
+          : "รายการช่วยเตือน",
+      timestamp: rem.due_at ?? rem.updated_at,
+      course_code: rem.course_code,
+      action_type: "toggle_task",
+      action_id: rem.id,
+      jump_date: dueDate,
+      severity: rem.is_overdue ? "danger" : "warning",
+    });
+  }
+
+  // 4. Urgent non-reminder deadlines within 72h / overdue (top 3)
+  const urgentNonReminders = urgentTasks.filter((t) => t.type !== "reminder");
+  for (const ut of urgentNonReminders.slice(0, 3)) {
+    const dueDate = ut.due_at ? extractBangkokDate(ut.due_at) : null;
+    agentAlerts.push({
+      id: `urgent:${ut.id}`,
+      kind: "urgent",
+      title: ut.title,
+      body: ut.is_overdue
+        ? "เกินกำหนดส่งแล้ว — แตะเพื่อดูในปฏิทิน"
+        : `ใกล้ครบกำหนดภายใน 72 ชม.`,
+      timestamp: ut.due_at,
+      course_code: ut.course_code,
+      action_type: dueDate ? "jump_date" : "none",
+      action_id: ut.id,
+      jump_date: dueDate,
+      severity: ut.is_overdue ? "danger" : "warning",
+    });
+  }
+
   return {
     today,
     anchor_date: anchorDate,
@@ -399,5 +546,6 @@ export async function getDashboardOverview(
       notifications_sent_count: notificationRows.length,
       last_notification_at: notificationRows[0]?.sent_at ?? null,
     },
+    agent_alerts: agentAlerts,
   };
 }

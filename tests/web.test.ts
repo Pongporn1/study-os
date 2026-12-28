@@ -764,5 +764,77 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
   });
+
+  it("publishes Gemini agent alerts into /api/overview agent_alerts and dismisses them", async () => {
+    const cookie = await loginAndGetCookie();
+
+    // Send an agent-channel alert (same backend path as MCP send_notification)
+    const sendRes = await fetch(`${baseUrl}/api/notify/send`, {
+      method: "POST",
+      headers: {
+        Cookie: cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        title: "Gemini เตือนก่อนเข้าเรียน",
+        message: "อย่าลืมส่งแล็บ 261449 ก่อน 18:00 น.",
+        channel: "agent",
+        dry_run: false,
+      }),
+    });
+    expect(sendRes.status).toBe(200);
+    const sendJson = (await sendRes.json()) as {
+      sent_count: number;
+      warnings: string[];
+    };
+    expect(sendJson.sent_count).toBe(1);
+    expect(sendJson.warnings).toEqual([]);
+
+    // Confirm alert appears in GET /api/overview agent_alerts
+    const ov1Res = await fetch(`${baseUrl}/api/overview`, {
+      headers: { Cookie: cookie },
+    });
+    expect(ov1Res.status).toBe(200);
+    const ov1 = (await ov1Res.json()) as {
+      agent_alerts: Array<{
+        id: string;
+        kind: string;
+        title: string;
+        body: string;
+        action_type: string;
+        action_id: string | null;
+      }>;
+    };
+    const geminiAlert = ov1.agent_alerts.find(
+      (a) => a.kind === "gemini" && a.title === "Gemini เตือนก่อนเข้าเรียน",
+    );
+    expect(geminiAlert).toBeDefined();
+    expect(geminiAlert?.body).toContain("261449");
+    expect(geminiAlert?.action_type).toBe("dismiss");
+    expect(geminiAlert?.action_id).toBeTruthy();
+
+    // Dismiss the alert via POST /api/agent-feed/dismiss
+    const dismissRes = await fetch(`${baseUrl}/api/agent-feed/dismiss`, {
+      method: "POST",
+      headers: {
+        Cookie: cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ dedupe_key: geminiAlert!.action_id }),
+    });
+    expect(dismissRes.status).toBe(200);
+
+    // Confirm alert is gone from GET /api/overview
+    const ov2Res = await fetch(`${baseUrl}/api/overview`, {
+      headers: { Cookie: cookie },
+    });
+    expect(ov2Res.status).toBe(200);
+    const ov2 = (await ov2Res.json()) as {
+      agent_alerts: Array<{ id: string; title: string }>;
+    };
+    expect(
+      ov2.agent_alerts.some((a) => a.id === geminiAlert!.id),
+    ).toBe(false);
+  });
 });
 
