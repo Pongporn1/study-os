@@ -98,6 +98,7 @@ export interface DashboardSyncTelemetry {
 export interface AgentAlertItem {
   id: string;
   kind: "gemini" | "reminder" | "proposal" | "urgent" | "system";
+  source: "mcp" | "drive" | "cron" | "proposal";
   title: string;
   body: string;
   timestamp: string | null;
@@ -399,6 +400,7 @@ export async function getDashboardOverview(
     agentAlerts.push({
       id: `proposal:${prop.id}`,
       kind: "proposal",
+      source: "proposal",
       title: "Gemini เสนออัปเดตข้อมูล",
       body: prop.source_ref,
       timestamp: prop.created_at,
@@ -447,9 +449,16 @@ export async function getDashboardOverview(
         : (lines[0] ?? log.summary).replace(/^Custom alert:\s*/i, "")
       : log.summary;
 
+    const logSource: AgentAlertItem["source"] = isGeminiCustom
+      ? "mcp"
+      : log.dedupe_key.startsWith("drive:")
+        ? "drive"
+        : "cron";
+
     agentAlerts.push({
       id: `log:${log.dedupe_key}`,
       kind: isGeminiCustom ? "gemini" : "system",
+      source: logSource,
       title,
       body,
       timestamp: log.sent_at,
@@ -477,6 +486,7 @@ export async function getDashboardOverview(
     agentAlerts.push({
       id: `reminder:${rem.id}`,
       kind: "reminder",
+      source: "mcp",
       title: rem.title,
       body: rem.notes
         ? rem.notes
@@ -499,6 +509,7 @@ export async function getDashboardOverview(
     agentAlerts.push({
       id: `urgent:${ut.id}`,
       kind: "urgent",
+      source: "cron",
       title: ut.title,
       body: ut.is_overdue
         ? "เกินกำหนดส่งแล้ว — แตะเพื่อดูในปฏิทิน"

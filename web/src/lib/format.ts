@@ -105,6 +105,21 @@ export function formatBangkokTimestamp(iso: string | null | undefined): string {
   }
 }
 
+export function formatRelativeThaiTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return formatThaiDateTime(iso);
+  const diffMs = Date.now() - ms;
+  if (diffMs >= 0 && diffMs < 90_000) return "เมื่อสักครู่";
+  if (diffMs >= 90_000 && diffMs < 3_600_000) {
+    return `${Math.floor(diffMs / 60_000)} นาทีที่แล้ว`;
+  }
+  if (diffMs >= 3_600_000 && diffMs < 86_400_000) {
+    return `${Math.floor(diffMs / 3_600_000)} ชม. ที่แล้ว`;
+  }
+  return formatBangkokTimestamp(iso);
+}
+
 export function addMinutesHHMM(hhmm: string, minsToAdd: number): string {
   const [h, m] = hhmm.split(":").map(Number);
   const total = Math.min(23 * 60 + 59, (h || 0) * 60 + (m || 0) + minsToAdd);

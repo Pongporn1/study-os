@@ -236,9 +236,13 @@ export interface DashboardSyncTelemetry {
   last_notification_at: string | null;
 }
 
+export type AgentAlertSource = "mcp" | "drive" | "cron" | "proposal";
+export type DeviceMode = "pc" | "ipad" | "mobile";
+
 export interface AgentAlertItem {
   id: string;
   kind: "gemini" | "reminder" | "proposal" | "urgent" | "system";
+  source: AgentAlertSource;
   title: string;
   body: string;
   timestamp: string | null;

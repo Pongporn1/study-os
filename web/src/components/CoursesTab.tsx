@@ -180,7 +180,7 @@ export function CoursesTab({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div id="coursesGrid" className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {data.courses.map((c) => {
             const color = courseAccentColor(c.code);
             return (
@@ -300,7 +300,7 @@ export function CoursesTab({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div id="projectsGrid" className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {data.projects.map((p) => (
             <div
               key={p.id}

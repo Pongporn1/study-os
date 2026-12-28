@@ -161,6 +161,7 @@ body {
   box-shadow: var(--shadow-window);
   border-radius: 26px;
   overflow: hidden;
+  transition: max-width 0.42s var(--ease-out), border-radius 0.36s var(--ease-out), box-shadow 0.36s ease;
 }
 
 .mac-sidebar {
@@ -277,53 +278,141 @@ body {
   box-shadow: var(--lens-shadow);
 }
 
-/* Gemini Agent Notification Feed (Sidebar) */
-.agent-feed-shell {
-  background: var(--bg-inset);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--specular);
-  border-radius: 18px;
+/* Gemini Agent Feed (Sidebar Live Widget) */
+.agent-feed-box {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border-outer);
+  box-shadow: none;
+  border-radius: 0;
 }
 
-.agent-alert-card {
-  position: relative;
+.agent-feed-scroll {
+  mask-image: linear-gradient(to bottom, black 0%, black 86%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 86%, transparent 100%);
+}
+
+.agent-feed-item {
   background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--specular);
-  border-radius: 14px;
-  transition: background 0.16s ease, border-color 0.16s ease, transform 0.2s var(--spring);
+  border: 1px solid var(--border-outer);
+  border-radius: 13px;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.22s var(--spring), opacity 0.2s ease;
 }
 
-.agent-alert-card:hover {
+.agent-feed-item:hover {
   background: var(--bg-card-hover);
   border-color: var(--border-strong);
+  transform: translateY(-1px);
 }
 
-.gemini-orb-badge {
-  background: linear-gradient(135deg, #4285f4 0%, #9b72cb 54%, #d96570 100%);
-  box-shadow: 0 4px 12px -2px rgba(155, 114, 203, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+.agent-feed-item.is-read {
+  opacity: 0.68;
 }
 
-.gemini-pill {
-  background: linear-gradient(135deg, rgba(66, 133, 244, 0.18), rgba(155, 114, 203, 0.22));
-  color: #8ab4f8;
-  border: 1px solid rgba(155, 114, 203, 0.28);
+.agent-feed-item.is-new {
+  animation: feedSlideIn 0.36s var(--spring) forwards;
 }
 
-html:not(.dark) .gemini-pill {
-  background: linear-gradient(135deg, rgba(66, 133, 244, 0.13), rgba(155, 114, 203, 0.16));
-  color: #5b4fcf;
-  border-color: rgba(155, 114, 203, 0.28);
+@keyframes feedSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.agent-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #38bdf8;
+  box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7);
+  animation: pulseRing 2.2s infinite;
+}
+
+@keyframes pulseRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.65);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
+  }
+}
+
+.feed-filter-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.18s ease;
+}
+
+.feed-filter-pill:hover {
+  color: var(--text-primary);
+}
+
+.feed-filter-pill.active {
+  background: var(--lens-bg);
+  color: var(--text-primary);
+  box-shadow: var(--lens-shadow);
+}
+
+/* Device Preview Switcher (PC / iPad / Mobile) */
+.device-switcher-bar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--tabbar-bg);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.42), var(--specular);
+}
+
+.device-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.24s var(--spring);
+}
+
+.device-switch-btn:hover {
+  color: var(--text-primary);
+}
+
+.device-switch-btn.active {
+  background: var(--lens-bg);
+  color: var(--text-primary);
+  box-shadow: var(--lens-shadow);
+  border: 1px solid var(--border-strong);
 }
 
 /* Floating GlassTabBar with Traveling Refracting Lens */
 .glass-tabbar-wrap {
-  position: fixed;
-  bottom: 18px;
+  position: absolute;
+  bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 45;
-  max-width: calc(100vw - 24px);
+  z-index: 35;
+  max-width: calc(100% - 24px);
 }
 
 .glass-tabbar {
@@ -661,10 +750,209 @@ html:not(.dark) .gemini-pill {
   border-radius: 999px;
 }
 
+.os-status-bar {
+  display: none;
+}
+
+.ios-home-indicator {
+  display: none;
+}
+
+/* iPad Mode (834px iPadOS Adaptive Frame) */
+#deviceStage[data-device="ipad"] .mac-window {
+  max-width: 834px;
+  height: min(860px, calc(100vh - 5.5rem));
+  min-height: 640px;
+  border-radius: 32px;
+  border: 6px solid rgba(148, 163, 184, 0.24);
+  flex-direction: column;
+}
+
+#deviceStage[data-device="ipad"] .os-status-bar {
+  display: flex;
+}
+
+#deviceStage[data-device="ipad"] .mobile-header-bar {
+  display: flex !important;
+}
+
+#deviceStage[data-device="ipad"] .mobile-header-bar [data-open-modal="task"] {
+  display: none !important;
+}
+
+#deviceStage[data-device="ipad"] #sidebar {
+  position: absolute !important;
+  inset: 0 auto 0 0;
+  height: 100%;
+  z-index: 48;
+  transform: translateX(-105%);
+}
+
+#deviceStage[data-device="ipad"] #sidebar.drawer-open {
+  transform: translateX(0) !important;
+}
+
+#deviceStage[data-device="ipad"] #mobileOverlay {
+  position: absolute !important;
+  z-index: 44;
+}
+
+#deviceStage[data-device="ipad"] #closeMobileMenuBtn {
+  display: inline-flex !important;
+}
+
+#deviceStage[data-device="ipad"] .overview-split {
+  grid-template-columns: 1fr !important;
+}
+
+#deviceStage[data-device="ipad"] .kpi-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+#deviceStage[data-device="ipad"] main {
+  padding: 20px 22px 104px !important;
+}
+
+/* Mobile Mode (402px iOS 26 iPhone Frame) */
+#deviceStage[data-device="mobile"] .mac-window {
+  max-width: 402px;
+  height: min(844px, calc(100vh - 5.5rem));
+  min-height: 620px;
+  border-radius: 46px;
+  border: 7px solid rgba(148, 163, 184, 0.28);
+  flex-direction: column;
+}
+
+#deviceStage[data-device="mobile"] .os-status-bar {
+  display: flex;
+}
+
+#deviceStage[data-device="mobile"] .dynamic-island {
+  display: block !important;
+}
+
+#deviceStage[data-device="mobile"] .ios-home-indicator {
+  display: block;
+}
+
+#deviceStage[data-device="mobile"] .mobile-header-bar {
+  display: flex !important;
+}
+
+#deviceStage[data-device="mobile"] .desktop-page-actions {
+  display: none !important;
+}
+
+#deviceStage[data-device="mobile"] #sidebar {
+  position: absolute !important;
+  inset: 0 auto 0 0;
+  width: 84% !important;
+  max-width: 310px;
+  height: 100%;
+  z-index: 48;
+  transform: translateX(-105%);
+}
+
+#deviceStage[data-device="mobile"] #sidebar.drawer-open {
+  transform: translateX(0) !important;
+}
+
+#deviceStage[data-device="mobile"] #mobileOverlay {
+  position: absolute !important;
+  z-index: 44;
+}
+
+#deviceStage[data-device="mobile"] #closeMobileMenuBtn {
+  display: inline-flex !important;
+}
+
+#deviceStage[data-device="mobile"] #view-overview .overview-split {
+  order: -1;
+}
+
+#deviceStage[data-device="mobile"] #view-overview .kpi-grid {
+  order: 1;
+  grid-template-columns: 1fr !important;
+  gap: 8px !important;
+}
+
+#deviceStage[data-device="mobile"] .kpi-grid .mac-card {
+  padding: 12px 14px !important;
+}
+
+#deviceStage[data-device="mobile"] .overview-split,
+#deviceStage[data-device="mobile"] #coursesGrid,
+#deviceStage[data-device="mobile"] #projectsGrid {
+  grid-template-columns: 1fr !important;
+}
+
+#deviceStage[data-device="mobile"] main {
+  padding: 14px 14px 108px !important;
+}
+
+#deviceStage[data-device="mobile"] #pageTitle {
+  font-size: 20px !important;
+}
+
+#deviceStage[data-device="mobile"] .cal-day {
+  height: 40px !important;
+  font-size: 12px !important;
+}
+
+#deviceStage[data-device="mobile"] .glass-tabbar-wrap {
+  bottom: 20px;
+}
+
+#deviceStage[data-device="mobile"] .glass-tab-btn {
+  padding: 8px 11px;
+  font-size: 11.5px;
+}
+
+#deviceStage[data-device="mobile"] .glass-tab-btn span.tab-label {
+  display: none;
+}
+
+#deviceStage[data-device="mobile"] .glass-tab-btn.active span.tab-label {
+  display: inline;
+}
+
+#deviceStage[data-device="mobile"] #modalBackdrop,
+#deviceStage[data-device="ipad"] #modalBackdrop {
+  position: absolute !important;
+  border-radius: inherit;
+}
+
+#deviceStage[data-device="mobile"] .glass-dialog-panel {
+  padding: 16px !important;
+  border-radius: 22px !important;
+}
+
 @media (max-width: 767px) {
   .mac-window {
-    border-radius: 0;
+    border-radius: 0 !important;
     min-height: 100vh;
+    border: none !important;
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .desktop-page-actions {
+    display: none !important;
+  }
+  #view-overview .overview-split {
+    order: -1;
+  }
+  #view-overview .kpi-grid {
+    order: 1;
+    gap: 8px;
+  }
+  .cal-day {
+    height: 40px !important;
+    font-size: 12px !important;
+  }
+  .glass-tabbar-wrap {
+    position: fixed;
+    bottom: 16px;
+    z-index: 45;
   }
   .glass-tab-btn span.tab-label {
     display: none;

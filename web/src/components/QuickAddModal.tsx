@@ -187,6 +187,7 @@ export function QuickAddModal({
 
   return (
     <div
+      id="modalBackdrop"
       className="mac-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

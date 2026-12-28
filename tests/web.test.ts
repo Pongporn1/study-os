@@ -799,6 +799,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       agent_alerts: Array<{
         id: string;
         kind: string;
+        source: string;
         title: string;
         body: string;
         action_type: string;
@@ -809,6 +810,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       (a) => a.kind === "gemini" && a.title === "Gemini เตือนก่อนเข้าเรียน",
     );
     expect(geminiAlert).toBeDefined();
+    expect(geminiAlert?.source).toBe("mcp");
     expect(geminiAlert?.body).toContain("261449");
     expect(geminiAlert?.action_type).toBe("dismiss");
     expect(geminiAlert?.action_id).toBeTruthy();

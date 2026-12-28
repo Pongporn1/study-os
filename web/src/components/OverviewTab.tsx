@@ -188,9 +188,9 @@ export function OverviewTab({
   };
 
   return (
-    <div className="space-y-5">
+    <section id="view-overview" className="flex flex-col gap-5">
       {/* 3 KPI GlassCards */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="kpi-grid grid grid-cols-1 gap-4 md:grid-cols-3">
         {/* KPI 1: Next Class */}
         <div className="mac-card mac-card-interactive p-4 md:p-5">
           <div
@@ -308,7 +308,7 @@ export function OverviewTab({
       </div>
 
       {/* Monthly Calendar (7 cols) + Exams Schedule (5 cols) */}
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+      <div className="overview-split grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         {/* Monthly Calendar GlassCard */}
         <div className="mac-card p-4 md:p-5 xl:col-span-7">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -804,6 +804,6 @@ export function OverviewTab({
           </div>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }

@@ -1,100 +1,184 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Alert02Icon,
   Calendar03Icon,
   Cancel01Icon,
-  Clock01Icon,
-  InboxCheckIcon,
-  Notification01Icon,
-  PlusSignIcon,
   RefreshIcon,
   SentIcon,
   SparklesIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { studyApi } from "@/lib/api";
 import {
   courseAccentColor,
-  formatBangkokTimestamp,
+  formatRelativeThaiTime,
   formatThaiDateShort,
 } from "@/lib/format";
-import type { AgentAlertItem, DashboardNextSession } from "@/lib/types";
+import type {
+  AgentAlertItem,
+  AgentAlertSource,
+  DashboardNextSession,
+} from "@/lib/types";
 
-type FeedFilter = "all" | "gemini" | "reminders";
+type FeedFilter = "all" | "mcp" | "drive" | "cron";
+
+const READ_STORAGE_KEY = "study-os-read-alerts";
+
+function loadReadMap(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(READ_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, boolean>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveReadMap(map: Record<string, boolean>): void {
+  try {
+    // Cap stored keys to prevent unbounded localStorage growth
+    const keys = Object.keys(map);
+    const trimmed =
+      keys.length > 120
+        ? Object.fromEntries(keys.slice(-120).map((k) => [k, true]))
+        : map;
+    localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const SOURCE_STYLE: Record<
+  AgentAlertSource,
+  { label: string; bg: string; color: string }
+> = {
+  mcp: { label: "MCP", bg: "var(--accent-soft)", color: "var(--accent)" },
+  drive: { label: "Drive", bg: "var(--success-soft)", color: "var(--success)" },
+  cron: { label: "Cron", bg: "var(--warning-soft)", color: "var(--warning)" },
+  proposal: {
+    label: "Proposal",
+    bg: "var(--danger-soft)",
+    color: "var(--danger)",
+  },
+};
 
 interface AgentFeedProps {
   alerts: AgentAlertItem[];
   nextSession: DashboardNextSession | null;
-  lastSyncedAt: string | null;
   refreshing: boolean;
   onRefresh: () => Promise<void> | void;
   onOpenProposals: () => void;
+  onOpenCourses: () => void;
   onJumpToDate: (iso: string, msg?: string) => void;
   onOpenAddReminder: () => void;
   onToast: (message: string) => void;
+  onUnreadChange?: (count: number) => void;
 }
 
 export function AgentFeed({
   alerts,
   nextSession,
-  lastSyncedAt,
   refreshing,
   onRefresh,
   onOpenProposals,
+  onOpenCourses,
   onJumpToDate,
   onOpenAddReminder,
   onToast,
+  onUnreadChange,
 }: AgentFeedProps) {
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [composerOpen, setComposerOpen] = useState(false);
   const [quickTitle, setQuickTitle] = useState("");
   const [quickMessage, setQuickMessage] = useState("");
   const [sendingNote, setSendingNote] = useState(false);
+
+  const [readMap, setReadMap] = useState<Record<string, boolean>>(() =>
+    loadReadMap(),
+  );
   const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [newIds, setNewIds] = useState<Record<string, boolean>>({});
+  const seenIdsRef = useRef<Set<string> | null>(null);
+
+  // Track newly arrived alert IDs for gentle slide-in entrance
+  useEffect(() => {
+    if (seenIdsRef.current === null) {
+      seenIdsRef.current = new Set(alerts.map((a) => a.id));
+      return;
+    }
+    const fresh: Record<string, boolean> = {};
+    for (const a of alerts) {
+      if (!seenIdsRef.current.has(a.id)) {
+        fresh[a.id] = true;
+        seenIdsRef.current.add(a.id);
+      }
+    }
+    if (Object.keys(fresh).length > 0) {
+      setNewIds((prev) => ({ ...prev, ...fresh }));
+    }
+  }, [alerts]);
 
   const visibleAlerts = useMemo(
     () => alerts.filter((a) => !dismissedIds[a.id]),
     [alerts, dismissedIds],
   );
 
-  const geminiCount = useMemo(
-    () =>
-      visibleAlerts.filter(
-        (a) => a.kind === "gemini" || a.kind === "proposal" || a.kind === "system",
-      ).length,
-    [visibleAlerts],
+  const unreadCount = useMemo(
+    () => visibleAlerts.filter((a) => !readMap[a.id]).length,
+    [visibleAlerts, readMap],
   );
 
-  const reminderUrgentCount = useMemo(
-    () =>
-      visibleAlerts.filter(
-        (a) => a.kind === "reminder" || a.kind === "urgent",
-      ).length,
-    [visibleAlerts],
-  );
+  useEffect(() => {
+    onUnreadChange?.(unreadCount);
+  }, [unreadCount, onUnreadChange]);
 
   const filteredAlerts = useMemo(() => {
-    if (filter === "gemini") {
+    if (filter === "all") return visibleAlerts;
+    if (filter === "mcp") {
       return visibleAlerts.filter(
-        (a) => a.kind === "gemini" || a.kind === "proposal" || a.kind === "system",
+        (a) => a.source === "mcp" || a.source === "proposal",
       );
     }
-    if (filter === "reminders") {
-      return visibleAlerts.filter(
-        (a) => a.kind === "reminder" || a.kind === "urgent",
-      );
-    }
-    return visibleAlerts;
+    return visibleAlerts.filter((a) => a.source === filter);
   }, [visibleAlerts, filter]);
 
-  const showFilters =
-    visibleAlerts.length > 0 && geminiCount > 0 && reminderUrgentCount > 0;
+  const markRead = (id: string) => {
+    setReadMap((prev) => {
+      if (prev[id]) return prev;
+      const next = { ...prev, [id]: true };
+      saveReadMap(next);
+      return next;
+    });
+    setNewIds((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
 
-  const handleDismiss = async (alert: AgentAlertItem) => {
+  const handleMarkAllRead = () => {
+    const next = { ...readMap };
+    for (const a of visibleAlerts) {
+      next[a.id] = true;
+    }
+    setReadMap(next);
+    setNewIds({});
+    saveReadMap(next);
+    onToast("อ่านแจ้งเตือน Gemini Feed ทั้งหมดแล้ว");
+  };
+
+  const handleDismiss = async (
+    e: React.MouseEvent,
+    alert: AgentAlertItem,
+  ) => {
+    e.stopPropagation();
     if (!alert.action_id || busyId) return;
     setDismissedIds((prev) => ({ ...prev, [alert.id]: true }));
     setBusyId(alert.id);
@@ -113,7 +197,11 @@ export function AgentFeed({
     }
   };
 
-  const handleCompleteReminder = async (alert: AgentAlertItem) => {
+  const handleCompleteReminder = async (
+    e: React.MouseEvent,
+    alert: AgentAlertItem,
+  ) => {
+    e.stopPropagation();
     if (!alert.action_id || busyId) return;
     setDismissedIds((prev) => ({ ...prev, [alert.id]: true }));
     setBusyId(alert.id);
@@ -140,7 +228,7 @@ export function AgentFeed({
     setSendingNote(true);
     try {
       await studyApi.sendCustomAlert({
-        title: quickTitle.trim() || "โน้ตเตือนจาก Gemini Feed",
+        title: quickTitle.trim() || "Gemini แจ้งเตือน",
         message: body,
         channel: "agent",
         dry_run: false,
@@ -148,7 +236,8 @@ export function AgentFeed({
       setQuickTitle("");
       setQuickMessage("");
       setComposerOpen(false);
-      onToast("ปักหมุดแจ้งเตือนไว้ที่แถบซ้ายแล้ว");
+      setFilter("all");
+      onToast("ส่งแจ้งเตือนเข้า Gemini Feed แล้ว");
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : "บันทึกแจ้งเตือนไม่สำเร็จ");
@@ -157,7 +246,8 @@ export function AgentFeed({
     }
   };
 
-  const handleCardBodyClick = (alert: AgentAlertItem) => {
+  const handleCardClick = (alert: AgentAlertItem) => {
+    markRead(alert.id);
     if (alert.action_type === "open_proposals") {
       onOpenProposals();
       return;
@@ -165,150 +255,95 @@ export function AgentFeed({
     if (alert.jump_date) {
       onJumpToDate(
         alert.jump_date,
-        `ข้ามไปยังวันที่ ${formatThaiDateShort(alert.jump_date)}`,
+        `เปิดวันที่ ${formatThaiDateShort(alert.jump_date)} จาก Gemini Feed`,
       );
+      return;
+    }
+    if (alert.source === "drive") {
+      onOpenCourses();
       return;
     }
     setExpandedIds((prev) => ({ ...prev, [alert.id]: !prev[alert.id] }));
   };
 
-  const renderBadgeAndIcon = (alert: AgentAlertItem) => {
-    switch (alert.kind) {
-      case "gemini":
-        return {
-          label: "Gemini",
-          icon: SparklesIcon,
-          iconBg: "linear-gradient(135deg, #4285f4, #9b72cb 58%, #d96570)",
-          iconColor: "#ffffff",
-          badgeClass: "gemini-pill",
-        };
-      case "proposal":
-        return {
-          label: "รอตรวจอนุมัติ",
-          icon: InboxCheckIcon,
-          iconBg: "var(--accent-soft)",
-          iconColor: "var(--accent)",
-          badgeStyle: {
-            background: "var(--accent-soft)",
-            color: "var(--accent)",
-          },
-        };
-      case "reminder":
-        return {
-          label: "เตือนความจำ",
-          icon: Notification01Icon,
-          iconBg:
-            alert.severity === "danger"
-              ? "var(--danger-soft)"
-              : "var(--warning-soft)",
-          iconColor:
-            alert.severity === "danger" ? "var(--danger)" : "var(--warning)",
-          badgeStyle: {
-            background:
-              alert.severity === "danger"
-                ? "var(--danger-soft)"
-                : "var(--warning-soft)",
-            color:
-              alert.severity === "danger" ? "var(--danger)" : "var(--warning)",
-          },
-        };
-      case "urgent":
-        return {
-          label: alert.severity === "danger" ? "เลยกำหนด" : "เร่งด่วน",
-          icon: Alert02Icon,
-          iconBg:
-            alert.severity === "danger"
-              ? "var(--danger-soft)"
-              : "var(--warning-soft)",
-          iconColor:
-            alert.severity === "danger" ? "var(--danger)" : "var(--warning)",
-          badgeStyle: {
-            background:
-              alert.severity === "danger"
-                ? "var(--danger-soft)"
-                : "var(--warning-soft)",
-            color:
-              alert.severity === "danger" ? "var(--danger)" : "var(--warning)",
-          },
-        };
-      default:
-        return {
-          label: "อัตโนมัติ",
-          icon: Clock01Icon,
-          iconBg: "var(--bg-inset)",
-          iconColor: "var(--text-secondary)",
-          badgeStyle: {
-            background: "var(--bg-inset)",
-            color: "var(--text-secondary)",
-          },
-        };
-    }
-  };
-
   return (
-    <section
-      aria-label="Gemini Agent Feed"
-      className="agent-feed-shell flex min-h-0 flex-1 flex-col p-3"
+    <div
+      aria-label="Gemini Feed"
+      className="agent-feed-box mt-4 flex min-h-0 flex-1 flex-col pt-4"
     >
-      {/* Header */}
-      <div className="mb-2.5 flex items-center justify-between gap-2">
+      {/* Header matching studyos_liquid_glass_ui_1.html */}
+      <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="gemini-orb-badge relative flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-white">
-            <HugeiconsIcon icon={SparklesIcon} className="h-3.5 w-3.5" />
-            <span
-              className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-2"
-              style={{
-                background: "var(--success)",
-                boxShadow: "0 0 6px rgba(48, 209, 88, 0.7)",
-                borderColor: "var(--bg-sidebar)",
-              }}
-              aria-hidden="true"
-            />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-[12.5px] font-semibold tracking-tight">
-                Gemini แจ้งเตือน
-              </span>
-              {visibleAlerts.length > 0 ? (
-                <span className="gemini-pill rounded-full px-1.5 py-0.5 text-[10px] leading-none font-bold tabular-nums">
-                  {visibleAlerts.length}
-                </span>
-              ) : null}
-            </div>
-          </div>
+          <span className="agent-pulse shrink-0" aria-hidden="true" />
+          <span className="text-xs font-bold tracking-tight whitespace-nowrap">
+            Gemini Feed
+          </span>
+          <span
+            id="agentFeedBadge"
+            className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+            style={{
+              background: "var(--accent-soft)",
+              color: "var(--accent)",
+              opacity: unreadCount > 0 ? 1 : 0.45,
+            }}
+          >
+            {unreadCount}
+          </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setComposerOpen((v) => !v)}
-            className="mac-btn-glass flex h-6 w-6 items-center justify-center p-0"
-            title="ปักหมุดแจ้งเตือน / เพิ่มเตือนความจำ"
-            aria-label="ปักหมุดแจ้งเตือน"
+            className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[10px] font-semibold"
+            title="ส่งแจ้งเตือน / ปักหมุดเข้า Gemini Feed"
           >
             <HugeiconsIcon
-              icon={composerOpen ? Cancel01Icon : PlusSignIcon}
-              className="h-3.5 w-3.5"
+              icon={composerOpen ? Cancel01Icon : SparklesIcon}
+              className="h-3 w-3"
+              style={{ color: "var(--accent)" }}
             />
+            <span>{composerOpen ? "ปิด" : "ส่งเตือน"}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handleMarkAllRead}
+            className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+            title="อ่านทั้งหมด"
+            aria-label="อ่านทั้งหมด"
+          >
+            <svg
+              className="h-3 w-3"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M18 6 7 17l-5-5" />
+              <path d="m22 10-7.5 7.5L13 16" />
+            </svg>
+          </button>
+
           <button
             type="button"
             onClick={() => void onRefresh()}
             disabled={refreshing}
-            className="mac-btn-glass flex h-6 w-6 items-center justify-center p-0"
-            title="รีเฟรชแจ้งเตือนจาก Gemini"
+            className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+            title="รีเฟรชแจ้งเตือนจาก D1 / MCP"
             aria-label="รีเฟรชแจ้งเตือน"
           >
             <HugeiconsIcon
               icon={RefreshIcon}
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+              className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`}
             />
           </button>
         </div>
       </div>
 
-      {/* Inline Quick Pin / Add Reminder Composer */}
+      {/* Inline Quick Alert Composer */}
       {composerOpen ? (
         <form
           onSubmit={handleSendQuickPin}
@@ -323,14 +358,14 @@ export function AgentFeed({
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}
             placeholder="หัวข้อ (ไม่ใส่ก็ได้)"
-            className="glass-input w-full px-2.5 py-1.5 text-[11.5px]"
+            className="mac-input w-full px-2.5 py-1.5 text-[11.5px]"
           />
           <textarea
             rows={2}
             value={quickMessage}
             onChange={(e) => setQuickMessage(e.target.value)}
-            placeholder="พิมพ์โน้ตปักหมุดเตือนไว้ด้านซ้าย..."
-            className="glass-input w-full resize-none px-2.5 py-1.5 text-[11.5px]"
+            placeholder="พิมพ์ข้อความเตือนลง Gemini Feed..."
+            className="mac-input w-full resize-none px-2.5 py-1.5 text-[11.5px]"
             required
           />
           <div className="flex items-center justify-between gap-1.5">
@@ -340,7 +375,7 @@ export function AgentFeed({
                 setComposerOpen(false);
                 onOpenAddReminder();
               }}
-              className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium"
+              className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[10px] font-medium"
               style={{ color: "var(--text-secondary)" }}
             >
               <HugeiconsIcon icon={Calendar03Icon} className="h-3 w-3" />
@@ -349,277 +384,207 @@ export function AgentFeed({
             <button
               type="submit"
               disabled={sendingNote || !quickMessage.trim()}
-              className="mac-btn-primary flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold"
+              className="mac-btn-primary flex items-center gap-1 px-2.5 py-1 text-[10.5px] font-semibold"
             >
               <HugeiconsIcon icon={SentIcon} className="h-3 w-3" />
-              <span>{sendingNote ? "กำลังบันทึก…" : "ปักหมุด"}</span>
+              <span>{sendingNote ? "กำลังส่ง…" : "บันทึก"}</span>
             </button>
           </div>
         </form>
       ) : null}
 
-      {/* Compact Filter Chips when mixed alert kinds exist */}
-      {showFilters ? (
-        <div className="mb-2 flex items-center gap-1">
-          {(
-            [
-              { id: "all", label: `ทั้งหมด (${visibleAlerts.length})` },
-              { id: "gemini", label: `Gemini (${geminiCount})` },
-              { id: "reminders", label: `เตือน/ด่วน (${reminderUrgentCount})` },
-            ] as const
-          ).map((chip) => {
-            const active = filter === chip.id;
-            return (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setFilter(chip.id)}
-                className="rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors"
-                style={{
-                  background: active ? "var(--accent-soft)" : "transparent",
-                  color: active ? "var(--accent)" : "var(--text-tertiary)",
-                  border: active
-                    ? "1px solid rgba(10, 132, 255, 0.25)"
-                    : "1px solid transparent",
-                }}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      {/* Source Filter Pills (ทั้งหมด / MCP / Drive / Cron) */}
+      <div
+        id="agentFeedFilters"
+        className="mb-2.5 flex items-center gap-1 overflow-x-auto"
+      >
+        {(
+          [
+            { id: "all", label: "ทั้งหมด" },
+            { id: "mcp", label: "MCP" },
+            { id: "drive", label: "Drive" },
+            { id: "cron", label: "Cron" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setFilter(tab.id)}
+            className={`feed-filter-pill ${filter === tab.id ? "active" : ""}`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-      {/* Scrollable Feed Items */}
-      <div className="min-h-[140px] flex-1 space-y-2 overflow-y-auto pr-0.5">
+      {/* Scrollable Feed List with Fade Mask */}
+      <div
+        id="agentFeedList"
+        className="agent-feed-scroll min-h-0 flex-1 space-y-2 overflow-y-auto pb-6"
+      >
         {filteredAlerts.length === 0 ? (
           <div
-            className="flex h-full flex-col justify-between rounded-2xl p-3 text-[11.5px] leading-relaxed"
+            className="rounded-xl p-3 text-center text-[11px] leading-relaxed"
             style={{
               background: "var(--bg-card)",
-              border: "1px dashed var(--border-subtle)",
-              color: "var(--text-secondary)",
+              border: "1px dashed var(--border-outer)",
+              color: "var(--text-tertiary)",
             }}
           >
             <div>
-              <div
-                className="mb-1 flex items-center gap-1.5 font-semibold"
-                style={{ color: "var(--text-primary)" }}
-              >
-                <HugeiconsIcon
-                  icon={SparklesIcon}
-                  className="h-3.5 w-3.5"
-                  style={{ color: "#9b72cb" }}
-                />
-                <span>Gemini พร้อมช่วยเตือนแล้ว</span>
-              </div>
-              <p className="text-[11px] leading-relaxed">
-                เมื่อให้ Gemini ส่งแจ้งเตือนผ่าน MCP (<code>send_notification</code>)
-                เพิ่มเตือนความจำ หรือตรวจไฟล์ใหม่ ข้อความจะรวมอยู่ด้านซ้ายนี้ทันที
-              </p>
-
-              {nextSession ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onJumpToDate(
-                      nextSession.date,
-                      `ข้ามไปคาบ ${nextSession.course_code}`,
-                    )
-                  }
-                  className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors"
-                  style={{
-                    background: "var(--bg-inset)",
-                    border: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  <div className="min-w-0">
-                    <div
-                      className="text-[10px] font-semibold"
+              {filter === "all"
+                ? "ยังไม่มีแจ้งเตือนใหม่จาก Gemini"
+                : "ไม่มีแจ้งเตือนในหมวดนี้"}
+            </div>
+            {filter === "all" ? (
+              <>
+                <div className="mt-1 text-[10px] leading-relaxed">
+                  แจ้งเตือนจาก MCP <code>send_notification</code>, Drive และ Cron
+                  จะเด้งขึ้นมาอัตโนมัติ
+                </div>
+                {nextSession ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onJumpToDate(
+                        nextSession.date,
+                        `เปิดวันที่ ${formatThaiDateShort(nextSession.date)}`,
+                      )
+                    }
+                    className="mt-2.5 w-full rounded-lg px-2.5 py-1.5 text-left text-[10.5px] transition-colors"
+                    style={{
+                      background: "var(--bg-inset)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    <span
+                      className="font-semibold"
                       style={{ color: "var(--accent)" }}
                     >
                       คาบถัดไป ·{" "}
                       {nextSession.is_today
                         ? "วันนี้"
                         : formatThaiDateShort(nextSession.date)}
-                      {nextSession.start_time
-                        ? ` ${nextSession.start_time}`
-                        : ""}
-                    </div>
-                    <div
-                      className="truncate text-[11.5px] font-medium"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {nextSession.course_code} · {nextSession.title}
-                    </div>
-                  </div>
-                </button>
-              ) : null}
-            </div>
-
-            <div className="mt-3 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onOpenAddReminder}
-                className="mac-btn-glass flex flex-1 items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-medium"
-              >
-                <HugeiconsIcon icon={Notification01Icon} className="h-3 w-3" />
-                <span>ตั้งเตือน</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setComposerOpen(true)}
-                className="mac-btn-glass flex flex-1 items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-medium"
-              >
-                <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
-                <span>ปักหมุดโน้ต</span>
-              </button>
-            </div>
+                    </span>{" "}
+                    · {nextSession.course_code}
+                  </button>
+                ) : null}
+              </>
+            ) : null}
           </div>
         ) : (
           filteredAlerts.map((alert) => {
-            const meta = renderBadgeAndIcon(alert);
+            const st = SOURCE_STYLE[alert.source] ?? SOURCE_STYLE.mcp;
+            const isRead = Boolean(readMap[alert.id]);
+            const isNew = Boolean(newIds[alert.id]);
             const isExpanded = Boolean(expandedIds[alert.id]);
-            const isClickable =
-              alert.action_type === "open_proposals" ||
-              Boolean(alert.jump_date) ||
-              alert.body.length > 72;
 
             return (
-              <article
+              <div
                 key={alert.id}
-                className="agent-alert-card p-2.5"
+                role="button"
+                tabIndex={0}
+                onClick={() => handleCardClick(alert)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleCardClick(alert);
+                  }
+                }}
+                className={`agent-feed-item w-full cursor-pointer p-2.5 text-left ${
+                  isRead ? "is-read" : ""
+                } ${isNew ? "is-new" : ""}`}
               >
-                <div className="flex items-start gap-2">
-                  {/* Left Badge / Check Trigger */}
-                  {alert.action_type === "toggle_task" && alert.action_id ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleCompleteReminder(alert)}
-                      disabled={busyId === alert.id}
-                      title="ทำเครื่องหมายว่าเตือนนี้เสร็จแล้ว"
-                      aria-label={`เช็กเสร็จ ${alert.title}`}
-                      className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-transform hover:scale-110 active:scale-95"
-                      style={{
-                        borderColor: meta.iconColor,
-                        background: meta.iconBg,
-                        color: meta.iconColor,
-                      }}
-                    >
-                      <HugeiconsIcon icon={Tick02Icon} className="h-3 w-3" />
-                    </button>
-                  ) : (
+                <div className="mb-1 flex items-center justify-between gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <span
-                      className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md"
-                      style={{
-                        background: meta.iconBg,
-                        color: meta.iconColor,
-                      }}
+                      className="rounded-full px-1.5 py-0.5 text-[9.5px] font-bold"
+                      style={{ background: st.bg, color: st.color }}
                     >
-                      <HugeiconsIcon icon={meta.icon} className="h-3 w-3" />
+                      {st.label}
                     </span>
-                  )}
-
-                  {/* Body */}
-                  <div
-                    onClick={() => {
-                      if (isClickable) handleCardBodyClick(alert);
-                    }}
-                    className={`min-w-0 flex-1 ${isClickable ? "cursor-pointer" : ""}`}
-                  >
-                    <div className="mb-1 flex flex-wrap items-center gap-1">
+                    {alert.course_code ? (
                       <span
-                        className={`rounded-full px-1.5 py-0.5 text-[9.5px] leading-none font-semibold ${
-                          meta.badgeClass ?? ""
-                        }`}
-                        style={meta.badgeStyle}
+                        className="rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold"
+                        style={{
+                          background: `${courseAccentColor(alert.course_code)}22`,
+                          color: courseAccentColor(alert.course_code),
+                        }}
                       >
-                        {meta.label}
+                        {alert.course_code}
                       </span>
-                      {alert.course_code ? (
-                        <span
-                          className="rounded-full px-1.5 py-0.5 font-mono text-[9.5px] leading-none font-semibold"
-                          style={{
-                            background: `${courseAccentColor(alert.course_code)}22`,
-                            color: courseAccentColor(alert.course_code),
-                          }}
-                        >
-                          {alert.course_code}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div
-                      className="text-[12px] leading-snug font-semibold"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {alert.title}
-                    </div>
-
-                    {alert.body ? (
-                      <p
-                        className={`mt-0.5 text-[11px] leading-relaxed whitespace-pre-line ${
-                          isExpanded ? "" : "line-clamp-3"
-                        }`}
-                        style={{ color: "var(--text-secondary)" }}
-                      >
-                        {alert.body}
-                      </p>
                     ) : null}
-
-                    {alert.timestamp ? (
-                      <div
-                        className="mt-1.5 flex items-center gap-1 text-[10px] tabular-nums"
-                        style={{ color: "var(--text-tertiary)" }}
-                      >
-                        <span>{formatBangkokTimestamp(alert.timestamp)}</span>
-                        {alert.action_type === "open_proposals" ? (
-                          <span style={{ color: "var(--accent)" }}>
-                            · เปิดหน้าอนุมัติ →
-                          </span>
-                        ) : alert.jump_date ? (
-                          <span style={{ color: "var(--accent)" }}>
-                            · ดูปฏิทิน →
-                          </span>
-                        ) : null}
-                      </div>
+                    {!isRead ? (
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ background: "var(--accent)" }}
+                      />
                     ) : null}
                   </div>
 
-                  {/* Right Dismiss Button for Gemini / System logs */}
-                  {alert.action_type === "dismiss" && alert.action_id ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleDismiss(alert)}
-                      disabled={busyId === alert.id}
-                      title="รับทราบและซ่อนแจ้งเตือนนี้"
-                      aria-label={`ซ่อน ${alert.title}`}
-                      className="shrink-0 rounded-full p-1 opacity-65 transition-opacity hover:opacity-100"
-                      style={{ color: "var(--text-tertiary)" }}
-                    >
-                      <HugeiconsIcon icon={Cancel01Icon} className="h-3 w-3" />
-                    </button>
-                  ) : null}
+                  <div className="flex shrink-0 items-center gap-1">
+                    {alert.timestamp ? (
+                      <span
+                        className="text-[10px] tabular-nums"
+                        style={{ color: "var(--text-tertiary)" }}
+                      >
+                        {formatRelativeThaiTime(alert.timestamp)}
+                      </span>
+                    ) : null}
+
+                    {alert.action_type === "toggle_task" && alert.action_id ? (
+                      <button
+                        type="button"
+                        onClick={(e) => void handleCompleteReminder(e, alert)}
+                        disabled={busyId === alert.id}
+                        title="เช็กเสร็จแล้ว"
+                        aria-label={`เช็กเสร็จ ${alert.title}`}
+                        className="flex h-4 w-4 items-center justify-center rounded-full border transition-transform hover:scale-110"
+                        style={{
+                          borderColor: "var(--success)",
+                          background: "var(--success-soft)",
+                          color: "var(--success)",
+                        }}
+                      >
+                        <HugeiconsIcon icon={Tick02Icon} className="h-2.5 w-2.5" />
+                      </button>
+                    ) : alert.action_type === "dismiss" && alert.action_id ? (
+                      <button
+                        type="button"
+                        onClick={(e) => void handleDismiss(e, alert)}
+                        disabled={busyId === alert.id}
+                        title="ลบแจ้งเตือนนี้"
+                        aria-label={`ซ่อน ${alert.title}`}
+                        className="rounded-full p-0.5 opacity-60 transition-opacity hover:opacity-100"
+                        style={{ color: "var(--text-tertiary)" }}
+                      >
+                        <HugeiconsIcon
+                          icon={Cancel01Icon}
+                          className="h-2.5 w-2.5"
+                        />
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
-              </article>
+
+                <div className="text-[11.5px] leading-snug font-semibold">
+                  {alert.title}
+                </div>
+                {alert.body ? (
+                  <div
+                    className={`mt-0.5 text-[10.5px] leading-relaxed ${
+                      isExpanded ? "whitespace-pre-line" : "line-clamp-2"
+                    }`}
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {alert.body}
+                  </div>
+                ) : null}
+              </div>
             );
           })
         )}
       </div>
-
-      {/* Whisper-quiet sync footer */}
-      <div
-        className="mt-2 flex items-center justify-between border-t pt-2 text-[10px]"
-        style={{
-          borderColor: "var(--border-outer)",
-          color: "var(--text-tertiary)",
-        }}
-      >
-        <span>MCP Live · อัปเดตทุก 60 วิ</span>
-        {lastSyncedAt ? (
-          <span className="tabular-nums">ซิงก์ {lastSyncedAt}</span>
-        ) : null}
-      </div>
-    </section>
+    </div>
   );
 }
