@@ -366,7 +366,7 @@ body {
   box-shadow: var(--lens-shadow);
 }
 
-/* Floating GlassTabBar with Traveling Refracting Lens */
+/* Floating GlassTabBar with Traveling Refracting Lens (Mobile only) */
 .glass-tabbar-wrap {
   position: fixed;
   bottom: 16px;
@@ -374,15 +374,6 @@ body {
   transform: translateX(-50%);
   z-index: 45;
   max-width: calc(100vw - 24px);
-}
-
-@media (min-width: 1024px) {
-  .glass-tabbar-wrap {
-    position: absolute;
-    bottom: 16px;
-    z-index: 35;
-    max-width: calc(100% - 24px);
-  }
 }
 
 .glass-tabbar {

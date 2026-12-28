@@ -163,6 +163,7 @@ export function App() {
     if (!bar || !btn) return;
     const barRect = bar.getBoundingClientRect();
     const btnRect = btn.getBoundingClientRect();
+    if (btnRect.width === 0) return;
     setLensStyle({
       width: btnRect.width,
       x: btnRect.left - barRect.left - 6,
@@ -707,7 +708,7 @@ export function App() {
             </aside>
 
             {/* Main Workspace */}
-            <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-28 md:p-7">
+            <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-24 md:p-7">
               {/* Page Header */}
               <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div>
@@ -791,9 +792,9 @@ export function App() {
               )}
             </main>
 
-            {/* Floating GlassTabBar with Traveling Refracting Lens (anchored inside active device frame) */}
+            {/* Floating GlassTabBar (Mobile only < 768px) */}
             <div
-              className="glass-tabbar-wrap"
+              className="glass-tabbar-wrap md:hidden"
               role="navigation"
               aria-label="GlassTabBar"
             >
