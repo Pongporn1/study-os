@@ -3,22 +3,637 @@
 
 :root {
   color-scheme: light;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "IBM Plex Sans Thai", system-ui, sans-serif;
-  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Noto Sans Thai", system-ui, sans-serif;
+  --bg-canvas: #dfe7f5;
+  --bg-window: rgba(255, 255, 255, 0.56);
+  --bg-sidebar: rgba(244, 248, 255, 0.50);
+  --bg-card: rgba(255, 255, 255, 0.52);
+  --bg-card-hover: rgba(255, 255, 255, 0.74);
+  --bg-inset: rgba(15, 23, 42, 0.05);
+  --border-subtle: rgba(255, 255, 255, 0.65);
+  --border-outer: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.90);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+  --lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(241, 246, 255, 0.62) 100%);
+  --lens-shadow: 0 8px 22px -6px rgba(15, 23, 42, 0.16), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.08);
+  --tabbar-bg: rgba(255, 255, 255, 0.62);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-tertiary: #64748b;
+  --accent: #007aff;
+  --accent-hover: #2590ff;
+  --accent-soft: rgba(0, 122, 255, 0.14);
+  --danger: #ff3b30;
+  --danger-soft: rgba(255, 59, 48, 0.13);
+  --success: #28c750;
+  --success-soft: rgba(40, 199, 80, 0.15);
+  --warning: #d97706;
+  --warning-soft: rgba(245, 158, 11, 0.15);
+  --shadow-window: 0 30px 80px -18px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-card: 0 8px 26px -12px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --wallpaper-a: rgba(56, 189, 248, 0.42);
+  --wallpaper-b: rgba(139, 92, 246, 0.34);
+  --wallpaper-c: rgba(52, 211, 153, 0.30);
+  --wallpaper-d: rgba(244, 114, 182, 0.22);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.dark {
+html.dark {
   color-scheme: dark;
+  --bg-canvas: #070911;
+  --bg-window: rgba(18, 22, 34, 0.56);
+  --bg-sidebar: rgba(13, 16, 26, 0.54);
+  --bg-card: rgba(30, 36, 52, 0.42);
+  --bg-card-hover: rgba(44, 52, 74, 0.58);
+  --bg-inset: rgba(255, 255, 255, 0.055);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --border-outer: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.28);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  --lens-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.09) 100%);
+  --lens-shadow: 0 10px 26px -6px rgba(0, 0, 0, 0.55), inset 0 1.5px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(255, 255, 255, 0.10);
+  --tabbar-bg: rgba(20, 25, 39, 0.66);
+  --text-primary: #f6f8fd;
+  --text-secondary: #a5b0c6;
+  --text-tertiary: #73809a;
+  --accent: #0a84ff;
+  --accent-hover: #409cff;
+  --accent-soft: rgba(10, 132, 255, 0.20);
+  --danger: #ff453a;
+  --danger-soft: rgba(255, 69, 58, 0.18);
+  --success: #30d158;
+  --success-soft: rgba(48, 209, 88, 0.18);
+  --warning: #ffd60a;
+  --warning-soft: rgba(255, 214, 10, 0.17);
+  --shadow-window: 0 36px 96px -18px rgba(0, 0, 0, 0.80), 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --shadow-card: 0 12px 32px -14px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --wallpaper-a: rgba(10, 132, 255, 0.34);
+  --wallpaper-b: rgba(124, 58, 237, 0.30);
+  --wallpaper-c: rgba(16, 185, 129, 0.18);
+  --wallpaper-d: rgba(236, 72, 153, 0.14);
 }
 
-html,
-body,
-#root {
-  min-height: 100dvh;
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
   font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100vh;
+  overflow-x: hidden;
 }
 
-code,
-.font-mono {
-  font-family: var(--font-mono);
+/* Luminous macOS Tahoe Liquid Glass Backdrop (GPU-composited, zero JS overhead) */
+.mac-wallpaper {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(52% 48% at 14% 12%, var(--wallpaper-a), transparent 72%),
+    radial-gradient(50% 48% at 86% 16%, var(--wallpaper-b), transparent 72%),
+    radial-gradient(48% 44% at 72% 88%, var(--wallpaper-c), transparent 72%),
+    radial-gradient(42% 40% at 20% 84%, var(--wallpaper-d), transparent 72%);
+}
+
+.wallpaper-orb {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(64px);
+  opacity: 0.5;
+  will-change: transform;
+  animation: floatOrb 20s ease-in-out infinite alternate;
+}
+
+.orb-1 {
+  width: 340px;
+  height: 340px;
+  top: -60px;
+  left: 10%;
+  background: var(--wallpaper-a);
+}
+
+.orb-2 {
+  width: 380px;
+  height: 380px;
+  top: 24%;
+  right: -60px;
+  background: var(--wallpaper-b);
+  animation-delay: -6s;
+}
+
+.orb-3 {
+  width: 300px;
+  height: 300px;
+  bottom: -50px;
+  left: 38%;
+  background: var(--wallpaper-c);
+  animation-delay: -11s;
+}
+
+@keyframes floatOrb {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(24px, -18px, 0) scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallpaper-orb {
+    animation: none;
+  }
+}
+
+/* Main Liquid Glass Application Shell */
+.mac-window {
+  background: var(--bg-window);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  box-shadow: var(--shadow-window);
+  border-radius: 26px;
+  overflow: hidden;
+}
+
+.mac-sidebar {
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  border-right: 1px solid var(--border-outer);
+}
+
+/* GlassCard with optical specular rim & pointer highlight */
+.mac-card {
+  position: relative;
+  background: var(--bg-card);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  border-radius: 20px;
+  transition: background 0.2s var(--ease-out), border-color 0.2s var(--ease-out), transform 0.26s var(--spring), box-shadow 0.2s ease;
+}
+
+.mac-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.15), transparent 62%);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+.mac-card:hover::before {
+  opacity: 1;
+}
+
+.mac-card-interactive:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+/* GlassButton (tinted & clear variants with spring swell) */
+.mac-btn-primary {
+  position: relative;
+  background: linear-gradient(180deg, rgba(64, 156, 255, 0.92) 0%, rgba(10, 132, 255, 0.88) 100%);
+  color: #ffffff;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(0, 56, 140, 0.35), 0 8px 22px -6px rgba(10, 132, 255, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 0.24s var(--spring), filter 0.16s ease, box-shadow 0.2s ease;
+}
+
+.mac-btn-primary:hover {
+  filter: brightness(1.08);
+  transform: scale(1.03);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.55), 0 12px 28px -6px rgba(10, 132, 255, 0.62);
+}
+
+.mac-btn-primary:active {
+  transform: scale(0.96);
+}
+
+.mac-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.mac-btn-glass {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--specular);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.24s var(--spring);
+}
+
+.mac-btn-glass:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+  transform: scale(1.03);
+}
+
+.mac-btn-glass:active {
+  transform: scale(0.96);
+}
+
+.mac-btn-glass:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Sidebar nav items */
+.nav-item {
+  color: var(--text-secondary);
+  border-radius: 13px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.2s var(--spring);
+}
+
+.nav-item:hover {
+  background: var(--bg-inset);
+  color: var(--text-primary);
+}
+
+.nav-item.active {
+  background: var(--lens-bg);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--lens-shadow);
+}
+
+/* Floating GlassTabBar with Traveling Refracting Lens */
+.glass-tabbar-wrap {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  max-width: calc(100vw - 24px);
+}
+
+.glass-tabbar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--tabbar-bg);
+  backdrop-filter: blur(30px) saturate(210%);
+  -webkit-backdrop-filter: blur(30px) saturate(210%);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.48), var(--specular);
+}
+
+.glass-tab-lens {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 6px;
+  border-radius: 999px;
+  background: var(--lens-bg);
+  box-shadow: var(--lens-shadow);
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
+  transition: transform 0.42s var(--spring), width 0.42s var(--spring);
+  will-change: transform, width;
+  z-index: 0;
+}
+
+.glass-tab-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.18s ease, transform 0.2s var(--spring);
+}
+
+.glass-tab-btn:hover {
+  color: var(--text-primary);
+}
+
+.glass-tab-btn:active {
+  transform: scale(0.95);
+}
+
+.glass-tab-btn.active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Segmented GlassTabs inside Modal */
+.glass-segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-outer);
+}
+
+.glass-segmented-lens {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: var(--lens-bg);
+  box-shadow: var(--lens-shadow);
+  border: 1px solid var(--border-subtle);
+  transition: transform 0.36s var(--spring);
+  pointer-events: none;
+}
+
+.glass-segmented-btn {
+  position: relative;
+  z-index: 1;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.glass-segmented-btn.active {
+  color: var(--text-primary);
+}
+
+/* GlassDialog Rising Animation */
+.mac-modal-backdrop {
+  background: rgba(5, 8, 16, 0.56);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+
+.glass-dialog-panel {
+  background: var(--bg-window);
+  backdrop-filter: blur(40px) saturate(210%);
+  -webkit-backdrop-filter: blur(40px) saturate(210%);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 36px 90px -16px rgba(0, 0, 0, 0.72), var(--specular);
+  border-radius: 26px;
+  animation: dialogRise 0.34s var(--spring) forwards;
+}
+
+@keyframes dialogRise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* GlassInput + Droplet Clear Button */
+.mac-input {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: 14px;
+  outline: none;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.mac-input:focus {
+  border-color: var(--accent);
+  background: var(--bg-card);
+  box-shadow: 0 0 0 3.5px var(--accent-soft);
+}
+
+.droplet-clear {
+  cursor: pointer;
+  transition: transform 0.28s var(--spring), opacity 0.18s ease;
+}
+
+.droplet-clear.is-hidden {
+  opacity: 0;
+  transform: scale(0.4) translateX(6px);
+  pointer-events: none;
+}
+
+/* GlassDateReel (Interactive 60fps Scroll-Snap Drum Wheel Picker) */
+.reel-shell {
+  position: relative;
+  border-radius: 18px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  padding: 10px 8px;
+  overflow: hidden;
+}
+
+.reel-center-lens {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 11px;
+  background: var(--lens-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--lens-shadow);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.reel-col {
+  position: relative;
+  z-index: 2;
+  height: 108px;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  mask-image: linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%);
+}
+
+.reel-col::-webkit-scrollbar {
+  display: none;
+}
+
+.reel-item {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  scroll-snap-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease, transform 0.18s var(--spring);
+}
+
+.reel-item.selected {
+  color: var(--text-primary);
+  font-weight: 700;
+  transform: scale(1.05);
+}
+
+/* GlassActionButton Merge Effect */
+.glass-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background 0.24s ease, transform 0.26s var(--spring), box-shadow 0.22s ease;
+}
+
+.glass-action-btn .action-droplet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: transform 0.3s var(--spring), background 0.22s ease;
+}
+
+.glass-action-btn:hover .action-droplet {
+  transform: translateX(2px) scale(1.08);
+}
+
+.glass-action-btn.is-saving {
+  pointer-events: none;
+  transform: scale(0.98);
+  filter: brightness(0.96);
+}
+
+.glass-action-btn.is-done {
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.94) 0%, rgba(22, 163, 74, 0.92) 100%);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 10px 24px -6px rgba(48, 209, 88, 0.55);
+}
+
+/* Course Pill Selector inside Dialog */
+.course-pill {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s var(--spring);
+}
+
+.course-pill.active {
+  background: var(--lens-bg);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  box-shadow: var(--lens-shadow);
+  font-weight: 600;
+}
+
+/* Calendar Cells */
+.cal-day {
+  border-radius: 13px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.18s var(--spring);
+}
+
+.cal-day:hover {
+  background: var(--bg-inset);
+  border-color: var(--border-subtle);
+  transform: scale(1.04);
+}
+
+.cal-day.is-today {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.cal-day.is-selected {
+  background: var(--lens-bg);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  font-weight: 700;
+  box-shadow: var(--lens-shadow);
+}
+
+/* GlassToaster */
+.glass-toast {
+  background: var(--tabbar-bg);
+  backdrop-filter: blur(28px) saturate(210%);
+  -webkit-backdrop-filter: blur(28px) saturate(210%);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.5), var(--specular);
+  border-radius: 999px;
+  animation: toastIn 0.32s var(--spring) forwards;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+@media (max-width: 767px) {
+  .mac-window {
+    border-radius: 0;
+    min-height: 100vh;
+  }
+  .glass-tab-btn span.tab-label {
+    display: none;
+  }
+  .glass-tab-btn.active span.tab-label {
+    display: inline;
+  }
+  .glass-tab-btn {
+    padding: 9px 13px;
+  }
 }

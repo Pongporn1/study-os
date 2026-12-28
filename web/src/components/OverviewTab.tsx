@@ -1,4 +1,3 @@
-import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
@@ -6,968 +5,805 @@ import {
   ArrowRight01Icon,
   Calendar03Icon,
   Clock01Icon,
-  CloudIcon,
   Delete02Icon,
-  GraduationScrollIcon,
-  Notification01Icon,
   PlusSignIcon,
-  RefreshIcon,
-  SentIcon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { useMemo, useState } from "react";
 
-import {
-  GlassActionButton,
-  GlassBadge,
-  GlassButton,
-  GlassButtonGroup,
-  GlassButtonGroupItem,
-  GlassCard,
-  GlassCounter,
-} from "@/components/liquid-glass";
-import {
-  createConfirm,
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogIcon,
-  GlassDialogTitle,
-} from "@/components/liquid-glass/glass-dialog";
-import { GlassInput } from "@/components/liquid-glass/glass-input";
-import { GlassSelect } from "@/components/liquid-glass/glass-select";
-import { toast } from "@/components/liquid-glass/glass-toast";
 import { studyApi } from "@/lib/api";
 import {
-  courseBadgeStyle,
   extractDatePart,
   formatThaiDateShort,
   formatThaiDateTime,
-  formatThaiDayHeading,
+  formatThaiFullDate,
   formatThaiWeekdayShort,
   sessionStatusLabel,
-  sessionStatusTone,
+  THAI_MONTHS_FULL,
 } from "@/lib/format";
 import type {
-  AgendaSessionItem,
-  AgendaTaskItem,
+  DashboardCalendarSession,
   OverviewResponse,
+  SessionStatus,
 } from "@/lib/types";
-import { OverrideSessionDialog } from "./SessionDialog";
 
 interface OverviewTabProps {
   data: OverviewResponse | null;
-  loading: boolean;
-  onChangeWeek: (weekDate?: string) => void;
+  calYear: number;
+  calMonth: number; // 0-indexed
+  selectedDate: string;
+  onChangeMonth: (year: number, month: number) => void;
+  onSelectDate: (iso: string) => void;
+  onJumpToDate: (iso: string, toastMsg?: string) => void;
+  onOpenAddSessionForDate: (iso: string) => void;
   onRefresh: () => Promise<void>;
-  onOpenAddTask: () => void;
-  onOpenAddSession: () => void;
-  onGoToTasks: () => void;
+  onToast: (msg: string) => void;
 }
+
+const SESSION_STATUSES: SessionStatus[] = [
+  "class",
+  "makeup",
+  "exam",
+  "self_study",
+  "no_class",
+];
 
 export function OverviewTab({
   data,
-  loading,
-  onChangeWeek,
+  calYear,
+  calMonth,
+  selectedDate,
+  onChangeMonth,
+  onSelectDate,
+  onJumpToDate,
+  onOpenAddSessionForDate,
   onRefresh,
-  onOpenAddTask,
-  onOpenAddSession,
-  onGoToTasks,
+  onToast,
 }: OverviewTabProps) {
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [overrideTarget, setOverrideTarget] = useState<AgendaSessionItem | null>(
-    null,
-  );
-  const [askDelete] = useState(() => createConfirm());
-  const [pendingDeleteLabel, setPendingDeleteLabel] = useState("");
-  const [opsOutput, setOpsOutput] = useState<string | null>(null);
-  const [opsMode, setOpsMode] = useState<"sync" | "drive" | "morning" | null>(
-    null,
-  );
-  const [opsBusy, setOpsBusy] = useState(false);
+  const [overrideTarget, setOverrideTarget] = useState<{
+    session: DashboardCalendarSession;
+    date: string;
+  } | null>(null);
+  const [overrideStatus, setOverrideStatus] = useState<SessionStatus>("no_class");
+  const [overrideNote, setOverrideNote] = useState("");
+  const [savingOverride, setSavingOverride] = useState(false);
 
-  const [alertTitle, setAlertTitle] = useState("");
-  const [alertMessage, setAlertMessage] = useState("");
-  const [alertChannel, setAlertChannel] = useState<"all" | "telegram" | "discord">(
-    "all",
-  );
-  const [sendingAlert, setSendingAlert] = useState(false);
+  const calendarCells = useMemo(() => {
+    const firstDay = new Date(Date.UTC(calYear, calMonth, 1));
+    const startOffset = (firstDay.getUTCDay() + 6) % 7; // Mon=0..Sun=6
+    const daysInMonth = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
+    const prevMonthDays = new Date(Date.UTC(calYear, calMonth, 0)).getUTCDate();
+    const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
 
-  const sessionsByDate = useMemo(() => {
-    const map = new Map<string, AgendaSessionItem[]>();
-    if (!data) return map;
-    const all = [
-      ...data.agenda.classes,
-      ...data.agenda.non_class_sessions,
-    ].sort((a, b) => {
-      const d = a.date.localeCompare(b.date);
-      if (d !== 0) return d;
-      const t = (a.start_time ?? "99:99").localeCompare(b.start_time ?? "99:99");
-      return t !== 0 ? t : a.course_code.localeCompare(b.course_code);
-    });
-    for (const s of all) {
-      const list = map.get(s.date) ?? [];
-      list.push(s);
-      map.set(s.date, list);
+    const cells: Array<{ iso: string; day: number; isOtherMonth: boolean }> = [];
+    for (let i = 0; i < totalCells; i += 1) {
+      let y = calYear;
+      let m = calMonth;
+      let d: number;
+      let isOtherMonth = false;
+      if (i < startOffset) {
+        d = prevMonthDays - startOffset + i + 1;
+        m = calMonth - 1;
+        if (m < 0) {
+          m = 11;
+          y -= 1;
+        }
+        isOtherMonth = true;
+      } else if (i >= startOffset + daysInMonth) {
+        d = i - (startOffset + daysInMonth) + 1;
+        m = calMonth + 1;
+        if (m > 11) {
+          m = 0;
+          y += 1;
+        }
+        isOtherMonth = true;
+      } else {
+        d = i - startOffset + 1;
+      }
+      const iso = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      cells.push({ iso, day: d, isOtherMonth });
     }
-    return map;
-  }, [data]);
-
-  const tasksByDate = useMemo(() => {
-    const map = new Map<string, AgendaTaskItem[]>();
-    if (!data) return map;
-    for (const t of data.agenda.tasks_due) {
-      const d = extractDatePart(t.due_at);
-      const list = map.get(d) ?? [];
-      list.push(t);
-      map.set(d, list);
-    }
-    return map;
-  }, [data]);
-
-  const upcomingExams = useMemo(() => {
-    if (!data) return [];
-    return data.exams.filter((e) => e.status !== "done").slice(0, 8);
-  }, [data]);
+    return cells;
+  }, [calYear, calMonth]);
 
   if (!data) {
     return (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {[0, 1, 2].map((i) => (
-          <GlassCard key={i} className="h-32 animate-pulse rounded-[28px] p-5">
-            <div className="h-3 w-24 rounded-full bg-current/15" />
-            <div className="mt-4 h-8 w-20 rounded-xl bg-current/15" />
-          </GlassCard>
-        ))}
+      <div className="space-y-5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="mac-card h-28 animate-pulse p-5" />
+          ))}
+        </div>
+        <div className="mac-card h-80 animate-pulse p-5" />
       </div>
     );
   }
 
-  const weekDays = data.week.days;
-  const visibleDays =
-    selectedDay && weekDays.includes(selectedDay) ? [selectedDay] : weekDays;
-  const weekRangeLabel = `${formatThaiDateShort(data.week.monday)} – ${formatThaiDateShort(data.week.sunday)} (${data.week.monday.slice(0, 4)})`;
+  const todayIso = data.today;
+  const calDays = data.calendar_days ?? {};
+  const selectedDayData = calDays[selectedDate] ?? { sessions: [], tasks: [] };
+  const exams = data.upcoming_exams ?? data.exams.filter((e) => e.status !== "done");
+  const nearestExam = data.kpi.nearest_exam ?? exams[0] ?? null;
+  const nextSession = data.next_session;
+  const stats = data.task_stats ?? {
+    total: data.kpi.open_tasks_count + data.kpi.done_tasks_count,
+    open: data.kpi.open_tasks_count,
+    done: data.kpi.done_tasks_count,
+    overdue: 0,
+    urgent: data.kpi.urgent_tasks_count,
+    completion_pct:
+      data.kpi.open_tasks_count + data.kpi.done_tasks_count > 0
+        ? Math.round(
+            (data.kpi.done_tasks_count /
+              (data.kpi.open_tasks_count + data.kpi.done_tasks_count)) *
+              100,
+          )
+        : 0,
+  };
 
-  const handleDeleteSession = async (session: AgendaSessionItem) => {
-    setPendingDeleteLabel(`${session.course_code} · ${session.title}`);
-    const confirmed = await askDelete();
-    if (!confirmed) return;
+  const handlePrevMonth = () => {
+    if (calMonth === 0) onChangeMonth(calYear - 1, 11);
+    else onChangeMonth(calYear, calMonth - 1);
+  };
+
+  const handleNextMonth = () => {
+    if (calMonth === 11) onChangeMonth(calYear + 1, 0);
+    else onChangeMonth(calYear, calMonth + 1);
+  };
+
+  const handleToday = () => {
+    onJumpToDate(todayIso);
+  };
+
+  const handleDeleteSession = async (session: DashboardCalendarSession) => {
+    if (!window.confirm(`ลบคาบเรียน "${session.title}" หรือไม่?`)) return;
     try {
       await studyApi.deleteSession(session.id);
-      toast.success("ลบคาบเรียนเรียบร้อย", { description: session.title });
+      onToast(`ลบคาบ "${session.title}" แล้ว`);
       await onRefresh();
     } catch (err) {
-      toast.error("ลบคาบเรียนไม่สำเร็จ", {
-        description: err instanceof Error ? err.message : String(err),
-      });
+      onToast(err instanceof Error ? err.message : "ลบคาบไม่สำเร็จ");
     }
   };
 
-  const runDryCalendarSync = async () => {
-    const res = await studyApi.syncCalendar(true);
-    const changes = (res.actions ?? []).filter((a) => a.action !== "skip");
-    const lines = [
-      `[Calendar Dry-Run] created=${res.created} updated=${res.updated} deleted=${res.deleted} skipped=${res.skipped}`,
-      ...changes.slice(0, 6).map((a) => `• [${a.action.toUpperCase()}] ${a.summary}`),
-    ];
-    if (changes.length > 6) {
-      lines.push(`… และอีก ${changes.length - 6} รายการ`);
-    }
-    setOpsOutput(lines.join("\n"));
-    setOpsMode("sync");
-    toast.info("พรีวิว Calendar Sync แล้ว", {
-      description: `สร้างใหม่ ${res.created} · อัปเดต ${res.updated}`,
-    });
-  };
-
-  const applyCalendarSync = async () => {
-    const res = await studyApi.syncCalendar(false);
-    setOpsOutput(
-      `[Calendar APPLIED] created=${res.created} updated=${res.updated} deleted=${res.deleted} skipped=${res.skipped}`,
-    );
-    setOpsMode(null);
-    toast.success("ซิงก์ Google Calendar สำเร็จ");
-  };
-
-  const runDryDrive = async () => {
-    setOpsBusy(true);
-    try {
-      const res = await studyApi.checkDrive(true);
-      const lines = [
-        `[Drive Dry-Run] folders=${res.checked_folders} new_files=${res.total_new_files}`,
-      ];
-      for (const f of res.folders ?? []) {
-        for (const file of f.new_files ?? []) {
-          lines.push(`• [${f.course_code}] ${file.name}`);
-        }
-      }
-      setOpsOutput(lines.join("\n"));
-      setOpsMode("drive");
-      toast.info("ตรวจ Drive Dry-Run แล้ว", {
-        description: `พบไฟล์ใหม่ ${res.total_new_files} ไฟล์`,
-      });
-    } catch (err) {
-      toast.error("ตรวจ Drive ไม่สำเร็จ", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setOpsBusy(false);
-    }
-  };
-
-  const applyDrive = async () => {
-    setOpsBusy(true);
-    try {
-      const res = await studyApi.checkDrive(false);
-      setOpsOutput(
-        `[Drive APPLIED] new_files=${res.total_new_files} resources=${res.resources_upserted} notifications=${res.notifications_sent}`,
-      );
-      setOpsMode(null);
-      toast.success("อัปเดตไฟล์จาก Drive สำเร็จ");
-    } catch (err) {
-      toast.error("Apply Drive ไม่สำเร็จ", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setOpsBusy(false);
-    }
-  };
-
-  const runDryMorning = async () => {
-    setOpsBusy(true);
-    try {
-      const res = await studyApi.runMorningNotify(true);
-      const preview = res.messages.map((m) => m.text).join("\n---\n");
-      const warn = res.warnings.length
-        ? `\n[Warning] ${res.warnings.join("; ")}`
-        : "";
-      setOpsOutput((preview || "ไม่มีข้อความ Morning Digest") + warn);
-      setOpsMode("morning");
-      toast.info("พรีวิว Morning Digest เรียบร้อย");
-    } catch (err) {
-      toast.error("พรีวิว Morning Digest ไม่สำเร็จ", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setOpsBusy(false);
-    }
-  };
-
-  const applyMorning = async () => {
-    setOpsBusy(true);
-    try {
-      const res = await studyApi.runMorningNotify(false);
-      setOpsOutput(
-        `[Morning Sent] sent=${res.sent_count} skipped_dup=${res.skipped_duplicate_count}`,
-      );
-      setOpsMode(null);
-      toast.success("ส่ง Morning Digest แล้ว");
-    } catch (err) {
-      toast.error("ส่ง Morning Digest ไม่สำเร็จ", {
-        description: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setOpsBusy(false);
-    }
-  };
-
-  const handleSendAlert = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitOverride = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const msg = alertMessage.trim();
-    if (!msg) return;
-    setSendingAlert(true);
+    if (!overrideTarget || !overrideNote.trim()) return;
+    setSavingOverride(true);
     try {
-      const res = await studyApi.sendCustomAlert({
-        ...(alertTitle.trim() ? { title: alertTitle.trim() } : {}),
-        message: msg,
-        channel: alertChannel,
-        dry_run: false,
+      await studyApi.overrideSession({
+        course_code: overrideTarget.session.course_code,
+        date: overrideTarget.date,
+        status: overrideStatus,
+        override_note: overrideNote.trim(),
       });
-      setOpsOutput(
-        `[Custom Alert] sent=${res.sent_count}${res.warnings.length ? `\n${res.warnings.join("; ")}` : ""}\n${res.text}`,
-      );
-      setAlertTitle("");
-      setAlertMessage("");
-      toast.success(
-        res.sent_count > 0
-          ? "ส่งข้อความแจ้งเตือนแล้ว"
-          : "พรีวิวข้อความแล้ว (ยังไม่ได้ตั้งค่า Webhook)",
-      );
+      setOverrideTarget(null);
+      onToast(`อัปเดตสถานะเป็น ${sessionStatusLabel(overrideStatus)} แล้ว`);
+      await onRefresh();
     } catch (err) {
-      toast.error("ส่งข้อความไม่สำเร็จ", {
-        description: err instanceof Error ? err.message : String(err),
-      });
+      onToast(err instanceof Error ? err.message : "อัปเดตสถานะไม่สำเร็จ");
     } finally {
-      setSendingAlert(false);
+      setSavingOverride(false);
     }
   };
-
-  const nearestExam = data.kpi.nearest_exam;
-  const nearestExamBadge = courseBadgeStyle(nearestExam?.course_code);
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Header & Week Controls */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl dark:text-white">
-            ภาพรวมสัปดาห์นี้
-          </h1>
-          <p className="mt-0.5 text-sm font-medium text-neutral-700/85 dark:text-white/70">
-            {weekRangeLabel} {loading ? "· กำลังโหลด…" : ""}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <GlassButtonGroup aria-label="เลื่อนดูสัปดาห์" size="md">
-            <GlassButtonGroupItem
-              aria-label="สัปดาห์ก่อนหน้า"
-              onClick={() => {
-                setSelectedDay(null);
-                onChangeWeek(data.week.prev_week);
-              }}
-            >
-              <HugeiconsIcon icon={ArrowLeft01Icon} />
-            </GlassButtonGroupItem>
-            <GlassButtonGroupItem
-              onClick={() => {
-                setSelectedDay(null);
-                onChangeWeek(undefined);
-              }}
-            >
-              วันนี้
-            </GlassButtonGroupItem>
-            <GlassButtonGroupItem
-              aria-label="สัปดาห์ถัดไป"
-              onClick={() => {
-                setSelectedDay(null);
-                onChangeWeek(data.week.next_week);
-              }}
-            >
-              <HugeiconsIcon icon={ArrowRight01Icon} />
-            </GlassButtonGroupItem>
-          </GlassButtonGroup>
-
-          <GlassButton
-            size="md"
-            icon={<HugeiconsIcon icon={Calendar03Icon} />}
-            iconPosition="start"
-            onClick={onOpenAddSession}
-          >
-            เพิ่มคาบ
-          </GlassButton>
-          <GlassButton
-            size="md"
-            material="tinted"
-            className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
-            icon={<HugeiconsIcon icon={PlusSignIcon} />}
-            iconPosition="start"
-            onClick={onOpenAddTask}
-          >
-            เพิ่มงาน
-          </GlassButton>
-        </div>
-      </div>
-
+    <div className="space-y-5">
       {/* 3 KPI GlassCards */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-        <GlassCard className="flex flex-col justify-between rounded-[28px] p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold tracking-wide opacity-70">
-              คาบเรียนสัปดาห์นี้
-            </span>
-            <span className="grid size-8 place-items-center rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-300">
-              <HugeiconsIcon icon={Calendar03Icon} className="size-4" />
-            </span>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-4xl font-bold tracking-tight tabular-nums">
-              <GlassCounter value={data.kpi.week_class_count} />
-            </span>
-            <span className="text-sm font-medium opacity-75">คาบ</span>
-          </div>
-          <p className="mt-1.5 text-xs font-medium opacity-70">
-            {data.kpi.week_non_class_count > 0
-              ? `งดคลาส / อ่านเอง ${data.kpi.week_non_class_count} รายการ`
-              : "ไม่มีคาบงดในสัปดาห์นี้"}
-          </p>
-        </GlassCard>
-
-        <GlassCard className="flex flex-col justify-between rounded-[28px] p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold tracking-wide opacity-70">
-              งานด่วนใน 72 ชม.
-            </span>
-            <span className="grid size-8 place-items-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300">
-              <HugeiconsIcon icon={Clock01Icon} className="size-4" />
-            </span>
-          </div>
-          <div className="mt-3 flex items-baseline justify-between gap-2">
-            <div className="flex items-baseline gap-2">
-              <span className="text-4xl font-bold tracking-tight tabular-nums">
-                <GlassCounter value={data.kpi.urgent_tasks_count} />
-              </span>
-              <span className="text-sm font-medium opacity-75">รายการ</span>
-            </div>
-            <button
-              type="button"
-              onClick={onGoToTasks}
-              className="cursor-pointer rounded-full bg-current/10 px-3 py-1 text-xs font-semibold transition-colors hover:bg-current/15"
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {/* KPI 1: Next Class */}
+        <div className="mac-card mac-card-interactive p-4 md:p-5">
+          <div
+            className="flex items-center justify-between text-xs font-medium"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <span>คาบเรียนถัดไป</span>
+            <span
+              className="flex h-7 w-7 items-center justify-center rounded-full"
+              style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
             >
-              ดูทั้งหมด ({data.kpi.open_tasks_count})
-            </button>
-          </div>
-          <p className="mt-1.5 text-xs font-medium opacity-70">
-            ทำเสร็จแล้ว {data.kpi.done_tasks_count} รายการ
-          </p>
-        </GlassCard>
-
-        <GlassCard className="relative flex flex-col justify-between rounded-[28px] p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold tracking-wide opacity-70">
-              สอบที่ใกล้ที่สุด
-            </span>
-            <span className="grid size-8 place-items-center rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300">
-              <HugeiconsIcon icon={GraduationScrollIcon} className="size-4" />
+              <HugeiconsIcon icon={Calendar03Icon} className="h-3.5 w-3.5" />
             </span>
           </div>
-          {nearestExam ? (
+          {nextSession ? (
             <>
-              <div className="mt-3 flex items-center gap-2.5">
-                {nearestExam.course_code ? (
-                  <GlassBadge
-                    className={`w-[68px] ${nearestExamBadge.bg}`}
-                    dotColor={nearestExamBadge.dot}
-                    speed={0.28}
-                  >
-                    {nearestExam.course_code}
-                  </GlassBadge>
-                ) : null}
-                {nearestExam.weight_pct !== null ? (
-                  <GlassBadge
-                    className="w-[56px] bg-rose-600 text-white"
-                    dotColor="#fecdd3"
-                    speed={0.24}
-                  >
-                    {`${nearestExam.weight_pct}%`}
-                  </GlassBadge>
-                ) : null}
+              <div className="mt-2 text-xl font-bold tracking-tight tabular-nums">
+                {nextSession.course_code} · {nextSession.start_time ?? "TBA"}
               </div>
-              <p className="mt-2 truncate text-sm font-semibold">
-                {nearestExam.title}
-              </p>
-              <p className="mt-0.5 text-xs font-medium opacity-75 tabular-nums">
-                อีก {nearestExam.days_remaining ?? 0} วัน ·{" "}
-                {nearestExam.due_at ? formatThaiDateTime(nearestExam.due_at) : ""}
-              </p>
+              <div
+                className="mt-1.5 truncate text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {formatThaiWeekdayShort(nextSession.date)}{" "}
+                {formatThaiDateShort(nextSession.date)}
+                {nextSession.room ? ` ห้อง ${nextSession.room}` : ""} ·{" "}
+                {nextSession.title}
+              </div>
             </>
           ) : (
-            <div className="mt-4">
-              <p className="text-lg font-semibold">ยังไม่มีกำหนดสอบ</p>
-              <p className="mt-1 text-xs opacity-70">ผ่อนคลายและทบทวนบทเรียนได้</p>
-            </div>
+            <>
+              <div className="mt-2 text-xl font-bold tracking-tight">
+                ไม่มีคาบถัดไป
+              </div>
+              <div
+                className="mt-1.5 text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                สัปดาห์นี้ {data.kpi.week_class_count} คาบ
+              </div>
+            </>
           )}
-        </GlassCard>
+        </div>
+
+        {/* KPI 2: Urgent Tasks <= 72h */}
+        <div className="mac-card mac-card-interactive p-4 md:p-5">
+          <div
+            className="flex items-center justify-between text-xs font-medium"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <span>งานด่วน ≤ 72 ชม.</span>
+            <span
+              className="flex h-7 w-7 items-center justify-center rounded-full"
+              style={{
+                background:
+                  stats.urgent > 0 ? "var(--warning-soft)" : "var(--success-soft)",
+                color: stats.urgent > 0 ? "var(--warning)" : "var(--success)",
+              }}
+            >
+              <HugeiconsIcon icon={Clock01Icon} className="h-3.5 w-3.5" />
+            </span>
+          </div>
+          <div
+            className="mt-2 text-xl font-bold tracking-tight tabular-nums"
+            style={{
+              color: stats.urgent > 0 ? "var(--warning)" : "var(--success)",
+            }}
+          >
+            {stats.urgent} รายการ
+          </div>
+          <div
+            className="mt-1.5 text-xs"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {stats.urgent > 0
+              ? `มีงานครบกำหนดหรือเกินกำหนด (${stats.overdue} เกินกำหนด)`
+              : "ไม่มีงานด่วนภายใน 72 ชม."}
+          </div>
+        </div>
+
+        {/* KPI 3: Task Progress */}
+        <div className="mac-card mac-card-interactive p-4 md:p-5">
+          <div
+            className="flex items-center justify-between text-xs font-medium"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <span>ความคืบหน้างาน</span>
+            <span
+              className="rounded-full px-2 py-0.5 text-xs font-bold tabular-nums"
+              style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+            >
+              {stats.completion_pct}%
+            </span>
+          </div>
+          <div className="mt-2 text-xl font-bold tracking-tight tabular-nums">
+            {stats.done} / {stats.total} เสร็จแล้ว
+          </div>
+          <div
+            className="mt-3 h-2 w-full overflow-hidden rounded-full"
+            style={{
+              background: "var(--bg-inset)",
+              border: "1px solid var(--border-outer)",
+            }}
+          >
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${Math.max(stats.completion_pct, stats.total > 0 ? 3 : 0)}%`,
+                background:
+                  "linear-gradient(90deg, #38bdf8, #0a84ff, #5e5ce6)",
+              }}
+            />
+          </div>
+        </div>
       </div>
 
-      {/* Main Split: Calendar (left 8 cols) + Exam Schedule (right 4 cols) */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Weekly Calendar GlassCard */}
-        <GlassCard className="flex flex-col gap-4 rounded-[30px] p-5 lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold tracking-tight">
-                ปฏิทินตารางเรียนรายสัปดาห์
+      {/* Monthly Calendar (7 cols) + Exams Schedule (5 cols) */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+        {/* Monthly Calendar GlassCard */}
+        <div className="mac-card p-4 md:p-5 xl:col-span-7">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <HugeiconsIcon
+                icon={Calendar03Icon}
+                className="h-4 w-4"
+                style={{ color: "var(--accent)" }}
+              />
+              <h2 className="text-base font-semibold">
+                {THAI_MONTHS_FULL[calMonth]} {calYear}
               </h2>
-              <p className="text-xs opacity-70">
-                แตะเลือกวันเพื่อโฟกัส หรือดูครบทั้ง 7 วัน
-              </p>
             </div>
-            {selectedDay ? (
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setSelectedDay(null)}
-                className="cursor-pointer rounded-full bg-current/10 px-3 py-1 text-xs font-semibold hover:bg-current/15"
+                onClick={handlePrevMonth}
+                className="mac-btn-glass flex h-8 w-8 items-center justify-center"
+                aria-label="เดือนก่อนหน้า"
               >
-                แสดงครบ 7 วัน
+                <HugeiconsIcon icon={ArrowLeft01Icon} className="h-4 w-4" />
               </button>
-            ) : null}
+              <button
+                type="button"
+                onClick={handleToday}
+                className="mac-btn-glass h-8 px-3.5 text-xs font-semibold"
+              >
+                วันนี้
+              </button>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                className="mac-btn-glass flex h-8 w-8 items-center justify-center"
+                aria-label="เดือนถัดไป"
+              >
+                <HugeiconsIcon icon={ArrowRight01Icon} className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
-          {/* 7-day interactive macOS Calendar strip */}
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-            {weekDays.map((day) => {
-              const isToday = day === data.today;
-              const isSelected = selectedDay === day;
-              const daySessions = sessionsByDate.get(day) ?? [];
-              const dayTasks = tasksByDate.get(day) ?? [];
-              const hasExam = daySessions.some((s) => s.status === "exam");
-              const hasClass = daySessions.some((s) => s.has_class);
-              const dayNum = Number(day.slice(8, 10));
+          {/* Legend */}
+          <div
+            className="mb-4 flex flex-wrap items-center gap-4 text-[11.5px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#0a84ff]" />
+              มีเรียน
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#ff453a]" />
+              สอบ
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#ffd60a]" />
+              ส่งงาน
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#8e8e93]" />
+              งด/อ่านเอง
+            </span>
+          </div>
+
+          {/* Weekday Headers (Mon–Sun) */}
+          <div
+            className="mb-2 grid grid-cols-7 text-center text-[11px] font-semibold"
+            style={{ color: "var(--text-tertiary)" }}
+          >
+            <div>จ.</div>
+            <div>อ.</div>
+            <div>พ.</div>
+            <div>พฤ.</div>
+            <div>ศ.</div>
+            <div>ส.</div>
+            <div>อา.</div>
+          </div>
+
+          {/* Calendar Grid */}
+          <div className="grid grid-cols-7 gap-1.5">
+            {calendarCells.map(({ iso, day, isOtherMonth }) => {
+              const entry = calDays[iso];
+              const dots: string[] = [];
+              if (entry) {
+                const hasClass = entry.sessions.some(
+                  (s) => s.status === "class" || s.status === "makeup",
+                );
+                const hasExam = entry.sessions.some((s) => s.status === "exam");
+                const hasOff = entry.sessions.some(
+                  (s) => s.status === "no_class" || s.status === "self_study",
+                );
+                const hasOpenTask = entry.tasks.some((t) => t.status !== "done");
+                if (hasExam) dots.push("#ff453a");
+                if (hasClass) dots.push("#0a84ff");
+                if (hasOpenTask) dots.push("#ffd60a");
+                if (hasOff) dots.push("#8e8e93");
+              }
+
+              const isToday = iso === todayIso;
+              const isSelected = iso === selectedDate;
 
               return (
                 <button
-                  key={day}
+                  key={iso}
                   type="button"
-                  onClick={() => setSelectedDay((prev) => (prev === day ? null : day))}
-                  className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl px-1 py-2.5 text-center transition-all ${
-                    isSelected
-                      ? "bg-[#007AFF] text-white shadow-sm"
-                      : isToday
-                        ? "bg-sky-500/20 text-sky-900 ring-1 ring-sky-500/40 dark:bg-sky-400/25 dark:text-sky-100"
-                        : "bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.06] dark:hover:bg-white/[0.11]"
-                  }`}
+                  onClick={() => onSelectDate(iso)}
+                  className={`cal-day relative flex h-12 flex-col items-center justify-center gap-1 text-xs md:h-14 md:text-[13px] ${
+                    isToday ? "is-today" : ""
+                  } ${isSelected ? "is-selected" : ""}`}
+                  style={
+                    isOtherMonth && !isSelected && !isToday
+                      ? { color: "var(--text-tertiary)" }
+                      : undefined
+                  }
                 >
-                  <span className="text-[11px] font-medium opacity-75">
-                    {formatThaiWeekdayShort(day)}
-                  </span>
-                  <span className="text-base font-bold tabular-nums">{dayNum}</span>
-                  <span className="flex h-2 items-center gap-1">
-                    {hasExam ? (
-                      <span className="size-1.5 rounded-full bg-rose-500" />
-                    ) : null}
-                    {hasClass ? (
+                  <span className="tabular-nums">{day}</span>
+                  <span className="flex h-1.5 items-center gap-1">
+                    {dots.slice(0, 3).map((color, idx) => (
                       <span
-                        className={`size-1.5 rounded-full ${isSelected ? "bg-white" : "bg-sky-500"}`}
+                        key={idx}
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: color }}
                       />
-                    ) : null}
-                    {dayTasks.length > 0 ? (
-                      <span className="size-1.5 rounded-full bg-amber-500" />
-                    ) : null}
+                    ))}
                   </span>
                 </button>
               );
             })}
           </div>
 
-          {/* Day-by-day rows */}
-          <div className="flex flex-col gap-3">
-            {visibleDays.map((day) => {
-              const isToday = day === data.today;
-              const daySessions = sessionsByDate.get(day) ?? [];
-              const dayTasks = tasksByDate.get(day) ?? [];
-
-              return (
-                <div
-                  key={day}
-                  className={`rounded-2xl border p-3.5 transition-colors ${
-                    isToday
-                      ? "border-sky-500/35 bg-sky-500/[0.08] dark:border-sky-400/30 dark:bg-sky-400/[0.08]"
-                      : "border-black/[0.07] bg-white/40 dark:border-white/[0.09] dark:bg-white/[0.04]"
-                  }`}
-                >
-                  <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold">
-                        {formatThaiDayHeading(day)}
-                      </span>
-                      <span className="font-mono text-xs opacity-55">{day}</span>
-                    </div>
-                    {isToday ? (
-                      <span className="rounded-full bg-[#007AFF] px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                        วันนี้
-                      </span>
-                    ) : daySessions.some((s) => s.has_class) ? (
-                      <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-200">
-                        มีเรียน
-                      </span>
-                    ) : daySessions.length > 0 ? (
-                      <span className="rounded-full bg-neutral-500/15 px-2.5 py-0.5 text-[11px] font-semibold opacity-75">
-                        งด / อ่านเอง
-                      </span>
-                    ) : (
-                      <span className="text-xs opacity-45">ว่าง</span>
-                    )}
-                  </div>
-
-                  {daySessions.length === 0 && dayTasks.length === 0 ? (
-                    <p className="text-xs opacity-55">ไม่มีคาบเรียนหรืองานครบกำหนด</p>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {daySessions.map((s) => {
-                        const tone = sessionStatusTone(s.status);
-                        const timeLabel =
-                          s.start_time && s.end_time
-                            ? `${s.start_time}–${s.end_time}`
-                            : "TBA";
-
-                        return (
-                          <div
-                            key={s.id}
-                            className="flex items-start gap-3 rounded-xl bg-white/55 p-3 ring-1 ring-black/[0.05] dark:bg-black/20 dark:ring-white/[0.07]"
-                          >
-                            <span
-                              aria-hidden
-                              className={`mt-1 h-9 w-1 shrink-0 rounded-full ${tone.bar}`}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-mono text-xs font-semibold tabular-nums opacity-75">
-                                  {timeLabel}
-                                </span>
-                                <span
-                                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${tone.pill}`}
-                                >
-                                  {sessionStatusLabel(s.status)}
-                                </span>
-                                <span className="font-mono text-xs font-bold">
-                                  {s.course_code}
-                                </span>
-                                {s.room ? (
-                                  <span className="rounded-full bg-current/8 px-2 py-0.5 text-[11px] font-medium opacity-75">
-                                    ห้อง {s.room}
-                                  </span>
-                                ) : null}
-                              </div>
-                              <p className="mt-1 text-sm font-semibold leading-snug">
-                                {s.title}
-                              </p>
-                              {s.readings ? (
-                                <p className="mt-0.5 text-xs opacity-70">
-                                  เอกสาร: {s.readings}
-                                </p>
-                              ) : null}
-                              {s.override_note ? (
-                                <p className="mt-0.5 text-xs opacity-70">
-                                  หมายเหตุ: {s.override_note}
-                                </p>
-                              ) : null}
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => setOverrideTarget(s)}
-                                aria-label={`เปลี่ยนสถานะ ${s.title}`}
-                                title="เปลี่ยนสถานะคาบ"
-                                className="grid size-8 cursor-pointer place-items-center rounded-full bg-current/6 opacity-75 transition-colors hover:bg-current/12 hover:opacity-100"
-                              >
-                                <HugeiconsIcon
-                                  icon={SlidersHorizontalIcon}
-                                  className="size-4"
-                                />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteSession(s)}
-                                aria-label={`ลบคาบ ${s.title}`}
-                                title="ลบคาบ"
-                                className="grid size-8 cursor-pointer place-items-center rounded-full bg-current/6 opacity-75 transition-colors hover:bg-rose-500/20 hover:text-rose-600 hover:opacity-100 dark:hover:text-rose-300"
-                              >
-                                <HugeiconsIcon
-                                  icon={Delete02Icon}
-                                  className="size-4"
-                                />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {dayTasks.map((t) => (
-                        <div
-                          key={t.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs ring-1 ring-amber-500/20 dark:bg-amber-400/10"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <HugeiconsIcon
-                              icon={Clock01Icon}
-                              className="size-3.5 shrink-0 text-amber-600 dark:text-amber-300"
-                            />
-                            {t.course_code ? (
-                              <span className="font-mono font-bold">
-                                {t.course_code}
-                              </span>
-                            ) : null}
-                            <span className="truncate font-semibold">{t.title}</span>
-                            {t.weight_pct !== null ? (
-                              <span className="opacity-70 tabular-nums">
-                                ({t.weight_pct}%)
-                              </span>
-                            ) : null}
-                          </div>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              t.status === "done"
-                                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-200"
-                                : t.is_overdue
-                                  ? "bg-rose-500/20 text-rose-700 dark:text-rose-200"
-                                  : "bg-amber-500/20 text-amber-800 dark:text-amber-200"
-                            }`}
-                          >
-                            {t.status === "done"
-                              ? "เสร็จแล้ว"
-                              : t.is_overdue
-                                ? "เกินกำหนด"
-                                : `ส่ง ${t.due_at.slice(11, 16)}`}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </GlassCard>
-
-        {/* Right Column: Exam Schedule GlassCard + Quick Sync/Notify */}
-        <div className="flex flex-col gap-4 lg:col-span-4">
-          <GlassCard className="flex flex-col gap-3.5 rounded-[30px] p-5">
-            <div className="flex items-center justify-between gap-2">
+          {/* Selected Day Agenda */}
+          <div
+            className="mt-5 border-t pt-4"
+            style={{ borderColor: "var(--border-outer)" }}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-semibold tracking-tight">
-                  ตารางสอบ
-                </h2>
-                <p className="text-xs opacity-70">
-                  รหัสวิชา น้ำหนักคะแนน และวันนับถอยหลัง
-                </p>
+                <div className="text-sm font-semibold">
+                  {formatThaiFullDate(selectedDate)}
+                </div>
+                <div
+                  className="font-mono text-[11px]"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  {selectedDate}
+                </div>
               </div>
-              <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-700 tabular-nums dark:text-rose-200">
-                {upcomingExams.length} วิชา
-              </span>
+              <button
+                type="button"
+                onClick={() => onOpenAddSessionForDate(selectedDate)}
+                className="mac-btn-glass flex items-center gap-1 px-3 py-1.5 text-xs font-medium"
+              >
+                <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
+                <span>เพิ่มคาบวันนี้</span>
+              </button>
             </div>
 
-            {upcomingExams.length === 0 ? (
-              <p className="rounded-2xl bg-current/5 p-4 text-xs opacity-70">
-                ยังไม่มีตารางสอบที่กำลังจะถึง
-              </p>
+            {selectedDayData.sessions.length === 0 &&
+            selectedDayData.tasks.length === 0 ? (
+              <div
+                className="rounded-2xl py-4 text-center text-xs"
+                style={{
+                  background: "var(--bg-inset)",
+                  color: "var(--text-tertiary)",
+                }}
+              >
+                ไม่มีคาบเรียนหรืองานครบกำหนดในวันนี้
+              </div>
             ) : (
-              <ul className="flex flex-col gap-2.5">
-                {upcomingExams.map((exam) => {
-                  const style = courseBadgeStyle(exam.course_code);
+              <div className="space-y-2">
+                {selectedDayData.sessions.map((s) => {
+                  const isExam = s.status === "exam";
+                  const isClass = s.status === "class" || s.status === "makeup";
+                  const badgeColor = isExam
+                    ? "var(--danger)"
+                    : isClass
+                      ? "var(--accent)"
+                      : "var(--text-secondary)";
+                  const badgeBg = isExam
+                    ? "var(--danger-soft)"
+                    : isClass
+                      ? "var(--accent-soft)"
+                      : "var(--bg-inset)";
+                  const timeStr =
+                    s.start_time && s.end_time
+                      ? `${s.start_time}–${s.end_time}`
+                      : s.start_time ?? "TBA";
+
                   return (
-                    <li
-                      key={exam.id}
-                      className="relative flex flex-col gap-1.5 rounded-2xl border border-black/[0.06] bg-white/45 p-3.5 dark:border-white/[0.08] dark:bg-white/[0.04]"
+                    <div
+                      key={s.id}
+                      className="flex items-start justify-between gap-3 rounded-2xl p-3.5"
+                      style={{
+                        background: "var(--bg-inset)",
+                        border: "1px solid var(--border-subtle)",
+                      }}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          {exam.course_code ? (
-                            <GlassBadge
-                              className={`w-[68px] ${style.bg}`}
-                              dotColor={style.dot}
-                              speed={0.25}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                            style={{ background: badgeBg, color: badgeColor }}
+                          >
+                            {s.course_code}
+                          </span>
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+                            style={{
+                              background: "var(--bg-card)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            {sessionStatusLabel(s.status)}
+                          </span>
+                          <span
+                            className="font-mono text-xs tabular-nums"
+                            style={{ color: "var(--text-tertiary)" }}
+                          >
+                            {timeStr}
+                          </span>
+                          {s.room ? (
+                            <span
+                              className="text-[11px]"
+                              style={{ color: "var(--text-tertiary)" }}
                             >
-                              {exam.course_code}
-                            </GlassBadge>
-                          ) : null}
-                          {exam.weight_pct !== null ? (
-                            <GlassBadge
-                              className="w-[54px] bg-rose-600 text-white"
-                              dotColor="#fecdd3"
-                              speed={0.22}
-                            >
-                              {`${exam.weight_pct}%`}
-                            </GlassBadge>
+                              ห้อง {s.room}
+                            </span>
                           ) : null}
                         </div>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                            exam.is_overdue
-                              ? "bg-rose-500/20 text-rose-700 dark:text-rose-200"
-                              : "bg-current/8 opacity-80"
-                          }`}
-                        >
-                          {exam.is_overdue
-                            ? "ผ่านแล้ว"
-                            : exam.days_remaining !== null
-                              ? `อีก ${exam.days_remaining} วัน`
-                              : "TBA"}
-                        </span>
+                        <div className="mt-1 text-[13px] font-medium">
+                          {s.title}
+                        </div>
+                        {s.override_note ? (
+                          <div
+                            className="mt-0.5 text-[11.5px]"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {s.override_note}
+                          </div>
+                        ) : null}
                       </div>
-                      <p className="text-sm font-semibold leading-snug">
-                        {exam.title}
-                      </p>
-                      <p className="text-xs opacity-70 tabular-nums">
-                        {exam.due_at ? formatThaiDateTime(exam.due_at) : "ยังไม่ระบุเวลา"}
-                      </p>
-                      {exam.notes ? (
-                        <p className="text-xs opacity-65">{exam.notes}</p>
-                      ) : null}
-                    </li>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOverrideTarget({ session: s, date: selectedDate });
+                            setOverrideStatus(s.status);
+                            setOverrideNote(s.override_note ?? "");
+                          }}
+                          title="เปลี่ยนสถานะคาบ"
+                          aria-label={`เปลี่ยนสถานะ ${s.title}`}
+                          className="mac-btn-glass flex h-7 w-7 items-center justify-center"
+                        >
+                          <HugeiconsIcon
+                            icon={SlidersHorizontalIcon}
+                            className="h-3.5 w-3.5"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteSession(s)}
+                          title="ลบคาบ"
+                          aria-label={`ลบคาบ ${s.title}`}
+                          className="mac-btn-glass flex h-7 w-7 items-center justify-center"
+                        >
+                          <HugeiconsIcon
+                            icon={Delete02Icon}
+                            className="h-3.5 w-3.5"
+                          />
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
-              </ul>
-            )}
-          </GlassCard>
 
-          {/* Sync, Drive & Custom Alert Control Panel */}
-          <section className="flex flex-col gap-3.5 rounded-[30px] border border-white/45 bg-white/55 p-5 backdrop-blur-xl dark:border-white/12 dark:bg-neutral-900/55">
+                {selectedDayData.tasks.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl p-3.5"
+                    style={{
+                      background: "var(--warning-soft)",
+                      border: "1px solid rgba(255,214,10,0.28)",
+                    }}
+                  >
+                    <div className="min-w-0 text-[13px] font-medium">
+                      {t.course_code ? `[ส่งงาน ${t.course_code}] ` : ""}
+                      {t.title}
+                      {t.weight_pct !== null ? ` (${t.weight_pct}%)` : ""}
+                    </div>
+                    <span
+                      className="shrink-0 text-[11px] font-semibold"
+                      style={{
+                        color:
+                          t.status === "done"
+                            ? "var(--success)"
+                            : "var(--warning)",
+                      }}
+                    >
+                      {t.status === "done" ? "เสร็จแล้ว" : `ส่ง ${t.due_time}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Exams Schedule GlassCard */}
+        <div className="mac-card p-4 md:p-5 xl:col-span-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <HugeiconsIcon
-                icon={RefreshIcon}
-                className="size-4 text-sky-600 dark:text-sky-300"
+                icon={Alert02Icon}
+                className="h-4 w-4"
+                style={{ color: "var(--danger)" }}
               />
-              <h2 className="text-sm font-semibold tracking-tight text-neutral-950 dark:text-white">
-                ซิงก์ปฏิทิน · ตรวจ Drive · แจ้งเตือน
+              <h2 className="text-base font-semibold">
+                ตารางสอบ ({exams.length})
               </h2>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <GlassActionButton
-                size="md"
-                material="tinted"
-                className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
-                pendingLabel="กำลังซิงก์"
-                successLabel="พรีวิวแล้ว"
-                errorLabel="ลองอีกครั้ง"
-                resetAfter={2600}
-                onAction={runDryCalendarSync}
-                onActionError={(err) =>
-                  toast.error("Calendar Sync ไม่สำเร็จ", {
-                    description: err instanceof Error ? err.message : String(err),
-                  })
-                }
+            {nearestExam ? (
+              <span
+                className="rounded-full px-2.5 py-1 text-[11px] font-medium tabular-nums"
+                style={{ background: "var(--danger-soft)", color: "var(--danger)" }}
               >
-                Sync Calendar (Dry-Run)
-              </GlassActionButton>
-
-              <GlassButton
-                size="md"
-                disabled={opsBusy}
-                icon={<HugeiconsIcon icon={CloudIcon} />}
-                iconPosition="start"
-                onClick={() => void runDryDrive()}
-              >
-                ตรวจ Drive
-              </GlassButton>
-
-              <GlassButton
-                size="md"
-                disabled={opsBusy}
-                icon={<HugeiconsIcon icon={Notification01Icon} />}
-                iconPosition="start"
-                onClick={() => void runDryMorning()}
-              >
-                Morning Digest
-              </GlassButton>
-            </div>
-
-            {opsMode ? (
-              <div className="flex items-center gap-2 pt-1">
-                <GlassButton
-                  size="sm"
-                  material="tinted"
-                  disabled={opsBusy}
-                  className="bg-emerald-600 text-white"
-                  onClick={() => {
-                    if (opsMode === "sync") void applyCalendarSync();
-                    else if (opsMode === "drive") void applyDrive();
-                    else void applyMorning();
-                  }}
-                >
-                  {opsMode === "sync"
-                    ? "ยืนยัน Apply Calendar"
-                    : opsMode === "drive"
-                      ? "ยืนยัน Apply Drive"
-                      : "ยืนยันส่ง Morning Digest"}
-                </GlassButton>
-              </div>
+                ใกล้สุด: {nearestExam.course_code ?? "สอบ"} อีก{" "}
+                {Math.max(0, nearestExam.days_remaining ?? 0)} วัน
+              </span>
             ) : null}
+          </div>
 
-            {opsOutput ? (
-              <pre className="max-h-44 overflow-auto rounded-2xl bg-neutral-950/85 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-sky-100">
-                {opsOutput}
-              </pre>
-            ) : null}
-
-            <form
-              onSubmit={handleSendAlert}
-              className="mt-1 flex flex-col gap-3 border-t border-black/10 pt-3.5 dark:border-white/10"
+          {exams.length === 0 ? (
+            <div
+              className="rounded-2xl py-8 text-center text-xs"
+              style={{
+                background: "var(--bg-inset)",
+                color: "var(--text-tertiary)",
+              }}
             >
-              <p className="text-xs font-semibold text-neutral-800 dark:text-white/80">
-                ส่งข้อความด่วนเข้า Telegram / Discord
-              </p>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <Field name="alert_title" className="flex flex-col gap-1">
-                  <FieldLabel className="text-[11px] font-medium opacity-70">
-                    หัวข้อ (ไม่บังคับ)
-                  </FieldLabel>
-                  <GlassInput
-                    size="md"
-                    placeholder="เตือนส่งงานคืนนี้"
-                    value={alertTitle}
-                    onValueChange={setAlertTitle}
-                    className="w-full"
-                  />
-                </Field>
-                <GlassSelect
-                  label="ช่องทาง"
-                  options={[
-                    { value: "all", label: "ทุกช่องทาง" },
-                    { value: "discord", label: "Discord" },
-                    { value: "telegram", label: "Telegram" },
-                  ]}
-                  value={alertChannel}
-                  onValueChange={(v) => {
-                    if (v === "all" || v === "discord" || v === "telegram") {
-                      setAlertChannel(v);
-                    }
-                  }}
-                  className="w-full"
-                />
-              </div>
-              <Field name="alert_message" className="flex flex-col gap-1">
-                <FieldLabel className="text-[11px] font-medium opacity-70">
-                  ข้อความ
-                </FieldLabel>
-                <GlassInput
-                  size="md"
-                  required
-                  placeholder="พิมพ์ข้อความแจ้งเตือน..."
-                  value={alertMessage}
-                  onValueChange={setAlertMessage}
-                  className="w-full"
-                />
-              </Field>
-              <div className="flex justify-end">
-                <GlassButton
-                  type="submit"
-                  size="md"
-                  disabled={sendingAlert || !alertMessage.trim()}
-                  material="tinted"
-                  className="bg-neutral-900 text-white dark:bg-white dark:text-neutral-950"
-                  icon={<HugeiconsIcon icon={SentIcon} />}
-                  iconPosition="start"
-                >
-                  {sendingAlert ? "กำลังส่ง…" : "ส่งแจ้งเตือน"}
-                </GlassButton>
-              </div>
-            </form>
-          </section>
+              ยังไม่มีตารางสอบที่กำลังจะถึง
+            </div>
+          ) : (
+            <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
+              {exams.map((ex) => {
+                const examDate = ex.due_at ? extractDatePart(ex.due_at) : null;
+                return (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    onClick={() => {
+                      if (!examDate) return;
+                      onJumpToDate(
+                        examDate,
+                        `เปิดปฏิทินไปยัง ${formatThaiFullDate(examDate)}`,
+                      );
+                    }}
+                    className="w-full cursor-pointer rounded-2xl p-3.5 text-left transition-transform hover:scale-[1.01]"
+                    style={{
+                      background: "var(--bg-inset)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {ex.course_code ? (
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              background: "var(--danger-soft)",
+                              color: "var(--danger)",
+                            }}
+                          >
+                            {ex.course_code}
+                          </span>
+                        ) : null}
+                        {ex.weight_pct !== null ? (
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                            style={{
+                              background: "var(--bg-card)",
+                              color: "var(--text-secondary)",
+                              border: "1px solid var(--border-subtle)",
+                            }}
+                          >
+                            {ex.weight_pct}%
+                          </span>
+                        ) : null}
+                      </div>
+                      <span
+                        className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+                        style={{
+                          background: ex.is_overdue
+                            ? "var(--danger-soft)"
+                            : "var(--accent-soft)",
+                          color: ex.is_overdue ? "var(--danger)" : "var(--accent)",
+                        }}
+                      >
+                        {ex.is_overdue
+                          ? "ผ่านแล้ว"
+                          : `อีก ${ex.days_remaining ?? 0} วัน`}
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[13.5px] leading-snug font-semibold">
+                      {ex.title}
+                    </div>
+                    <div
+                      className="mt-1 text-[11.5px] leading-relaxed"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {ex.due_at ? formatThaiDateTime(ex.due_at) : "TBA"}
+                      {ex.notes ? ` · ${ex.notes}` : ""}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Override Session Dialog */}
-      <OverrideSessionDialog
-        session={overrideTarget}
-        onOpenChange={(open) => {
-          if (!open) setOverrideTarget(null);
-        }}
-        onSaved={onRefresh}
-      />
-
-      {/* Delete Session Confirm Alert Dialog */}
-      <GlassDialog alert controller={askDelete.controller}>
-        <GlassDialogContent>
-          <GlassDialogIcon>
-            <HugeiconsIcon icon={Alert02Icon} />
-          </GlassDialogIcon>
-          <GlassDialogTitle>ลบคาบเรียนนี้หรือไม่?</GlassDialogTitle>
-          <GlassDialogDescription>
-            {pendingDeleteLabel} จะถูกลบออกจากตารางเรียนอย่างถาวร
-          </GlassDialogDescription>
-          <GlassDialogFooter>
-            <GlassDialogClose>ยกเลิก</GlassDialogClose>
-            <GlassDialogClose variant="solid" value="confirm">
-              ลบคาบเรียน
-            </GlassDialogClose>
-          </GlassDialogFooter>
-        </GlassDialogContent>
-      </GlassDialog>
+      {/* Override Session Modal */}
+      {overrideTarget ? (
+        <div
+          className="mac-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setOverrideTarget(null);
+          }}
+        >
+          <div className="glass-dialog-panel w-full max-w-md p-5 md:p-6">
+            <h3 className="text-base font-bold">เปลี่ยนสถานะคาบเรียน</h3>
+            <p
+              className="mt-1 text-xs"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {overrideTarget.session.course_code} · {overrideTarget.date} —{" "}
+              {overrideTarget.session.title}
+            </p>
+            <form onSubmit={handleSubmitOverride} className="mt-4 space-y-3.5">
+              <div>
+                <label
+                  className="mb-1.5 block text-xs font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  สถานะใหม่
+                </label>
+                <select
+                  value={overrideStatus}
+                  onChange={(e) =>
+                    setOverrideStatus(e.target.value as SessionStatus)
+                  }
+                  className="mac-input w-full px-3 py-2 text-sm"
+                >
+                  {SESSION_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {sessionStatusLabel(st)} ({st})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  className="mb-1.5 block text-xs font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  เหตุผล / หมายเหตุ
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={overrideNote}
+                  onChange={(e) => setOverrideNote(e.target.value)}
+                  placeholder="เช่น อาจารย์แจ้งงดคลาส หรือ ชดเชย"
+                  className="mac-input w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setOverrideTarget(null)}
+                  className="mac-btn-glass px-4 py-2 text-xs font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingOverride}
+                  className="mac-btn-primary px-5 py-2 text-xs font-semibold"
+                >
+                  {savingOverride ? "กำลังบันทึก…" : "บันทึกสถานะ"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

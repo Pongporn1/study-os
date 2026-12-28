@@ -36,6 +36,7 @@ const REAL_SESSION_STATUSES = new Set<SessionStatus>([
 ]);
 
 export interface DashboardCalendarSession {
+  id: string;
   course_code: string;
   title: string;
   status: SessionStatus;
@@ -333,6 +334,7 @@ export async function getDashboardOverview(
   for (const s of allSessionRows) {
     const c = courseByCode.get(s.course_code);
     ensureCalDay(s.date).sessions.push({
+      id: s.id,
       course_code: s.course_code,
       title: s.title,
       status: s.status,

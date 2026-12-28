@@ -75,6 +75,46 @@ export interface AgendaResult {
   tasks_due: AgendaTaskItem[];
 }
 
+export interface DashboardCalendarSession {
+  id: string;
+  course_code: string;
+  title: string;
+  status: SessionStatus;
+  start_time: string | null;
+  end_time: string | null;
+  room: string | null;
+  override_note: string | null;
+}
+
+export interface DashboardCalendarTask {
+  id: string;
+  course_code: string | null;
+  title: string;
+  type: TaskType;
+  status: TaskStatus;
+  due_time: string;
+  weight_pct: number | null;
+  is_overdue: boolean;
+}
+
+export interface DashboardCalendarDay {
+  sessions: DashboardCalendarSession[];
+  tasks: DashboardCalendarTask[];
+}
+
+export interface DashboardNextSession {
+  id: string;
+  course_code: string;
+  course_name: string;
+  room: string | null;
+  date: string;
+  start_time: string | null;
+  end_time: string | null;
+  title: string;
+  status: SessionStatus;
+  is_today: boolean;
+}
+
 export interface TaskOverviewItem {
   id: string;
   course_code: string | null;
@@ -104,8 +144,13 @@ export interface CourseListItem {
   drive_url: string | null;
   mine_book_path: string | null;
   updated_at: string;
-  sessions_count: number;
+  sessions_count?: number;
+  total_sessions?: number;
+  remaining_sessions?: number;
   open_tasks_count: number;
+  done_tasks_count?: number;
+  total_tasks_count?: number;
+  completion_pct?: number;
 }
 
 export interface ProjectWithOpenTasks {
@@ -182,14 +227,38 @@ export interface AuthStatusResponse {
   timezone: string;
 }
 
+export interface DashboardSyncTelemetry {
+  calendar_synced_count: number;
+  last_calendar_sync_at: string | null;
+  drive_watch_count: number;
+  last_drive_check_at: string | null;
+  notifications_sent_count: number;
+  last_notification_at: string | null;
+}
+
 export interface OverviewResponse {
   timezone: string;
   as_of: string;
   today: string;
+  now_time: string;
   week: BangkokWeekRange;
   agenda: AgendaResult;
+  calendar_days: Record<string, DashboardCalendarDay>;
+  next_session: DashboardNextSession | null;
   courses: CourseListItem[];
+  projects: ProjectWithOpenTasks[];
+  all_tasks: TaskOverviewItem[];
   exams: TaskOverviewItem[];
+  upcoming_exams: TaskOverviewItem[];
+  task_stats: {
+    total: number;
+    open: number;
+    done: number;
+    overdue: number;
+    urgent: number;
+    completion_pct: number;
+  };
+  sync_telemetry: DashboardSyncTelemetry;
   kpi: {
     week_class_count: number;
     week_non_class_count: number;

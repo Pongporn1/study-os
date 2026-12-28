@@ -5,7 +5,6 @@ import type { StudyOsDb } from "../db/client.js";
 import { courses, ingestProposals } from "../db/schema.js";
 import {
   deleteSession,
-  getAgenda,
   overrideSession,
   upsertSession,
 } from "../core/agenda.js";
@@ -36,7 +35,6 @@ import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
   formatBangkokIso,
-  getBangkokWeekRange,
   todayBangkokDate,
 } from "../core/time.js";
 import {
@@ -597,51 +595,40 @@ export async function handleWebRequest(
         if (pathname === "/api/overview") {
           const rawWeek = url.searchParams.get("week");
           const anchorDate = rawWeek ? dateStringSchema.parse(rawWeek) : today;
-          const week = getBangkokWeekRange(anchorDate);
-          const [agenda, courseList, allTasks, pendingProposals] =
-            await Promise.all([
-              getAgenda(
-                options.db,
-                { from: week.monday, to: week.sunday },
-                { now },
-              ),
-              listCourses(options.db),
-              listAllTasks(options.db, {}, { now }),
-              listProposalsSummary(options.db, {
-                status: "pending",
-                limit: 100,
-              }),
-            ]);
-
-          const URGENT_WINDOW_MS = 72 * 60 * 60 * 1000;
-          const openTasks = allTasks.filter((t) => t.status !== "done");
-          const doneTasks = allTasks.filter((t) => t.status === "done");
-          const urgentTasksCount = openTasks.filter(
-            (t) =>
-              t.is_overdue ||
-              (t.ms_remaining !== null && t.ms_remaining <= URGENT_WINDOW_MS),
-          ).length;
-          const exams = allTasks.filter((t) => t.type === "exam");
+          const overview = await getDashboardOverview(
+            options.db,
+            { anchorDate },
+            { now },
+          );
+          const exams = overview.all_tasks.filter((t) => t.type === "exam");
           const nearestExam =
-            exams.find(
-              (t) => t.status !== "done" && t.due_at !== null && !t.is_overdue,
-            ) ?? null;
+            overview.upcoming_exams.find((t) => !t.is_overdue) ??
+            overview.upcoming_exams[0] ??
+            null;
 
           return createJsonResponse(200, {
             timezone,
             as_of: asOf,
-            today,
-            week,
-            agenda,
-            courses: courseList.courses,
+            today: overview.today,
+            now_time: overview.now_time,
+            week: overview.week,
+            agenda: overview.agenda,
+            calendar_days: overview.calendar_days,
+            next_session: overview.next_session,
+            courses: overview.courses,
+            projects: overview.projects,
+            all_tasks: overview.all_tasks,
             exams,
+            upcoming_exams: overview.upcoming_exams,
+            task_stats: overview.task_stats,
+            sync_telemetry: overview.sync_telemetry,
             kpi: {
-              week_class_count: agenda.summary.class_count,
-              week_non_class_count: agenda.summary.non_class_count,
-              urgent_tasks_count: urgentTasksCount,
-              open_tasks_count: openTasks.length,
-              done_tasks_count: doneTasks.length,
-              pending_proposals_count: pendingProposals.count,
+              week_class_count: overview.agenda.summary.class_count,
+              week_non_class_count: overview.agenda.summary.non_class_count,
+              urgent_tasks_count: overview.task_stats.urgent,
+              open_tasks_count: overview.task_stats.open,
+              done_tasks_count: overview.task_stats.done,
+              pending_proposals_count: overview.pending_proposals_count,
               nearest_exam: nearestExam,
             },
           });

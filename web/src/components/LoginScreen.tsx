@@ -1,11 +1,14 @@
-import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { LockIcon, Moon02Icon, Sun03Icon } from "@hugeicons/core-free-icons";
+import {
+  ArrowRight01Icon,
+  GraduationScrollIcon,
+  LockIcon,
+  Moon02Icon,
+  Sun03Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
 import { useState } from "react";
 
-import { GlassActionButton, GlassButton, GlassCard } from "@/components/liquid-glass";
-import { GlassInput, GlassInputError } from "@/components/liquid-glass/glass-input";
-import { toast } from "@/components/liquid-glass/glass-toast";
 import { studyApi } from "@/lib/api";
 
 interface LoginScreenProps {
@@ -22,122 +25,140 @@ export function LoginScreen({
   onAuthenticated,
 }: LoginScreenProps) {
   const [token, setToken] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [resetKey, setResetKey] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [status, setStatus] = useState<"idle" | "saving" | "done">("idle");
 
-  const handleUnlock = async () => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
     const trimmed = token.trim();
     if (!trimmed) {
-      setErrorMessage("กรุณากรอก MCP_AUTH_TOKEN");
-      throw new Error("กรุณากรอก MCP_AUTH_TOKEN");
+      setErrorMsg("กรุณากรอก MCP_AUTH_TOKEN");
+      return;
     }
-    setErrorMessage(null);
-    await studyApi.login(trimmed);
-    toast.success("ปลดล็อก StudyOS เรียบร้อย");
+    setErrorMsg(null);
+    setStatus("saving");
+    try {
+      await studyApi.login(trimmed);
+      setStatus("done");
+      window.setTimeout(() => {
+        onAuthenticated();
+      }, 260);
+    } catch (err) {
+      setStatus("idle");
+      setErrorMsg(
+        err instanceof Error ? err.message : "โทเค็นไม่ถูกต้อง กรุณาลองใหม่",
+      );
+    }
   };
 
   return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-12">
-      <div className="fixed top-4 right-4 z-20">
-        <GlassButton
-          size="md"
-          aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
-          className="w-10 !px-0"
-          onClick={onToggleTheme}
-        >
-          <HugeiconsIcon icon={isDark ? Sun03Icon : Moon02Icon} />
-        </GlassButton>
-      </div>
+    <div className="relative z-10 flex min-h-[calc(100vh-3rem)] items-center justify-center p-4">
+      <button
+        type="button"
+        onClick={onToggleTheme}
+        aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
+        className="mac-btn-glass fixed top-5 right-5 z-20 flex h-9 w-9 items-center justify-center"
+      >
+        <HugeiconsIcon icon={isDark ? Sun03Icon : Moon02Icon} className="h-4 w-4" />
+      </button>
 
-      <div className="mb-6 flex flex-col items-center text-center">
-        <div className="mb-4 overflow-hidden rounded-[24px] shadow-xl ring-1 ring-white/40">
-          <img
-            src="/apple-touch-icon.png"
-            alt="StudyOS"
-            width={76}
-            height={76}
-            className="block size-[76px]"
-          />
+      <div className="mac-window w-full max-w-md p-6 md:p-7">
+        {/* macOS Traffic Lights */}
+        <div className="mb-6 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="h-3 w-3 rounded-full bg-[#ff5f57]" />
+            <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
+            <span className="h-3 w-3 rounded-full bg-[#28c840]" />
+          </div>
+          <span
+            className="rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+            style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+          >
+            Liquid Glass
+          </span>
         </div>
-        <h1 className="text-3xl font-bold tracking-tight text-neutral-950 dark:text-white">
-          StudyOS
-        </h1>
-        <p className="mt-1 text-sm font-medium text-neutral-700/85 dark:text-white/70">
-          Personal Academic &amp; Project OS · {todayLabel}
-        </p>
-      </div>
 
-      <GlassCard className="w-full max-w-md rounded-[32px] p-6 sm:p-7">
-        <div className="mb-5">
-          <h2 className="text-lg font-semibold tracking-tight text-neutral-950 dark:text-white">
-            ปลดล็อกพื้นที่ทำงาน
-          </h2>
-          <p className="mt-1 text-sm text-neutral-700/80 dark:text-white/65">
-            ใช้ <code className="font-mono text-xs">MCP_AUTH_TOKEN</code> เพื่อสร้าง Session Cookie แบบปลอดภัย
+        <div className="mb-6 flex flex-col items-center text-center">
+          <div
+            className="mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl text-white"
+            style={{
+              background: "linear-gradient(145deg, #38bdf8, #0a84ff 52%, #5e5ce6)",
+              boxShadow:
+                "0 12px 26px rgba(10, 132, 255, 0.42), inset 0 1px 0 rgba(255,255,255,0.45)",
+            }}
+          >
+            <HugeiconsIcon icon={GraduationScrollIcon} className="h-7 w-7" />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight">StudyOS</h1>
+          <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+            Bangkok (+07) · {todayLabel}
           </p>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-          }}
-          className="flex flex-col gap-5"
-        >
-          <Field name="token" invalid={Boolean(errorMessage)} className="relative flex flex-col gap-2">
-            <FieldLabel className="px-1 text-xs font-semibold tracking-wide text-neutral-800 uppercase dark:text-white/80">
-              MCP_AUTH_TOKEN
-            </FieldLabel>
-            <GlassInput
-              size="lg"
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="กรอกโทเค็นของคุณ..."
-              clearLabel="ล้างโทเค็น"
-              start={<HugeiconsIcon icon={LockIcon} />}
-              value={token}
-              onValueChange={(next) => {
-                setToken(next);
-                if (errorMessage) setErrorMessage(null);
-              }}
-              className="w-full"
-            />
-            {errorMessage ? (
-              <GlassInputError match={true} hideAfter={0}>
-                {errorMessage}
-              </GlassInputError>
-            ) : null}
-          </Field>
-
-          <div className="flex justify-center pt-1">
-            <GlassActionButton
-              type="submit"
-              size="lg"
-              resetKey={resetKey}
-              material="tinted"
-              className="w-full bg-[#007AFF] text-white dark:bg-[#0A84FF]"
-              pendingLabel="กำลังตรวจสอบ"
-              successLabel="ปลดล็อกแล้ว"
-              errorLabel="ลองใหม่อีกครั้ง"
-              onAction={handleUnlock}
-              onActionError={(err) => {
-                const msg =
-                  err instanceof Error ? err.message : "โทเค็นไม่ถูกต้อง";
-                setErrorMessage("โทเค็นไม่ถูกต้อง กรุณาลองใหม่");
-                toast.error("ปลดล็อกไม่สำเร็จ", { description: msg });
-                setResetKey((k) => k + 1);
-              }}
-              sweep={{
-                from: "center",
-                colors: ["#0b3fb8", "#0a6cff", "#5aa9ff", "#d6e9ff"],
-                change: onAuthenticated,
-              }}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label
+              htmlFor="login-token"
+              className="mb-1.5 block text-xs font-semibold"
+              style={{ color: "var(--text-secondary)" }}
             >
-              เข้าสู่ระบบ StudyOS
-            </GlassActionButton>
+              MCP_AUTH_TOKEN
+            </label>
+            <div className="relative flex items-center">
+              <span
+                className="pointer-events-none absolute left-3.5"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                <HugeiconsIcon icon={LockIcon} className="h-4 w-4" />
+              </span>
+              <input
+                id="login-token"
+                type="password"
+                required
+                autoFocus
+                autoComplete="current-password"
+                value={token}
+                onChange={(e) => {
+                  setToken(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder="กรอกโทเค็นเพื่อปลดล็อก..."
+                className="mac-input w-full py-2.5 pr-4 pl-10 text-sm"
+              />
+            </div>
+            {errorMsg ? (
+              <p
+                className="mt-2 rounded-xl px-3 py-2 text-xs font-medium"
+                style={{ background: "var(--danger-soft)", color: "var(--danger)" }}
+              >
+                {errorMsg}
+              </p>
+            ) : null}
           </div>
+
+          <button
+            type="submit"
+            disabled={status !== "idle"}
+            className={`mac-btn-primary glass-action-btn w-full py-2.5 text-sm font-semibold ${
+              status === "saving" ? "is-saving" : status === "done" ? "is-done" : ""
+            }`}
+          >
+            <span>
+              {status === "saving"
+                ? "กำลังตรวจสอบ…"
+                : status === "done"
+                  ? "ปลดล็อกแล้ว ✓"
+                  : "เข้าสู่ระบบ StudyOS"}
+            </span>
+            <span className="action-droplet">
+              <HugeiconsIcon
+                icon={status === "done" ? Tick02Icon : ArrowRight01Icon}
+                className="h-3.5 w-3.5"
+              />
+            </span>
+          </button>
         </form>
-      </GlassCard>
+      </div>
     </div>
   );
 }

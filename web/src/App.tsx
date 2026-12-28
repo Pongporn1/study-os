@@ -2,32 +2,30 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   BookOpen01Icon,
   Calendar03Icon,
-  CheckListIcon,
+  Cancel01Icon,
+  CheckmarkCircle02Icon,
+  GraduationScrollIcon,
   Home03Icon,
   InboxCheckIcon,
   Logout01Icon,
   Moon02Icon,
   PlusSignIcon,
+  SparklesIcon,
   Sun03Icon,
 } from "@hugeicons/core-free-icons";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { GlassButton, GlassSurfaceProvider } from "@/components/liquid-glass";
-import {
-  GlassTabBar,
-  GlassTabBarPanel,
-} from "@/components/liquid-glass/glass-tab-bar";
-import { GlassToaster, toast } from "@/components/liquid-glass/glass-toast";
 import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
 import { OverviewTab } from "@/components/OverviewTab";
 import { ProposalsTab } from "@/components/ProposalsTab";
-import { SessionDialog } from "@/components/SessionDialog";
-import { TaskDialog } from "@/components/TaskDialog";
+import {
+  QuickAddModal,
+  type QuickModalMode,
+} from "@/components/QuickAddModal";
 import { TasksTab } from "@/components/TasksTab";
-import { Wallpaper } from "@/components/Wallpaper";
 import { ApiError, studyApi } from "@/lib/api";
-import { formatThaiDayHeading } from "@/lib/format";
+import { formatThaiFullDate } from "@/lib/format";
 import type {
   CoursesResponse,
   DashboardTab,
@@ -35,7 +33,6 @@ import type {
   ProposalsResponse,
   TaskOverviewItem,
   TasksResponse,
-  TaskType,
 } from "@/lib/types";
 
 function pathnameToTab(pathname: string): DashboardTab {
@@ -58,42 +55,78 @@ function tabToPathname(tab: DashboardTab): string {
   }
 }
 
+const TAB_TITLES: Record<DashboardTab, string> = {
+  overview: "ภาพรวมการเรียน",
+  tasks: "งานและเตือน",
+  courses: "วิชาและโปรเจกต์",
+  proposals: "อนุมัติรายการ",
+};
+
 export function App() {
   const [isDark, setIsDark] = useState<boolean>(() =>
     typeof document !== "undefined"
       ? document.documentElement.classList.contains("dark")
-      : false,
+      : true,
   );
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10));
+  const [today, setToday] = useState("2026-12-28");
 
   const [activeTab, setActiveTab] = useState<DashboardTab>(() =>
     pathnameToTab(window.location.pathname),
   );
-  const [activeWeek, setActiveWeek] = useState<string | undefined>(() => {
-    const w = new URLSearchParams(window.location.search).get("week");
-    return w || undefined;
-  });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Calendar state
+  const [calYear, setCalYear] = useState(2026);
+  const [calMonth, setCalMonth] = useState(11); // 0-indexed
+  const [selectedDate, setSelectedDate] = useState("2026-12-28");
+  const calendarInitializedRef = useRef(false);
+
+  // Filters & Data
   const [courseFilter, setCourseFilter] = useState<string | null>(() => {
     const c = new URLSearchParams(window.location.search).get("course");
     return c || null;
   });
-
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [tasksData, setTasksData] = useState<TasksResponse | null>(null);
   const [coursesData, setCoursesData] = useState<CoursesResponse | null>(null);
   const [proposalsData, setProposalsData] = useState<ProposalsResponse | null>(
     null,
   );
-  const [loadingOverview, setLoadingOverview] = useState(false);
 
-  // Dialog states
-  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  // Unified QuickAdd Modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<QuickModalMode>("task");
+  const [modalDate, setModalDate] = useState("2026-12-28");
   const [editingTask, setEditingTask] = useState<TaskOverviewItem | null>(null);
-  const [taskDefaultCourse, setTaskDefaultCourse] = useState<string | null>(null);
-  const [taskDefaultType, setTaskDefaultType] = useState<TaskType>("assignment");
-  const [sessionDialogOpen, setSessionDialogOpen] = useState(false);
+
+  // Liquid Glass Toast
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  // Floating GlassTabBar Traveling Lens refs
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  const tabBtnRefs = useRef<Record<DashboardTab, HTMLButtonElement | null>>({
+    overview: null,
+    tasks: null,
+    courses: null,
+    proposals: null,
+  });
+  const [lensStyle, setLensStyle] = useState<{ width: number; x: number }>({
+    width: 0,
+    x: 0,
+  });
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+    }, 2800);
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setIsDark((prev) => {
@@ -108,114 +141,162 @@ export function App() {
     });
   }, []);
 
-  const navigateTab = useCallback((next: DashboardTab) => {
+  const switchTab = useCallback((next: DashboardTab) => {
     setActiveTab(next);
+    setMobileMenuOpen(false);
     const targetPath = tabToPathname(next);
     if (window.location.pathname !== targetPath) {
       window.history.pushState({ tab: next }, "", targetPath);
     }
   }, []);
 
+  // Measure floating GlassTabBar lens cleanly
+  const updateLens = useCallback(() => {
+    const bar = tabBarRef.current;
+    const btn = tabBtnRefs.current[activeTab];
+    if (!bar || !btn) return;
+    const barRect = bar.getBoundingClientRect();
+    const btnRect = btn.getBoundingClientRect();
+    setLensStyle({
+      width: btnRect.width,
+      x: btnRect.left - barRect.left - 6,
+    });
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    if (!authenticated) return;
+    updateLens();
+    const raf = requestAnimationFrame(updateLens);
+    const onResize = () => requestAnimationFrame(updateLens);
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [authenticated, activeTab, overview, tasksData, proposalsData, updateLens]);
+
+  // Global keyboard shortcuts (Cmd/Ctrl+D theme toggle) & browser back/forward
   useEffect(() => {
-    const onPopState = () => {
-      setActiveTab(pathnameToTab(window.location.pathname));
+    const onPopState = () => setActiveTab(pathnameToTab(window.location.pathname));
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        toggleTheme();
+      }
     };
     window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [toggleTheme]);
 
-  const handleApiAuthError = useCallback((err: unknown) => {
-    if (err instanceof ApiError && err.status === 401) {
-      setAuthenticated(false);
-      return true;
-    }
-    return false;
-  }, []);
-
-  const loadAllData = useCallback(
-    async (weekOverride?: string) => {
-      setLoadingOverview(true);
-      try {
-        const [ov, tk, cr, pr] = await Promise.all([
-          studyApi.getOverview(weekOverride),
-          studyApi.getTasks(),
-          studyApi.getCourses(),
-          studyApi.getProposals(),
-        ]);
-        setOverview(ov);
-        setTasksData(tk);
-        setCoursesData(cr);
-        setProposalsData(pr);
-        setToday(ov.today);
-      } catch (err) {
-        if (!handleApiAuthError(err)) {
-          toast.error("โหลดข้อมูล StudyOS ไม่สำเร็จ", {
-            description: err instanceof Error ? err.message : String(err),
-          });
-        }
-      } finally {
-        setLoadingOverview(false);
-      }
-    },
-    [handleApiAuthError],
-  );
-
-  const loadOverviewOnly = useCallback(
-    async (weekOverride?: string) => {
-      setLoadingOverview(true);
-      try {
-        const ov = await studyApi.getOverview(weekOverride);
-        setOverview(ov);
-        setToday(ov.today);
-      } catch (err) {
-        if (!handleApiAuthError(err)) {
-          toast.error("โหลดตารางสัปดาห์ไม่สำเร็จ", {
-            description: err instanceof Error ? err.message : String(err),
-          });
-        }
-      } finally {
-        setLoadingOverview(false);
-      }
-    },
-    [handleApiAuthError],
-  );
-
+  // Lightweight rAF-throttled pointer sheen on .mac-card
   useEffect(() => {
-    let active = true;
+    let pending = false;
+    let lastEvent: PointerEvent | null = null;
+    const onMove = (e: PointerEvent) => {
+      lastEvent = e;
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(() => {
+        pending = false;
+        if (!lastEvent) return;
+        const target = lastEvent.target as HTMLElement | null;
+        const card = target?.closest<HTMLElement>(".mac-card");
+        if (!card) return;
+        const r = card.getBoundingClientRect();
+        card.style.setProperty("--mx", `${lastEvent.clientX - r.left}px`);
+        card.style.setProperty("--my", `${lastEvent.clientY - r.top}px`);
+      });
+    };
+    document.addEventListener("pointermove", onMove, { passive: true });
+    return () => document.removeEventListener("pointermove", onMove);
+  }, []);
+
+  // Auth status boot check
+  useEffect(() => {
+    let mounted = true;
     studyApi
       .getAuthStatus()
       .then((res) => {
-        if (!active) return;
+        if (!mounted) return;
         setToday(res.today);
+        if (!calendarInitializedRef.current) {
+          calendarInitializedRef.current = true;
+          const [y, m] = res.today.split("-").map(Number);
+          setCalYear(y || 2026);
+          setCalMonth((m || 12) - 1);
+          setSelectedDate(res.today);
+          setModalDate(res.today);
+        }
         setAuthenticated(res.authenticated);
         setAuthChecked(true);
       })
       .catch(() => {
-        if (!active) return;
+        if (!mounted) return;
         setAuthenticated(false);
         setAuthChecked(true);
       });
     return () => {
-      active = false;
+      mounted = false;
     };
   }, []);
 
+  const loadAll = useCallback(async () => {
+    try {
+      const [ov, tk, cr, pr] = await Promise.all([
+        studyApi.getOverview(),
+        studyApi.getTasks(),
+        studyApi.getCourses(),
+        studyApi.getProposals(),
+      ]);
+      setOverview(ov);
+      setTasksData(tk);
+      setCoursesData(cr);
+      setProposalsData(pr);
+      setToday(ov.today);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      showToast(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
+    }
+  }, [showToast]);
+
   useEffect(() => {
     if (!authenticated) return;
-    void loadAllData(activeWeek);
-  }, [authenticated, loadAllData]);
+    void loadAll();
+  }, [authenticated, loadAll]);
 
-  const handleChangeWeek = useCallback(
-    (nextWeek?: string) => {
-      setActiveWeek(nextWeek);
-      void loadOverviewOnly(nextWeek);
+  const jumpToDate = useCallback(
+    (iso: string, msg?: string) => {
+      const [y, m] = iso.split("-").map(Number);
+      if (y && m) {
+        setCalYear(y);
+        setCalMonth(m - 1);
+      }
+      setSelectedDate(iso);
+      if (msg) showToast(msg);
     },
-    [loadOverviewOnly],
+    [showToast],
   );
 
-  const handleRefreshAll = useCallback(async () => {
-    await loadAllData(activeWeek);
-  }, [loadAllData, activeWeek]);
+  const openModal = (mode: QuickModalMode, dateOverride?: string) => {
+    setEditingTask(null);
+    setModalMode(mode);
+    setModalDate(dateOverride ?? selectedDate ?? today);
+    setModalOpen(true);
+  };
+
+  const openEditTask = (task: TaskOverviewItem) => {
+    setEditingTask(task);
+    setModalMode("task");
+    setModalDate(task.due_at ? task.due_at.slice(0, 10) : selectedDate);
+    setModalOpen(true);
+  };
 
   const handleLogout = async () => {
     try {
@@ -225,79 +306,56 @@ export function App() {
       setTasksData(null);
       setCoursesData(null);
       setProposalsData(null);
-      toast.info("ออกจากระบบแล้ว");
-    } catch (err) {
-      toast.error("ออกจากระบบไม่สำเร็จ", {
-        description: err instanceof Error ? err.message : String(err),
-      });
+      showToast("ออกจากระบบแล้ว");
+    } catch {
+      showToast("ออกจากระบบไม่สำเร็จ");
     }
   };
 
+  const openTasksCount =
+    overview?.task_stats.open ??
+    tasksData?.tasks.filter((t) => t.status !== "done").length ??
+    0;
+  const coursesList =
+    overview?.courses ?? coursesData?.courses ?? tasksData?.courses ?? [];
   const pendingProposalsCount =
     proposalsData?.pending_count ?? overview?.kpi.pending_proposals_count ?? 0;
-
-  const openAddTask = (opts?: {
-    courseCode?: string | null;
-    type?: TaskType;
-  }) => {
-    setEditingTask(null);
-    setTaskDefaultCourse(opts?.courseCode ?? null);
-    setTaskDefaultType(opts?.type ?? "assignment");
-    setTaskDialogOpen(true);
-  };
-
-  const openEditTask = (task: TaskOverviewItem) => {
-    setEditingTask(task);
-    setTaskDialogOpen(true);
-  };
-
-  const tabItems = [
-    {
-      value: "overview" as const,
-      label: "ภาพรวม",
-      icon: <HugeiconsIcon icon={Home03Icon} />,
-    },
-    {
-      value: "tasks" as const,
-      label: "งานและเตือน",
-      icon: <HugeiconsIcon icon={CheckListIcon} />,
-    },
-    {
-      value: "courses" as const,
-      label: "วิชาและโปรเจกต์",
-      icon: <HugeiconsIcon icon={BookOpen01Icon} />,
-    },
-    {
-      value: "proposals" as const,
-      label:
-        pendingProposalsCount > 0 ? `อนุมัติ (${pendingProposalsCount})` : "อนุมัติ",
-      icon: <HugeiconsIcon icon={InboxCheckIcon} />,
-    },
-  ];
-
-  const coursesList = overview?.courses ?? coursesData?.courses ?? tasksData?.courses ?? [];
-  const projectsList = coursesData?.projects ?? tasksData?.projects ?? [];
+  const termLabel = coursesList[0]?.term ?? "2/2569";
 
   return (
-    <GlassSurfaceProvider surface="hybrid">
-      <Wallpaper isDark={isDark} />
-      <GlassToaster
-        side="top"
-        align="end"
-        title="แจ้งเตือน StudyOS"
-        aria-label="การแจ้งเตือน"
-        labels={{ less: "ย่อ", clear: "ล้างทั้งหมด" }}
-      />
+    <>
+      {/* Ambient macOS Tahoe Liquid Glass Wallpaper */}
+      <div className="mac-wallpaper" aria-hidden="true">
+        <div className="wallpaper-orb orb-1" />
+        <div className="wallpaper-orb orb-2" />
+        <div className="wallpaper-orb orb-3" />
+      </div>
+
+      {/* Top-right Liquid Glass Toast */}
+      {toastMsg ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="glass-toast fixed top-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 text-xs font-semibold"
+        >
+          <HugeiconsIcon
+            icon={CheckmarkCircle02Icon}
+            className="h-4 w-4 shrink-0"
+            style={{ color: "var(--success)" }}
+          />
+          <span>{toastMsg}</span>
+        </div>
+      ) : null}
 
       {!authChecked ? (
-        <div className="flex min-h-dvh items-center justify-center p-6">
-          <div className="rounded-full border border-white/40 bg-white/55 px-5 py-2.5 text-sm font-semibold text-neutral-800 backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/55 dark:text-white">
+        <div className="relative z-10 flex min-h-[calc(100vh-3rem)] items-center justify-center">
+          <div className="mac-card px-5 py-3 text-sm font-semibold">
             กำลังเชื่อมต่อ StudyOS…
           </div>
         </div>
       ) : !authenticated ? (
         <LoginScreen
-          todayLabel={formatThaiDayHeading(today)}
+          todayLabel={today}
           isDark={isDark}
           onToggleTheme={toggleTheme}
           onAuthenticated={() => {
@@ -309,162 +367,488 @@ export function App() {
           }}
         />
       ) : (
-        <div className="relative min-h-dvh text-neutral-950 dark:text-white">
-          {/* macOS Translucent Top Bar */}
-          <header className="sticky top-0 z-30 border-b border-white/35 bg-white/45 backdrop-blur-xl dark:border-white/10 dark:bg-neutral-950/45">
-            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-              <button
-                type="button"
-                onClick={() => navigateTab("overview")}
-                className="flex cursor-pointer items-center gap-2.5 text-left"
-              >
-                <img
-                  src="/apple-touch-icon.png"
-                  alt="StudyOS"
-                  width={32}
-                  height={32}
-                  className="size-8 rounded-xl shadow-sm ring-1 ring-white/40"
-                />
-                <div className="leading-tight">
-                  <div className="text-sm font-bold tracking-tight">StudyOS</div>
-                  <div className="text-[11px] font-medium opacity-70">
-                    {formatThaiDayHeading(today)}
-                  </div>
+        <>
+          {/* Main macOS Liquid Glass Window */}
+          <div className="mac-window relative z-10 mx-auto flex min-h-[calc(100vh-3rem)] max-w-[1440px] flex-col md:flex-row">
+            {/* Mobile Top Bar */}
+            <header
+              className="flex items-center justify-between border-b px-4 py-3 md:hidden"
+              style={{
+                borderColor: "var(--border-outer)",
+                background: "var(--bg-sidebar)",
+              }}
+            >
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  className="mac-btn-glass p-2"
+                  aria-label="เปิดเมนู"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  >
+                    <line x1="4" y1="6" x2="20" y2="6" />
+                    <line x1="4" y1="12" x2="20" y2="12" />
+                    <line x1="4" y1="18" x2="20" y2="18" />
+                  </svg>
+                </button>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="flex h-6 w-6 items-center justify-center rounded-lg text-xs font-bold text-white"
+                    style={{
+                      background: "linear-gradient(135deg, #0a84ff, #5e5ce6)",
+                    }}
+                  >
+                    S
+                  </span>
+                  <span className="text-sm font-semibold tracking-tight">
+                    StudyOS
+                  </span>
                 </div>
-              </button>
-
+              </div>
               <div className="flex items-center gap-2">
-                {pendingProposalsCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="mac-btn-glass p-2"
+                  aria-label="สลับโหมดสี"
+                >
+                  <HugeiconsIcon
+                    icon={isDark ? Sun03Icon : Moon02Icon}
+                    className="h-4 w-4"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal("task")}
+                  className="mac-btn-primary flex items-center gap-1 px-3.5 py-1.5 text-xs font-medium"
+                >
+                  <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
+                  <span>เพิ่มงาน</span>
+                </button>
+              </div>
+            </header>
+
+            {/* Mobile Drawer Overlay */}
+            {mobileMenuOpen ? (
+              <div
+                onClick={() => setMobileMenuOpen(false)}
+                className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden"
+              />
+            ) : null}
+
+            {/* macOS Liquid Glass Sidebar */}
+            <aside
+              className={`mac-sidebar fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col justify-between p-4 transition-transform duration-200 md:static md:translate-x-0 ${
+                mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+              }`}
+            >
+              <div>
+                {/* macOS Traffic Lights */}
+                <div className="mb-5 flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-full bg-[#ff5f57] shadow-inner" />
+                    <span className="h-3 w-3 rounded-full bg-[#febc2e] shadow-inner" />
+                    <span className="h-3 w-3 rounded-full bg-[#28c840] shadow-inner" />
+                  </div>
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                    style={{
+                      background: "var(--accent-soft)",
+                      color: "var(--accent)",
+                    }}
+                  >
+                    Liquid Glass
+                  </span>
                   <button
                     type="button"
-                    onClick={() => navigateTab("proposals")}
-                    className="hidden cursor-pointer items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-500/30 transition-colors hover:bg-amber-500/30 sm:inline-flex dark:text-amber-100"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="mac-btn-glass p-1.5 md:hidden"
+                    aria-label="ปิดเมนู"
                   >
-                    <span className="size-2 rounded-full bg-amber-500" />
-                    รออนุมัติ {pendingProposalsCount}
+                    <HugeiconsIcon icon={Cancel01Icon} className="h-3.5 w-3.5" />
                   </button>
-                ) : null}
+                </div>
 
-                <GlassButton
-                  size="sm"
-                  aria-label="เพิ่มคาบเรียน"
-                  className="hidden sm:inline-flex"
-                  icon={<HugeiconsIcon icon={Calendar03Icon} />}
-                  iconPosition="start"
-                  onClick={() => setSessionDialogOpen(true)}
-                >
-                  คาบ
-                </GlassButton>
+                {/* Brand */}
+                <div className="mb-6 flex items-center gap-3 px-2">
+                  <div
+                    className="flex h-9 w-9 items-center justify-center rounded-2xl text-white shadow-lg"
+                    style={{
+                      background:
+                        "linear-gradient(145deg, #38bdf8, #0a84ff 52%, #5e5ce6)",
+                      boxShadow:
+                        "0 8px 20px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255,255,255,0.45)",
+                    }}
+                  >
+                    <HugeiconsIcon
+                      icon={GraduationScrollIcon}
+                      className="h-5 w-5"
+                    />
+                  </div>
+                  <div>
+                    <div className="text-[15px] leading-tight font-semibold tracking-tight">
+                      StudyOS
+                    </div>
+                    <div
+                      className="mt-0.5 text-[11px]"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      Bangkok (+07) · {today}
+                    </div>
+                  </div>
+                </div>
 
-                <GlassButton
-                  size="sm"
-                  material="tinted"
-                  className="hidden bg-[#007AFF] text-white sm:inline-flex dark:bg-[#0A84FF]"
-                  icon={<HugeiconsIcon icon={PlusSignIcon} />}
-                  iconPosition="start"
-                  onClick={() => openAddTask()}
-                >
-                  เพิ่มงาน
-                </GlassButton>
+                {/* Sidebar Navigation */}
+                <nav className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => switchTab("overview")}
+                    className={`nav-item flex w-full items-center gap-2.5 px-3 py-2.5 text-[13.5px] ${
+                      activeTab === "overview" ? "active" : ""
+                    }`}
+                  >
+                    <HugeiconsIcon icon={Home03Icon} className="h-4 w-4" />
+                    <span>ภาพรวม</span>
+                  </button>
 
-                <GlassButton
-                  size="sm"
-                  aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
-                  className="w-8 !px-0"
-                  onClick={toggleTheme}
-                >
-                  <HugeiconsIcon icon={isDark ? Sun03Icon : Moon02Icon} />
-                </GlassButton>
+                  <button
+                    type="button"
+                    onClick={() => switchTab("tasks")}
+                    className={`nav-item flex w-full items-center justify-between px-3 py-2.5 text-[13.5px] ${
+                      activeTab === "tasks" ? "active" : ""
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <HugeiconsIcon
+                        icon={CheckmarkCircle02Icon}
+                        className="h-4 w-4"
+                      />
+                      <span>งานและเตือน</span>
+                    </span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+                      style={{
+                        background: "var(--accent-soft)",
+                        color: "var(--accent)",
+                      }}
+                    >
+                      {openTasksCount}
+                    </span>
+                  </button>
 
-                <GlassButton
-                  size="sm"
-                  aria-label="ออกจากระบบ"
-                  className="w-8 !px-0"
-                  onClick={() => void handleLogout()}
+                  <button
+                    type="button"
+                    onClick={() => switchTab("courses")}
+                    className={`nav-item flex w-full items-center justify-between px-3 py-2.5 text-[13.5px] ${
+                      activeTab === "courses" ? "active" : ""
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <HugeiconsIcon icon={BookOpen01Icon} className="h-4 w-4" />
+                      <span>วิชาและโปรเจกต์</span>
+                    </span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+                      style={{
+                        background: "var(--bg-inset)",
+                        color: "var(--text-tertiary)",
+                      }}
+                    >
+                      {coursesList.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => switchTab("proposals")}
+                    className={`nav-item flex w-full items-center justify-between px-3 py-2.5 text-[13.5px] ${
+                      activeTab === "proposals" ? "active" : ""
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <HugeiconsIcon icon={InboxCheckIcon} className="h-4 w-4" />
+                      <span>อนุมัติ</span>
+                    </span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+                      style={{
+                        background:
+                          pendingProposalsCount > 0
+                            ? "var(--warning-soft)"
+                            : "var(--bg-inset)",
+                        color:
+                          pendingProposalsCount > 0
+                            ? "var(--warning)"
+                            : "var(--text-tertiary)",
+                      }}
+                    >
+                      {pendingProposalsCount}
+                    </span>
+                  </button>
+                </nav>
+
+                {/* Quick Tip */}
+                <div
+                  className="mt-6 rounded-2xl p-3.5 text-[11.5px] leading-relaxed"
+                  style={{
+                    background: "var(--bg-inset)",
+                    border: "1px solid var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
                 >
-                  <HugeiconsIcon icon={Logout01Icon} />
-                </GlassButton>
+                  <div
+                    className="mb-1 flex items-center gap-1.5 font-semibold"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <HugeiconsIcon
+                      icon={SparklesIcon}
+                      className="h-3.5 w-3.5"
+                      style={{ color: "var(--accent)" }}
+                    />
+                    <span>StudyOS · D1 Live</span>
+                  </div>
+                  คลิกวิชาสอบทางขวาเพื่อกระโดดปฏิทินทันที หรือกด{" "}
+                  <b>+ เพิ่มงาน</b> เพื่อหมุนวงล้อ <b>GlassDateReel</b>
+                </div>
               </div>
-            </div>
-          </header>
 
-          {/* Main Workspace + Floating macOS Liquid Glass Tab Bar */}
-          <main className="mx-auto max-w-6xl px-4 pt-5 pb-28 sm:px-6 sm:pt-7">
-            <GlassTabBar
-              aria-label="เมนูหลัก StudyOS"
-              items={tabItems}
-              value={activeTab}
-              onValueChange={navigateTab}
-              lens="liquid"
-              className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2"
-              style={{ width: "min(416px, calc(100vw - 24px))" }}
-            >
-              <GlassTabBarPanel value="overview">
+              {/* Bottom Utilities */}
+              <div
+                className="space-y-1 border-t pt-4"
+                style={{ borderColor: "var(--border-outer)" }}
+              >
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="nav-item flex w-full items-center justify-between px-3 py-2 text-[13px]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <HugeiconsIcon
+                      icon={isDark ? Sun03Icon : Moon02Icon}
+                      className="h-4 w-4"
+                    />
+                    <span>{isDark ? "โหมดสว่าง" : "โหมดมืด"}</span>
+                  </span>
+                  <span
+                    className="rounded-md px-1.5 py-0.5 font-mono text-[10px]"
+                    style={{
+                      background: "var(--bg-inset)",
+                      color: "var(--text-tertiary)",
+                    }}
+                  >
+                    ⌘D
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="nav-item flex w-full items-center gap-2.5 px-3 py-2 text-[13px]"
+                >
+                  <HugeiconsIcon icon={Logout01Icon} className="h-4 w-4" />
+                  <span>ออกจากระบบ</span>
+                </button>
+              </div>
+            </aside>
+
+            {/* Main Workspace */}
+            <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-28 md:p-7">
+              {/* Page Header */}
+              <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div>
+                  <h1 className="text-2xl font-bold tracking-tight md:text-[28px]">
+                    {TAB_TITLES[activeTab]}
+                  </h1>
+                  <p
+                    className="mt-1 text-[13px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    วันนี้ {formatThaiFullDate(today)}
+                    {overview?.now_time ? ` · เวลา ${overview.now_time} (+07)` : ""}{" "}
+                    · ภาคเรียน {termLabel}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openModal("task")}
+                    className="mac-btn-primary flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold"
+                  >
+                    <HugeiconsIcon icon={PlusSignIcon} className="h-4 w-4" />
+                    <span>เพิ่มงาน</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openModal("session")}
+                    className="mac-btn-glass flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium"
+                  >
+                    <HugeiconsIcon icon={Calendar03Icon} className="h-4 w-4" />
+                    <span>เพิ่มคาบ</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Active View (only active tab mounts for crisp 60fps performance) */}
+              {activeTab === "overview" ? (
                 <OverviewTab
                   data={overview}
-                  loading={loadingOverview}
-                  onChangeWeek={handleChangeWeek}
-                  onRefresh={handleRefreshAll}
-                  onOpenAddTask={() => openAddTask()}
-                  onOpenAddSession={() => setSessionDialogOpen(true)}
-                  onGoToTasks={() => navigateTab("tasks")}
+                  calYear={calYear}
+                  calMonth={calMonth}
+                  selectedDate={selectedDate}
+                  onChangeMonth={(y, m) => {
+                    setCalYear(y);
+                    setCalMonth(m);
+                  }}
+                  onSelectDate={setSelectedDate}
+                  onJumpToDate={jumpToDate}
+                  onOpenAddSessionForDate={(iso) => openModal("session", iso)}
+                  onRefresh={loadAll}
+                  onToast={showToast}
                 />
-              </GlassTabBarPanel>
-
-              <GlassTabBarPanel value="tasks">
+              ) : activeTab === "tasks" ? (
                 <TasksTab
                   data={tasksData}
                   activeCourseFilter={courseFilter}
                   onChangeCourseFilter={setCourseFilter}
-                  onRefresh={handleRefreshAll}
-                  onOpenAddTask={openAddTask}
                   onEditTask={openEditTask}
+                  onRefresh={loadAll}
+                  onToast={showToast}
                 />
-              </GlassTabBarPanel>
-
-              <GlassTabBarPanel value="courses">
+              ) : activeTab === "courses" ? (
                 <CoursesTab
                   data={coursesData}
-                  onRefresh={handleRefreshAll}
                   onFilterTasksByCourse={(code) => {
                     setCourseFilter(code);
-                    navigateTab("tasks");
+                    switchTab("tasks");
                   }}
+                  onRefresh={loadAll}
+                  onToast={showToast}
                 />
-              </GlassTabBarPanel>
-
-              <GlassTabBarPanel value="proposals">
+              ) : (
                 <ProposalsTab
                   data={proposalsData}
-                  onRefresh={handleRefreshAll}
+                  onRefresh={loadAll}
+                  onToast={showToast}
                 />
-              </GlassTabBarPanel>
-            </GlassTabBar>
-          </main>
+              )}
+            </main>
+          </div>
 
-          {/* Shared Add/Edit Task & Add Session Liquid Glass Dialogs */}
-          <TaskDialog
-            open={taskDialogOpen}
-            onOpenChange={setTaskDialogOpen}
+          {/* Floating GlassTabBar with Traveling Refracting Lens */}
+          <div
+            className="glass-tabbar-wrap"
+            role="navigation"
+            aria-label="GlassTabBar"
+          >
+            <div ref={tabBarRef} className="glass-tabbar">
+              <div
+                className="glass-tab-lens"
+                aria-hidden="true"
+                style={{
+                  width: lensStyle.width > 0 ? `${lensStyle.width}px` : undefined,
+                  transform: `translateX(${lensStyle.x}px)`,
+                }}
+              />
+              <button
+                ref={(el) => {
+                  tabBtnRefs.current.overview = el;
+                }}
+                type="button"
+                onClick={() => switchTab("overview")}
+                className={`glass-tab-btn ${activeTab === "overview" ? "active" : ""}`}
+              >
+                <HugeiconsIcon icon={Home03Icon} className="h-4 w-4" />
+                <span className="tab-label">ภาพรวม</span>
+              </button>
+
+              <button
+                ref={(el) => {
+                  tabBtnRefs.current.tasks = el;
+                }}
+                type="button"
+                onClick={() => switchTab("tasks")}
+                className={`glass-tab-btn ${activeTab === "tasks" ? "active" : ""}`}
+              >
+                <HugeiconsIcon
+                  icon={CheckmarkCircle02Icon}
+                  className="h-4 w-4"
+                />
+                <span className="tab-label">งานและเตือน</span>
+                <span
+                  className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                  style={{
+                    background: "var(--accent-soft)",
+                    color: "var(--accent)",
+                  }}
+                >
+                  {openTasksCount}
+                </span>
+              </button>
+
+              <button
+                ref={(el) => {
+                  tabBtnRefs.current.courses = el;
+                }}
+                type="button"
+                onClick={() => switchTab("courses")}
+                className={`glass-tab-btn ${activeTab === "courses" ? "active" : ""}`}
+              >
+                <HugeiconsIcon icon={BookOpen01Icon} className="h-4 w-4" />
+                <span className="tab-label">วิชาและโปรเจกต์</span>
+              </button>
+
+              <button
+                ref={(el) => {
+                  tabBtnRefs.current.proposals = el;
+                }}
+                type="button"
+                onClick={() => switchTab("proposals")}
+                className={`glass-tab-btn ${activeTab === "proposals" ? "active" : ""}`}
+              >
+                <HugeiconsIcon icon={InboxCheckIcon} className="h-4 w-4" />
+                <span className="tab-label">อนุมัติ</span>
+                {pendingProposalsCount > 0 ? (
+                  <span
+                    className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                    style={{
+                      background: "var(--warning-soft)",
+                      color: "var(--warning)",
+                    }}
+                  >
+                    {pendingProposalsCount}
+                  </span>
+                ) : null}
+              </button>
+            </div>
+          </div>
+
+          {/* Unified Liquid Glass Modal (Add/Edit Task & Add Session with DateReel) */}
+          <QuickAddModal
+            open={modalOpen}
+            initialMode={modalMode}
+            initialDate={modalDate}
             today={today}
             courses={coursesList}
-            projects={projectsList}
             editingTask={editingTask}
-            defaultCourseCode={taskDefaultCourse}
-            defaultType={taskDefaultType}
-            onSaved={handleRefreshAll}
+            onClose={() => {
+              setModalOpen(false);
+              setEditingTask(null);
+            }}
+            onSaved={async (createdDate, msg) => {
+              jumpToDate(createdDate, msg);
+              await loadAll();
+            }}
+            onError={showToast}
           />
-
-          <SessionDialog
-            open={sessionDialogOpen}
-            onOpenChange={setSessionDialogOpen}
-            today={today}
-            courses={coursesList}
-            onSaved={handleRefreshAll}
-          />
-        </div>
+        </>
       )}
-    </GlassSurfaceProvider>
+    </>
   );
 }
 
