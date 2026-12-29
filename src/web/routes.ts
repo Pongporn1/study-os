@@ -61,7 +61,17 @@ import {
   taskStatusSchema,
   taskTypeSchema,
 } from "../core/validators.js";
-import { listProposals, reviewProposal } from "../ingest/apply.js";
+import {
+  deleteStudyAgent,
+  deleteWorkspaceMember,
+  ensureDefaultAgents,
+  getWorkspaceSnapshot,
+  runStudyAgentNow,
+  updateWorkspaceProfile,
+  upsertStudyAgent,
+  upsertWorkspaceMember,
+} from "../core/workspace.js";
+import { listProposals, proposeIngest, reviewProposal } from "../ingest/apply.js";
 import { checkDriveUpdatesInputSchema } from "../ingest/schema.js";
 import {
   runNotifications,
@@ -756,6 +766,16 @@ export async function handleWebRequest(
           });
         }
 
+        if (pathname === "/api/workspace") {
+          const snap = await getWorkspaceSnapshot(options.db, { now });
+          return createJsonResponse(200, snap);
+        }
+
+        if (pathname === "/api/agents") {
+          const agents = await ensureDefaultAgents(options.db, now);
+          return createJsonResponse(200, { agents });
+        }
+
         if (pathname === "/api/agent-feed") {
           const rawLimit = url.searchParams.get("limit");
           const parsedLimit = rawLimit ? Number(rawLimit) : 20;
@@ -802,6 +822,14 @@ export async function handleWebRequest(
 
     try {
       if (method === "PATCH") {
+        if (pathname === "/api/workspace/profile") {
+          const profile = await updateWorkspaceProfile(
+            options.db,
+            await parseJsonBody(request),
+            { now },
+          );
+          return createJsonResponse(200, { profile });
+        }
         const feedPatchMatch = /^\/api\/agent-feed\/([^/]+)$/.exec(pathname);
         if (feedPatchMatch && feedPatchMatch[1]) {
           const id = decodeURIComponent(feedPatchMatch[1]);
@@ -1069,6 +1097,126 @@ export async function handleWebRequest(
           { now },
         );
         return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/workspace/members") {
+        const result = await upsertWorkspaceMember(
+          options.db,
+          await parseJsonBody(request),
+          { now },
+        );
+        return createJsonResponse(
+          result.action === "created" ? 201 : 200,
+          result,
+        );
+      }
+
+      const deleteMemberMatch = /^\/api\/workspace\/members\/([^/]+)\/delete$/.exec(
+        pathname,
+      );
+      if (deleteMemberMatch && deleteMemberMatch[1]) {
+        const id = decodeURIComponent(deleteMemberMatch[1]);
+        const result = await deleteWorkspaceMember(options.db, id);
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/agents") {
+        const result = await upsertStudyAgent(
+          options.db,
+          await parseJsonBody(request),
+          { now },
+        );
+        return createJsonResponse(
+          result.action === "created" ? 201 : 200,
+          result,
+        );
+      }
+
+      const deleteAgentMatch = /^\/api\/agents\/([^/]+)\/delete$/.exec(pathname);
+      if (deleteAgentMatch && deleteAgentMatch[1]) {
+        const id = decodeURIComponent(deleteAgentMatch[1]);
+        const result = await deleteStudyAgent(options.db, id);
+        return createJsonResponse(200, result);
+      }
+
+      const runAgentMatch = /^\/api\/agents\/([^/]+)\/run$/.exec(pathname);
+      if (runAgentMatch && runAgentMatch[1]) {
+        const id = decodeURIComponent(runAgentMatch[1]);
+        const result = await runStudyAgentNow(
+          options.db,
+          id,
+          await parseJsonBody(request),
+          { now, env: options.env },
+        );
+        return createJsonResponse(200, result);
+      }
+
+      if (pathname === "/api/ingest/upload") {
+        const body = z
+          .object({
+            filename: z.string().trim().min(1).max(200),
+            course_code: z.string().trim().max(40).nullable().optional(),
+            content: z.string().min(1).max(200_000),
+          })
+          .parse(await parseJsonBody(request));
+
+        let payload: Record<string, unknown> | null = null;
+        const trimmed = body.content.trim();
+        if (body.filename.toLowerCase().endsWith(".json") || trimmed.startsWith("{")) {
+          try {
+            const parsed = JSON.parse(trimmed) as unknown;
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              payload = parsed as Record<string, unknown>;
+            }
+          } catch {
+            // Fall back to plain-text task extraction below
+          }
+        }
+
+        if (!payload) {
+          const lines = trimmed
+            .split(/\r?\n/)
+            .map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim())
+            .filter((l) => l.length >= 3)
+            .slice(0, 15);
+          if (lines.length === 0) {
+            return createJsonResponse(400, {
+              error: "EMPTY_UPLOAD",
+              message: "ไม่พบรายการที่นำเข้าได้ในไฟล์นี้",
+            });
+          }
+          payload = {
+            tasks: lines.map((line, idx) => ({
+              id: `upload-${now.getTime()}-${idx + 1}`,
+              course_code: body.course_code ?? null,
+              title: line.slice(0, 180),
+              type: "assignment",
+              status: "todo",
+              notes: `นำเข้าจากไฟล์ ${body.filename}`,
+            })),
+          };
+        }
+
+        const result = await proposeIngest(
+          options.db,
+          {
+            source_kind: "text",
+            source_ref: body.filename,
+            course_code: body.course_code ?? null,
+            payload,
+          },
+          { now },
+        );
+        return createJsonResponse(201, {
+          proposal: {
+            id: result.proposal_id,
+            status: result.status,
+            source_ref: result.source_ref,
+            course_code: result.course_code,
+            created_at: result.created_at,
+          },
+          diff_summary: result.diff_summary,
+        });
       }
 
       if (pathname === "/api/sync/calendar") {

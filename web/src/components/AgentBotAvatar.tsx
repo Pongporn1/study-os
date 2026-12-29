@@ -9,7 +9,7 @@ import {
 } from "bot-avatars";
 import { memo, useCallback, useSyncExternalStore } from "react";
 
-import type { AgentAlertSource } from "@/lib/types";
+import type { AgentAlertSource, StudyAgent } from "@/lib/types";
 
 export interface AgentBotProfile {
   source: AgentAlertSource;
@@ -161,6 +161,55 @@ function saveBotRoster(roster: BotRosterMap): void {
     // Ignore storage errors
   }
   emitRosterChange();
+}
+
+/**
+ * Syncs D1 `study_agents` records into the live BotAvatar roster so edits made
+ * in Agent Creator Studio immediately reflect across Gemini Feed and Message Reader.
+ */
+export function syncBotRosterFromAgents(agents: StudyAgent[]): void {
+  if (!agents || agents.length === 0) return;
+  const current = { ...getRosterSnapshot() };
+  let changed = false;
+
+  const sources: AgentAlertSource[] = ["mcp", "drive", "cron", "proposal"];
+  for (const src of sources) {
+    const match =
+      agents.find((a) => a.source_key === src && a.is_builtin) ??
+      agents.find((a) => a.source_key === src);
+    if (!match) continue;
+    const cfg = (match.avatar_config ?? {}) as Partial<AgentBotProfile>;
+    const base = current[src];
+    const nextProfile: AgentBotProfile = {
+      ...base,
+      type: (cfg.type as BotAvatarType) ?? base.type,
+      face: (cfg.face as BotAvatarFace) ?? base.face,
+      color: typeof cfg.color === "string" ? cfg.color : base.color,
+      shading: (cfg.shading as BotAvatarShading) ?? base.shading,
+      hat: (cfg.hat as BotAvatarHat) ?? base.hat,
+      glasses: (cfg.glasses as BotAvatarGlasses) ?? base.glasses,
+      headphones:
+        typeof cfg.headphones === "boolean" ? cfg.headphones : base.headphones,
+      bowTie: typeof cfg.bowTie === "boolean" ? cfg.bowTie : base.bowTie,
+      accessoryColor:
+        typeof cfg.accessoryColor === "string"
+          ? cfg.accessoryColor
+          : base.accessoryColor,
+      shortName: match.short_name || base.shortName,
+      senderName: match.name || base.senderName,
+      senderSub: match.role_description
+        ? `ถึง ฉัน · ${match.role_description}`
+        : base.senderSub,
+    };
+    if (JSON.stringify(nextProfile) !== JSON.stringify(base)) {
+      current[src] = nextProfile;
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    saveBotRoster(current);
+  }
 }
 
 export function useBotRoster() {

@@ -54,6 +54,33 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 export const AGENT_FEED_SOURCES = ["mcp", "drive", "cron", "proposal"] as const;
 export type AgentFeedSource = (typeof AGENT_FEED_SOURCES)[number];
 
+export const WORKSPACE_MODES = ["personal", "team", "organization"] as const;
+export type WorkspaceMode = (typeof WORKSPACE_MODES)[number];
+
+export const WORKSPACE_MEMBER_ROLES = [
+  "owner",
+  "admin",
+  "editor",
+  "viewer",
+] as const;
+export type WorkspaceMemberRole = (typeof WORKSPACE_MEMBER_ROLES)[number];
+
+export const WORKSPACE_AVATAR_COLORS = [
+  "neutral",
+  "blue",
+  "lime",
+  "pink",
+] as const;
+export type WorkspaceAvatarColor = (typeof WORKSPACE_AVATAR_COLORS)[number];
+
+export const AGENT_SCHEDULE_MODES = [
+  "manual",
+  "morning_digest",
+  "deadline_watch",
+  "drive_watch",
+] as const;
+export type AgentScheduleMode = (typeof AGENT_SCHEDULE_MODES)[number];
+
 export const INGEST_SOURCE_KINDS = [
   "syllabus_pdf",
   "syllabus_image",
@@ -290,6 +317,78 @@ export const agentFeedItems = sqliteTable(
   ],
 );
 
+export const workspaceProfiles = sqliteTable("workspace_profiles", {
+  id: text("id").primaryKey(),
+  display_name: text("display_name").notNull(),
+  email: text("email"),
+  role_title: text("role_title"),
+  workspace_name: text("workspace_name").notNull(),
+  workspace_mode: text("workspace_mode", { enum: WORKSPACE_MODES })
+    .notNull()
+    .default("personal"),
+  avatar_color: text("avatar_color", { enum: WORKSPACE_AVATAR_COLORS })
+    .notNull()
+    .default("blue"),
+  avatar_url: text("avatar_url"),
+  share_code: text("share_code").notNull(),
+  updated_at: text("updated_at").notNull(),
+});
+
+export const workspaceMembers = sqliteTable(
+  "workspace_members",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email"),
+    role: text("role", { enum: WORKSPACE_MEMBER_ROLES })
+      .notNull()
+      .default("editor"),
+    department: text("department"),
+    avatar_color: text("avatar_color", { enum: WORKSPACE_AVATAR_COLORS })
+      .notNull()
+      .default("blue"),
+    status: text("status").notNull().default("active"),
+    created_at: text("created_at").notNull(),
+  },
+  (table) => [
+    index("idx_workspace_members_role").on(table.role, table.created_at),
+  ],
+);
+
+export const studyAgents = sqliteTable(
+  "study_agents",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    short_name: text("short_name").notNull(),
+    source_key: text("source_key", { enum: AGENT_FEED_SOURCES })
+      .notNull()
+      .default("mcp"),
+    scope: text("scope", { enum: WORKSPACE_MODES })
+      .notNull()
+      .default("personal"),
+    role_description: text("role_description").notNull().default(""),
+    system_prompt: text("system_prompt").notNull().default(""),
+    model: text("model").notNull().default("gemini-2.5-pro"),
+    tools_json: text("tools_json").notNull().default("[]"),
+    schedule_mode: text("schedule_mode", { enum: AGENT_SCHEDULE_MODES })
+      .notNull()
+      .default("manual"),
+    avatar_config_json: text("avatar_config_json").notNull().default("{}"),
+    enabled: integer("enabled").notNull().default(1),
+    is_builtin: integer("is_builtin").notNull().default(0),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("idx_study_agents_enabled_scope").on(
+      table.enabled,
+      table.scope,
+      table.created_at,
+    ),
+  ],
+);
+
 export type CourseRow = typeof courses.$inferSelect;
 export type NewCourseRow = typeof courses.$inferInsert;
 
@@ -325,3 +424,7 @@ export type NewPushSubscriptionRow = typeof pushSubscriptions.$inferInsert;
 
 export type AgentFeedItemRow = typeof agentFeedItems.$inferSelect;
 export type NewAgentFeedItemRow = typeof agentFeedItems.$inferInsert;
+
+export type WorkspaceProfileRow = typeof workspaceProfiles.$inferSelect;
+export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
+export type StudyAgentRow = typeof studyAgents.$inferSelect;

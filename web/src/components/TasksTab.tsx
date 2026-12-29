@@ -1,13 +1,12 @@
-import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  Cancel01Icon,
-  Delete02Icon,
-  PencilEdit02Icon,
-  Search01Icon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons";
+import { RiDeleteBinLine, RiPencilLine } from "@remixicon/react";
 import { useMemo, useState } from "react";
 
+import { Chip } from "@/components/base/badges/chip";
+import { Button } from "@/components/base/buttons/button";
+import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
+import { Checkbox } from "@/components/base/checkbox/checkbox";
+import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
+import { SearchField } from "@/components/base/search-field/search-field";
 import { studyApi } from "@/lib/api";
 import {
   extractDatePart,
@@ -22,7 +21,7 @@ interface TasksTabProps {
   onChangeCourseFilter: (code: string | null) => void;
   onEditTask: (task: TaskOverviewItem) => void;
   onRefresh: () => Promise<void>;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, status?: "success" | "error" | "info") => void;
 }
 
 export function TasksTab({
@@ -36,6 +35,15 @@ export function TasksTab({
   const [filter, setFilter] = useState<"all" | "todo" | "done">("all");
   const [search, setSearch] = useState("");
   const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  const courseOptions = useMemo(() => {
+    const base = [{ id: "__all__", name: "ทุกวิชา (ทั้งหมด)" }];
+    if (!data) return base;
+    for (const c of data.courses) {
+      base.push({ id: c.code, name: `${c.code} · ${c.name}` });
+    }
+    return base;
+  }, [data]);
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -64,10 +72,14 @@ export function TasksTab({
         isDone
           ? `ทำเครื่องหมายเสร็จแล้ว: ${t.title}`
           : `เปลี่ยนกลับเป็นรอดำเนินการ`,
+        "success",
       );
       await onRefresh();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "สลับสถานะไม่สำเร็จ");
+      onToast(
+        err instanceof Error ? err.message : "สลับสถานะไม่สำเร็จ",
+        "error",
+      );
     } finally {
       setTogglingId(null);
     }
@@ -77,85 +89,83 @@ export function TasksTab({
     if (!window.confirm(`ลบงาน "${t.title}" หรือไม่?`)) return;
     try {
       await studyApi.deleteTask(t.id);
-      onToast(`ลบงาน "${t.title}" แล้ว`);
+      onToast(`ลบงาน "${t.title}" แล้ว`, "success");
       await onRefresh();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "ลบงานไม่สำเร็จ");
+      onToast(err instanceof Error ? err.message : "ลบงานไม่สำเร็จ", "error");
     }
   };
 
   return (
     <div className="space-y-4">
-      {/* Top Filter & Search Bar */}
+      {/* Top Filter (BoardUI ButtonGroup) + Course ComboBox + SearchField */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="inline-flex gap-1 rounded-full p-1"
-          style={{
-            background: "var(--bg-inset)",
-            border: "1px solid var(--border-subtle)",
-          }}
-        >
-          {(
-            [
-              ["all", "ทั้งหมด"],
-              ["todo", "ยังไม่เสร็จ"],
-              ["done", "เสร็จแล้ว"],
-            ] as const
-          ).map(([val, label]) => {
-            const active = filter === val;
-            return (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setFilter(val)}
-                className="cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition"
-                style={{
-                  background: active ? "var(--lens-bg)" : "transparent",
-                  color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                  boxShadow: active ? "var(--lens-shadow)" : "none",
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="relative flex w-full items-center sm:w-64">
-          <span
-            className="pointer-events-none absolute left-3"
-            style={{ color: "var(--text-tertiary)" }}
+        <ButtonGroup size="small" aria-label="กรองสถานะงาน">
+          <ButtonGroupItem
+            size="small"
+            selected={filter === "all"}
+            onClick={() => setFilter("all")}
           >
-            <HugeiconsIcon icon={Search01Icon} className="h-3.5 w-3.5" />
-          </span>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="ค้นหางาน รหัสวิชา..."
-            className="mac-input w-full py-1.5 pr-8 pl-8 text-xs"
-          />
-          {search ? (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-2 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full"
-              style={{ color: "var(--text-secondary)" }}
-              aria-label="ล้างคำค้น"
+            ทั้งหมด
+          </ButtonGroupItem>
+          <ButtonGroupItem
+            size="small"
+            selected={filter === "todo"}
+            onClick={() => setFilter("todo")}
+          >
+            ยังไม่เสร็จ
+          </ButtonGroupItem>
+          <ButtonGroupItem
+            size="small"
+            selected={filter === "done"}
+            onClick={() => setFilter("done")}
+          >
+            เสร็จแล้ว
+          </ButtonGroupItem>
+        </ButtonGroup>
+
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="w-full sm:w-56">
+            <ComboBox
+              aria-label="กรองตามรายวิชา"
+              placeholder="กรองตามรายวิชา..."
+              size="small"
+              defaultItems={courseOptions}
+              selectedKey={activeCourseFilter ?? "__all__"}
+              onSelectionChange={(key) => {
+                if (!key || key === "__all__") onChangeCourseFilter(null);
+                else onChangeCourseFilter(String(key));
+              }}
             >
-              <HugeiconsIcon icon={Cancel01Icon} className="h-3 w-3" />
-            </button>
-          ) : null}
+              {(item) => (
+                <ComboBoxItem id={item.id} textValue={item.name}>
+                  {item.name}
+                </ComboBoxItem>
+              )}
+            </ComboBox>
+          </div>
+
+          <div className="w-full sm:w-64">
+            <SearchField
+              aria-label="ค้นหางาน รหัสวิชา"
+              placeholder="ค้นหางาน รหัสวิชา โปรเจกต์..."
+              size="small"
+              value={search}
+              onChange={setSearch}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Course Filter Pills */}
+      {/* Quick Course Filter Pills + Count */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => onChangeCourseFilter(null)}
-            className={`course-pill px-3 py-1 text-xs ${activeCourseFilter === null ? "active" : ""}`}
+            className={`course-pill px-3 py-1 text-xs ${
+              activeCourseFilter === null ? "active" : ""
+            }`}
           >
             ทุกวิชา
           </button>
@@ -176,15 +186,12 @@ export function TasksTab({
             </button>
           ))}
         </div>
-        <span
-          className="text-xs"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          คลิกวงกลมหน้างานเพื่อติ๊กเสร็จทันที ({filtered.length} รายการ)
+        <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          แสดง {filtered.length} รายการ
         </span>
       </div>
 
-      {/* Task Rows */}
+      {/* Task Rows with BoardUI Checkbox + Chip + Buttons */}
       {filtered.length === 0 ? (
         <div
           className="mac-card p-8 text-center text-xs"
@@ -202,24 +209,13 @@ export function TasksTab({
                 className="mac-card mac-card-interactive flex items-center justify-between gap-3 p-3.5"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={togglingId === t.id}
-                    onClick={() => void handleToggle(t)}
-                    aria-label="สลับสถานะงาน"
-                    className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full transition"
-                    style={{
-                      border: `1.5px solid ${
-                        isDone ? "var(--success)" : "var(--border-strong)"
-                      }`,
-                      background: isDone ? "var(--success)" : "transparent",
-                      color: "#fff",
-                    }}
-                  >
-                    {isDone ? (
-                      <HugeiconsIcon icon={Tick02Icon} className="h-3 w-3" />
-                    ) : null}
-                  </button>
+                  <Checkbox
+                    size="md"
+                    isSelected={isDone}
+                    isDisabled={togglingId === t.id}
+                    onChange={() => void handleToggle(t)}
+                    aria-label={`สลับสถานะ ${t.title}`}
+                  />
                   <div className="min-w-0">
                     <div
                       className={`truncate text-[13.5px] font-medium ${
@@ -243,7 +239,8 @@ export function TasksTab({
                       <span>{taskTypeLabel(t.type)}</span>
                       {t.due_at ? (
                         <span>
-                          · กำหนดส่ง {formatThaiFullDate(extractDatePart(t.due_at))}
+                          · กำหนดส่ง{" "}
+                          {formatThaiFullDate(extractDatePart(t.due_at))}
                         </span>
                       ) : null}
                       {t.weight_pct !== null ? (
@@ -254,46 +251,34 @@ export function TasksTab({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <span
-                    className="hidden rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-block"
-                    style={{
-                      background: isDone
-                        ? "var(--success-soft)"
+                  <span className="hidden sm:inline-flex">
+                    <Chip
+                      variant="caption"
+                      color={isDone ? "lime" : t.is_overdue ? "rose" : "gray"}
+                    >
+                      {isDone
+                        ? "เสร็จแล้ว"
                         : t.is_overdue
-                          ? "var(--danger-soft)"
-                          : "var(--bg-inset)",
-                      color: isDone
-                        ? "var(--success)"
-                        : t.is_overdue
-                          ? "var(--danger)"
-                          : "var(--text-secondary)",
-                    }}
-                  >
-                    {isDone
-                      ? "เสร็จแล้ว"
-                      : t.is_overdue
-                        ? "เกินกำหนด"
-                        : "รอดำเนินการ"}
+                          ? "เกินกำหนด"
+                          : "รอดำเนินการ"}
+                    </Chip>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => onEditTask(t)}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    leadingIcon={RiPencilLine}
                     aria-label={`แก้ไข ${t.title}`}
-                    className="mac-btn-glass flex h-7 w-7 items-center justify-center"
-                  >
-                    <HugeiconsIcon
-                      icon={PencilEdit02Icon}
-                      className="h-3.5 w-3.5"
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(t)}
+                    onClick={() => onEditTask(t)}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    leadingIcon={RiDeleteBinLine}
                     aria-label={`ลบ ${t.title}`}
-                    className="mac-btn-glass flex h-7 w-7 items-center justify-center"
-                  >
-                    <HugeiconsIcon icon={Delete02Icon} className="h-3.5 w-3.5" />
-                  </button>
+                    onClick={() => void handleDelete(t)}
+                  />
                 </div>
               </div>
             );

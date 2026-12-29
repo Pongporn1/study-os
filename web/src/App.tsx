@@ -9,11 +9,42 @@ import {
   InboxCheckIcon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  RiArrowDownSLine,
+  RiBuilding2Line,
+  RiCheckLine,
+  RiEqualizerLine,
+  RiGroupLine,
+  RiLogoutBoxRLine,
+  RiMoonLine,
+  RiRobot2Line,
+  RiSettings4Line,
+  RiSunLine,
+  RiUserLine,
+} from "@remixicon/react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { AgentFeed } from "@/components/AgentFeed";
+import { syncBotRosterFromAgents } from "@/components/AgentBotAvatar";
+import { Avatar } from "@/components/base/avatar/avatar";
+import {
+  Dropdown,
+  DropdownDivider,
+  DropdownGroup,
+  DropdownItem,
+  DropdownPopover,
+  DropdownTrigger,
+} from "@/components/base/dropdown/dropdown";
+import { toast, Toaster } from "@/components/base/toast/toast";
 import { BloomActionMenu } from "@/components/BloomActionMenu";
-import { BotCustomizerModal } from "@/components/BotCustomizer";
 import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
 import { MessageReaderModal } from "@/components/MessageReaderModal";
@@ -25,8 +56,23 @@ import {
   QuickAddModal,
   type QuickModalMode,
 } from "@/components/QuickAddModal";
-import { SettingsTab } from "@/components/SettingsTab";
 import { TasksTab } from "@/components/TasksTab";
+
+const AgentStudioModal = lazy(() =>
+  import("@/components/AgentStudio").then((m) => ({
+    default: m.AgentStudioModal,
+  })),
+);
+const SettingsTab = lazy(() =>
+  import("@/components/SettingsTab").then((m) => ({
+    default: m.SettingsTab,
+  })),
+);
+const SettingsModal = lazy(() =>
+  import("@/components/application/settings/settings-modal").then((m) => ({
+    default: m.SettingsModal,
+  })),
+);
 import { ApiError, studyApi } from "@/lib/api";
 import { formatThaiFullDate } from "@/lib/format";
 import type {
@@ -39,6 +85,8 @@ import type {
   TaskOverviewItem,
   TasksResponse,
   TaskType,
+  WorkspaceMode,
+  WorkspaceSnapshot,
 } from "@/lib/types";
 
 function pathnameToTab(pathname: string): DashboardTab {
@@ -71,6 +119,19 @@ const TAB_TITLES: Record<DashboardTab, string> = {
   proposals: "อนุมัติรายการ",
   settings: "ตั้งค่าระบบ",
 };
+
+const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
+  personal: "Personal",
+  team: "Team",
+  organization: "Org",
+};
+
+function initialsFromName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "S";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+}
 
 export function App() {
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
@@ -124,6 +185,7 @@ export function App() {
   const [proposalsData, setProposalsData] = useState<ProposalsResponse | null>(
     null,
   );
+  const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
 
   // Unified QuickAdd Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -132,19 +194,20 @@ export function App() {
   const [modalTaskType, setModalTaskType] = useState<TaskType>("assignment");
   const [editingTask, setEditingTask] = useState<TaskOverviewItem | null>(null);
 
-  // Agent Feed live state + Gmail-style Message Reader
+  // Agent Feed live state + Gmail-style Message Reader + Agent Studio + Quick Settings
   const [feedItems, setFeedItems] = useState<AgentFeedItem[]>([]);
   const [feedUnreadCount, setFeedUnreadCount] = useState(0);
   const [feedRefreshing, setFeedRefreshing] = useState(false);
   const [readerItems, setReaderItems] = useState<AgentFeedItem[]>([]);
   const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
   const [readerBusy, setReaderBusy] = useState(false);
-  const [customizingBotSource, setCustomizingBotSource] =
-    useState<AgentAlertSource | null>(null);
-
-  // Liquid Glass Toast
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+  const [agentStudioOpen, setAgentStudioOpen] = useState(false);
+  const [agentStudioSource, setAgentStudioSource] = useState<
+    AgentAlertSource | undefined
+  >(undefined);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [quickSettingsMounted, setQuickSettingsMounted] = useState(false);
 
   // Floating GlassTabBar Traveling Lens refs
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -190,14 +253,22 @@ export function App() {
     });
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToastMsg(null);
-    }, 3200);
+  const showToast = useCallback(
+    (msg: string, status: "success" | "error" | "info" = "success") => {
+      if (status === "error") {
+        toast.error(msg);
+      } else if (status === "info") {
+        toast.info(msg);
+      } else {
+        toast.success(msg);
+      }
+    },
+    [],
+  );
+
+  const openQuickSettings = useCallback(() => {
+    setQuickSettingsMounted(true);
+    setQuickSettingsOpen(true);
   }, []);
 
   const mobilePush = useMobilePush(authenticated, showToast);
@@ -284,6 +355,10 @@ export function App() {
       } else if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         e.preventDefault();
         toggleSidebarCollapsed();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        setQuickSettingsMounted(true);
+        setQuickSettingsOpen((prev) => !prev);
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -323,6 +398,18 @@ export function App() {
     };
   }, []);
 
+  const loadWorkspace = useCallback(async () => {
+    try {
+      const snap = await studyApi.getWorkspace();
+      setWorkspace(snap);
+      syncBotRosterFromAgents(snap.agents);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthenticated(false);
+      }
+    }
+  }, []);
+
   const loadAll = useCallback(
     async (opts?: { silent?: boolean }) => {
       if (!opts?.silent) setFeedRefreshing(true);
@@ -334,7 +421,10 @@ export function App() {
           return;
         }
         if (!opts?.silent && !authFailed) {
-          showToast(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
+          showToast(
+            err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ",
+            "error",
+          );
         }
       };
 
@@ -365,6 +455,13 @@ export function App() {
           studyApi
             .getProposals()
             .then((pr) => setProposalsData(pr))
+            .catch(onErr),
+          studyApi
+            .getWorkspace()
+            .then((ws) => {
+              setWorkspace(ws);
+              syncBotRosterFromAgents(ws.agents);
+            })
             .catch(onErr),
         ]);
       } finally {
@@ -641,9 +738,33 @@ export function App() {
   }, []);
 
   const handleRefreshAll = useCallback(() => loadAll(), [loadAll]);
-  const handleCustomizeBot = useCallback(
-    (src: AgentAlertSource) => setCustomizingBotSource(src),
-    [],
+  const handleCustomizeBot = useCallback((src: AgentAlertSource) => {
+    setAgentStudioSource(src);
+    setAgentStudioOpen(true);
+  }, []);
+
+  const handleQuickWorkspaceMode = useCallback(
+    async (mode: WorkspaceMode) => {
+      setWorkspaceMenuOpen(false);
+      if (workspace?.profile.workspace_mode === mode) return;
+      try {
+        await studyApi.updateWorkspaceProfile({ workspace_mode: mode });
+        await loadWorkspace();
+        showToast(
+          mode === "personal"
+            ? "สลับเป็นพื้นที่ทำงานส่วนบุคคลแล้ว"
+            : mode === "team"
+              ? "สลับเป็นพื้นที่ทำงานแบบทีมแล้ว"
+              : "สลับเป็นพื้นที่ทำงานระดับองค์กรแล้ว",
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : "สลับโหมดไม่สำเร็จ",
+          "error",
+        );
+      }
+    },
+    [workspace, loadWorkspace, showToast],
   );
 
   const openEditTask = (task: TaskOverviewItem) => {
@@ -661,9 +782,10 @@ export function App() {
       setTasksData(null);
       setCoursesData(null);
       setProposalsData(null);
-      showToast("ออกจากระบบแล้ว");
+      setWorkspace(null);
+      showToast("ออกจากระบบแล้ว", "info");
     } catch {
-      showToast("ออกจากระบบไม่สำเร็จ");
+      showToast("ออกจากระบบไม่สำเร็จ", "error");
     }
   };
 
@@ -682,21 +804,12 @@ export function App() {
       {/* Static Luminous macOS Tahoe Liquid Glass Wallpaper */}
       <div className="mac-wallpaper" aria-hidden="true" />
 
-      {/* Top-right Liquid Glass Toast */}
-      {toastMsg ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="glass-toast fixed right-4 z-[60] flex items-center gap-2 px-4 py-2.5 text-xs font-semibold"
-        >
-          <HugeiconsIcon
-            icon={CheckmarkCircle02Icon}
-            className="h-4 w-4 shrink-0"
-            style={{ color: "var(--success)" }}
-          />
-          <span>{toastMsg}</span>
-        </div>
-      ) : null}
+      {/* BoardUI Toast Viewport */}
+      <Toaster
+        position="top-right"
+        duration={3600}
+        aria-label="แจ้งเตือน StudyOS"
+      />
 
       {!authChecked ? (
         <div className="relative z-10 flex min-h-screen items-center justify-center">
@@ -867,35 +980,208 @@ export function App() {
                   </button>
                 </div>
 
-                {/* Brand (icon stays pixel-locked at 0px horizontal drift on collapse) */}
-                <div className="mb-5 flex items-center gap-3 px-1">
-                  <div
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white shadow-lg"
-                    style={{
-                      background:
-                        "linear-gradient(145deg, #38bdf8, #0a84ff 52%, #5e5ce6)",
-                      boxShadow:
-                        "0 8px 20px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255,255,255,0.45)",
-                    }}
+                {/* Brand & Workspace Switcher Dropdown (icon stays pixel-locked at 0px horizontal drift on collapse) */}
+                <div className="mb-5 px-1">
+                  <Dropdown
+                    isOpen={workspaceMenuOpen}
+                    onOpenChange={setWorkspaceMenuOpen}
                   >
-                    <HugeiconsIcon
-                      icon={GraduationScrollIcon}
-                      className="h-5 w-5"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1 overflow-hidden">
-                    <div className="sidebar-label whitespace-nowrap">
-                      <div className="text-[15px] leading-tight font-semibold tracking-tight">
-                        StudyOS
-                      </div>
+                    <DropdownTrigger
+                      aria-label="สลับพื้นที่ทำงานและบัญชี"
+                      className="flex w-full items-center gap-3 rounded-2xl p-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                    >
                       <div
-                        className="mt-0.5 text-[11px]"
-                        style={{ color: "var(--text-tertiary)" }}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white shadow-lg"
+                        style={{
+                          background:
+                            "linear-gradient(145deg, #38bdf8, #0a84ff 52%, #5e5ce6)",
+                          boxShadow:
+                            "0 8px 20px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255,255,255,0.45)",
+                        }}
                       >
-                        Bangkok (+07) · {today}
+                        <HugeiconsIcon
+                          icon={GraduationScrollIcon}
+                          className="h-5 w-5"
+                        />
                       </div>
-                    </div>
-                  </div>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className="sidebar-label flex items-center justify-between gap-1.5 whitespace-nowrap">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-[14.5px] leading-tight font-semibold tracking-tight">
+                              <span className="truncate">
+                                {workspace?.profile.workspace_name || "StudyOS"}
+                              </span>
+                              <span
+                                className="shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold uppercase"
+                                style={{
+                                  background: "var(--accent-soft)",
+                                  color: "var(--accent)",
+                                }}
+                              >
+                                {
+                                  WORKSPACE_MODE_LABELS[
+                                    workspace?.profile.workspace_mode ?? "personal"
+                                  ]
+                                }
+                              </span>
+                            </div>
+                            <div
+                              className="mt-0.5 truncate text-[11px]"
+                              style={{ color: "var(--text-tertiary)" }}
+                            >
+                              {workspace?.profile.display_name || "Personal"} ·{" "}
+                              {today}
+                            </div>
+                          </div>
+                          <RiArrowDownSLine
+                            className="h-4 w-4 shrink-0"
+                            style={{ color: "var(--text-tertiary)" }}
+                          />
+                        </div>
+                      </div>
+                    </DropdownTrigger>
+
+                    <DropdownPopover
+                      aria-label="เมนูพื้นที่ทำงานและบัญชี"
+                      placement="bottom start"
+                      className="z-[90] w-[276px]"
+                    >
+                      <div className="flex items-center gap-2.5 px-2 py-1.5">
+                        <Avatar
+                          size="sm"
+                          color={workspace?.profile.avatar_color ?? "blue"}
+                          initials={initialsFromName(
+                            workspace?.profile.display_name ?? "StudyOS",
+                          )}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[13px] font-semibold">
+                            {workspace?.profile.display_name || "ผู้ใช้งาน StudyOS"}
+                          </div>
+                          <div className="truncate text-[11px] text-text-secondary">
+                            {workspace?.profile.email ||
+                              `${workspace?.members.length ?? 1} สมาชิก · ${workspace?.agents.filter((a) => a.enabled).length ?? 4} Agents`}
+                          </div>
+                        </div>
+                      </div>
+
+                      <DropdownDivider />
+
+                      <DropdownGroup label="โหมดพื้นที่ทำงาน">
+                        <DropdownItem
+                          selected={
+                            (workspace?.profile.workspace_mode ?? "personal") ===
+                            "personal"
+                          }
+                          onSelect={() => void handleQuickWorkspaceMode("personal")}
+                        >
+                          <RiUserLine className="h-4 w-4 shrink-0" />
+                          <span className="flex-1 text-left">
+                            ส่วนบุคคล (Personal)
+                          </span>
+                          {(workspace?.profile.workspace_mode ?? "personal") ===
+                          "personal" ? (
+                            <RiCheckLine className="h-4 w-4 shrink-0 text-text-brand" />
+                          ) : null}
+                        </DropdownItem>
+                        <DropdownItem
+                          selected={workspace?.profile.workspace_mode === "team"}
+                          onSelect={() => void handleQuickWorkspaceMode("team")}
+                        >
+                          <RiGroupLine className="h-4 w-4 shrink-0" />
+                          <span className="flex-1 text-left">
+                            ทีม / กลุ่มเรียน (Team)
+                          </span>
+                          {workspace?.profile.workspace_mode === "team" ? (
+                            <RiCheckLine className="h-4 w-4 shrink-0 text-text-brand" />
+                          ) : null}
+                        </DropdownItem>
+                        <DropdownItem
+                          selected={
+                            workspace?.profile.workspace_mode === "organization"
+                          }
+                          onSelect={() =>
+                            void handleQuickWorkspaceMode("organization")
+                          }
+                        >
+                          <RiBuilding2Line className="h-4 w-4 shrink-0" />
+                          <span className="flex-1 text-left">
+                            ระดับองค์กร (Organization)
+                          </span>
+                          {workspace?.profile.workspace_mode === "organization" ? (
+                            <RiCheckLine className="h-4 w-4 shrink-0 text-text-brand" />
+                          ) : null}
+                        </DropdownItem>
+                      </DropdownGroup>
+
+                      <DropdownDivider />
+
+                      <DropdownGroup label="เครื่องมือ & ตั้งค่า">
+                        <DropdownItem
+                          onSelect={() => {
+                            setWorkspaceMenuOpen(false);
+                            setAgentStudioSource(undefined);
+                            setAgentStudioOpen(true);
+                          }}
+                        >
+                          <RiRobot2Line className="h-4 w-4 shrink-0" />
+                          <span className="flex-1 text-left">
+                            Agent Creator Studio
+                          </span>
+                        </DropdownItem>
+                        <DropdownItem
+                          onSelect={() => {
+                            setWorkspaceMenuOpen(false);
+                            switchTab("settings");
+                          }}
+                        >
+                          <RiSettings4Line className="h-4 w-4 shrink-0" />
+                          <span className="flex-1 text-left">
+                            ตั้งค่าบัญชี ทีม & ซิงก์
+                          </span>
+                        </DropdownItem>
+                        <DropdownItem
+                          onSelect={() => {
+                            setWorkspaceMenuOpen(false);
+                            openQuickSettings();
+                          }}
+                        >
+                          <RiEqualizerLine className="h-4 w-4 shrink-0" />
+                          <span className="flex-1 text-left">
+                            Quick Preferences (⌘,)
+                          </span>
+                        </DropdownItem>
+                        <DropdownItem
+                          onSelect={() => {
+                            setWorkspaceMenuOpen(false);
+                            toggleTheme();
+                          }}
+                        >
+                          {isDark ? (
+                            <RiSunLine className="h-4 w-4 shrink-0" />
+                          ) : (
+                            <RiMoonLine className="h-4 w-4 shrink-0" />
+                          )}
+                          <span className="flex-1 text-left">
+                            {isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
+                          </span>
+                        </DropdownItem>
+                      </DropdownGroup>
+
+                      <DropdownDivider />
+
+                      <DropdownItem
+                        onSelect={() => {
+                          setWorkspaceMenuOpen(false);
+                          void handleLogout();
+                        }}
+                        className="text-red-500 dark:text-red-400"
+                      >
+                        <RiLogoutBoxRLine className="h-4 w-4 shrink-0" />
+                        <span className="flex-1 text-left">ออกจากระบบ</span>
+                      </DropdownItem>
+                    </DropdownPopover>
+                  </Dropdown>
                 </div>
 
                 {/* Sidebar Navigation with Gliding Active Pill */}
@@ -1228,16 +1514,27 @@ export function App() {
                   onToast={showToast}
                 />
               ) : (
-                <SettingsTab
-                  isDark={isDark}
-                  onToggleTheme={toggleTheme}
-                  push={mobilePush}
-                  overview={overview}
-                  coursesData={coursesData}
-                  onRefresh={loadAll}
-                  onLogout={handleLogout}
-                  onToast={showToast}
-                />
+                <Suspense
+                  fallback={
+                    <div className="mac-card p-6 text-sm" style={{ color: "var(--text-secondary)" }}>
+                      กำลังโหลดหน้าตั้งค่าและ Agent Studio…
+                    </div>
+                  }
+                >
+                  <SettingsTab
+                    isDark={isDark}
+                    onToggleTheme={toggleTheme}
+                    push={mobilePush}
+                    overview={overview}
+                    coursesData={coursesData}
+                    workspace={workspace}
+                    onRefresh={loadAll}
+                    onRefreshWorkspace={loadWorkspace}
+                    onSwitchToProposals={() => switchTab("proposals")}
+                    onLogout={handleLogout}
+                    onToast={showToast}
+                  />
+                </Suspense>
               )}
             </main>
           </div>
@@ -1354,13 +1651,35 @@ export function App() {
             />
           ) : null}
 
-          {/* Bot Customizer Quick Modal (mounted only when open) */}
-          {customizingBotSource ? (
-            <BotCustomizerModal
-              source={customizingBotSource}
-              onClose={() => setCustomizingBotSource(null)}
-              onToast={showToast}
-            />
+          {/* Agent Creator Studio Modal (replaces legacy BotCustomizerModal; backed by D1 study_agents) */}
+          {agentStudioOpen ? (
+            <Suspense fallback={null}>
+              <AgentStudioModal
+                open={agentStudioOpen}
+                initialSource={agentStudioSource}
+                agents={workspace?.agents ?? []}
+                defaultScope={workspace?.profile.workspace_mode ?? "personal"}
+                onClose={() => {
+                  setAgentStudioOpen(false);
+                  setAgentStudioSource(undefined);
+                }}
+                onAgentsChanged={async () => {
+                  await Promise.all([loadWorkspace(), loadAll({ silent: true })]);
+                }}
+                onToast={showToast}
+              />
+            </Suspense>
+          ) : null}
+
+          {/* BoardUI Quick Settings Modal (lazily mounted on first open, shortcut ⌘,) */}
+          {quickSettingsMounted ? (
+            <Suspense fallback={null}>
+              <SettingsModal
+                isOpen={quickSettingsOpen}
+                onClose={() => setQuickSettingsOpen(false)}
+                defaultPage="appearance"
+              />
+            </Suspense>
           ) : null}
 
           {/* Unified Liquid Glass Modal (mounted only when open; outside .mac-window for reliable iOS fixed centering) */}

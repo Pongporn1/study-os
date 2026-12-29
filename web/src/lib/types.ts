@@ -346,3 +346,60 @@ export type DashboardTab =
   | "courses"
   | "proposals"
   | "settings";
+
+export type WorkspaceMode = "personal" | "team" | "organization";
+export type WorkspaceMemberRole = "owner" | "admin" | "editor" | "viewer";
+export type WorkspaceAvatarColor = "neutral" | "blue" | "lime" | "pink";
+export type AgentScheduleMode =
+  | "manual"
+  | "morning_digest"
+  | "deadline_watch"
+  | "drive_watch";
+
+export interface WorkspaceProfile {
+  id: string;
+  display_name: string;
+  email: string | null;
+  role_title: string | null;
+  workspace_name: string;
+  workspace_mode: WorkspaceMode;
+  avatar_color: WorkspaceAvatarColor;
+  avatar_url: string | null;
+  share_code: string;
+  updated_at: string;
+}
+
+export interface WorkspaceMember {
+  id: string;
+  name: string;
+  email: string | null;
+  role: WorkspaceMemberRole;
+  department: string | null;
+  avatar_color: WorkspaceAvatarColor;
+  status: string;
+  created_at: string;
+}
+
+export interface StudyAgent {
+  id: string;
+  name: string;
+  short_name: string;
+  source_key: AgentAlertSource;
+  scope: WorkspaceMode;
+  role_description: string;
+  system_prompt: string;
+  model: string;
+  tools: string[];
+  schedule_mode: AgentScheduleMode;
+  avatar_config: Record<string, unknown>;
+  enabled: boolean;
+  is_builtin: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkspaceSnapshot {
+  profile: WorkspaceProfile;
+  members: WorkspaceMember[];
+  agents: StudyAgent[];
+}

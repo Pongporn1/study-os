@@ -1,19 +1,83 @@
-import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  CloudIcon,
-  Logout01Icon,
-  Moon02Icon,
-  Notification01Icon,
-  RefreshIcon,
-  SentIcon,
-  Sun03Icon,
-} from "@hugeicons/core-free-icons";
-import { useState } from "react";
+  RiBuilding2Line,
+  RiCheckLine,
+  RiCloudLine,
+  RiDeleteBinLine,
+  RiFileCopyLine,
+  RiGroupLine,
+  RiLogoutBoxRLine,
+  RiMoonLine,
+  RiNotification3Line,
+  RiRefreshLine,
+  RiRobot2Line,
+  RiSendPlane2Line,
+  RiShareForwardLine,
+  RiSunLine,
+  RiUploadCloud2Line,
+  RiUserAddLine,
+  RiUserSettingsLine,
+} from "@remixicon/react";
+import { useEffect, useState } from "react";
 
-import { BotCustomizerPanel } from "@/components/BotCustomizer";
+import { AgentStudioPanel } from "@/components/AgentStudio";
+import { Avatar } from "@/components/base/avatar/avatar";
+import { Chip } from "@/components/base/badges/chip";
+import { Button } from "@/components/base/buttons/button";
+import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
+import { FileUpload } from "@/components/base/file-upload/file-upload";
+import {
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+} from "@/components/base/modal/modal";
+import {
+  Popover,
+  PopoverHeader,
+  PopoverTrigger,
+} from "@/components/base/popover/popover";
+import { SocialButton } from "@/components/base/social-button/social-button";
+import { Switch } from "@/components/base/switch/switch";
 import type { PushStatusState } from "@/components/PushToggleButton";
 import { studyApi } from "@/lib/api";
-import type { CoursesResponse, OverviewResponse } from "@/lib/types";
+import type {
+  CoursesResponse,
+  OverviewResponse,
+  WorkspaceAvatarColor,
+  WorkspaceMemberRole,
+  WorkspaceMode,
+  WorkspaceSnapshot,
+} from "@/lib/types";
+
+type SettingsSection = "account" | "agents" | "team" | "sync" | "notifications";
+
+const SECTION_TABS: Array<{
+  id: SettingsSection;
+  label: string;
+  icon: typeof RiUserSettingsLine;
+}> = [
+  { id: "account", label: "บัญชี & พื้นที่ทำงาน", icon: RiUserSettingsLine },
+  { id: "agents", label: "Agent Studio", icon: RiRobot2Line },
+  { id: "team", label: "ทีม & แชร์งาน", icon: RiGroupLine },
+  { id: "sync", label: "ซิงก์ & อัปโหลดไฟล์", icon: RiUploadCloud2Line },
+  { id: "notifications", label: "แจ้งเตือน & ธีม", icon: RiNotification3Line },
+];
+
+const ROLE_LABELS: Record<WorkspaceMemberRole, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  editor: "Editor",
+  viewer: "Viewer",
+};
+
+const AVATAR_COLORS: WorkspaceAvatarColor[] = ["blue", "lime", "pink", "neutral"];
+
+function initialsFrom(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "S";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+}
 
 interface SettingsTabProps {
   isDark: boolean;
@@ -21,9 +85,12 @@ interface SettingsTabProps {
   push: PushStatusState;
   overview: OverviewResponse | null;
   coursesData: CoursesResponse | null;
+  workspace: WorkspaceSnapshot | null;
   onRefresh: () => Promise<void>;
+  onRefreshWorkspace: () => Promise<void>;
+  onSwitchToProposals: () => void;
   onLogout: () => Promise<void>;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, status?: "success" | "error" | "info") => void;
 }
 
 export function SettingsTab({
@@ -32,21 +99,167 @@ export function SettingsTab({
   push,
   overview,
   coursesData,
+  workspace,
   onRefresh,
+  onRefreshWorkspace,
+  onSwitchToProposals,
   onLogout,
   onToast,
 }: SettingsTabProps) {
+  const [section, setSection] = useState<SettingsSection>("account");
+
+  // Account & Workspace Profile state
+  const profile = workspace?.profile;
+  const members = workspace?.members ?? [];
+  const agents = workspace?.agents ?? [];
+
+  const [displayName, setDisplayName] = useState(profile?.display_name ?? "Pongporn");
+  const [email, setEmail] = useState(profile?.email ?? "");
+  const [roleTitle, setRoleTitle] = useState(profile?.role_title ?? "");
+  const [workspaceName, setWorkspaceName] = useState(
+    profile?.workspace_name ?? "StudyOS Workspace",
+  );
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(
+    profile?.workspace_mode ?? "personal",
+  );
+  const [avatarColor, setAvatarColor] = useState<WorkspaceAvatarColor>(
+    profile?.avatar_color ?? "blue",
+  );
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // Team Member Modal state
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [mName, setMName] = useState("");
+  const [mEmail, setMEmail] = useState("");
+  const [mRole, setMRole] = useState<WorkspaceMemberRole>("editor");
+  const [mDept, setMDept] = useState("");
+  const [mColor, setMColor] = useState<WorkspaceAvatarColor>("blue");
+  const [savingMember, setSavingMember] = useState(false);
+
+  // Sync / Ops / Upload state
   const [opsOutput, setOpsOutput] = useState<string | null>(null);
   const [opsMode, setOpsMode] = useState<"sync" | "drive" | "morning" | null>(
     null,
   );
   const [opsBusy, setOpsBusy] = useState(false);
   const [alertText, setAlertText] = useState("");
+  const [uploadCourse, setUploadCourse] = useState<string>("");
+  const [lastUploadInfo, setLastUploadInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!profile) return;
+    setDisplayName(profile.display_name);
+    setEmail(profile.email ?? "");
+    setRoleTitle(profile.role_title ?? "");
+    setWorkspaceName(profile.workspace_name);
+    setWorkspaceMode(profile.workspace_mode);
+    setAvatarColor(profile.avatar_color);
+  }, [profile]);
 
   const telemetry = overview?.sync_telemetry;
   const resourcesCount = coursesData?.resources.length ?? 0;
   const driveWatchCount =
     coursesData?.drive_watches.length ?? telemetry?.drive_watch_count ?? 0;
+
+  const handleSaveProfile = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!displayName.trim() || !workspaceName.trim() || savingProfile) return;
+    setSavingProfile(true);
+    try {
+      await studyApi.updateWorkspaceProfile({
+        display_name: displayName.trim(),
+        email: email.trim() || null,
+        role_title: roleTitle.trim() || null,
+        workspace_name: workspaceName.trim(),
+        workspace_mode: workspaceMode,
+        avatar_color: avatarColor,
+      });
+      await onRefreshWorkspace();
+      onToast("บันทึกข้อมูลบัญชีและพื้นที่ทำงานแล้ว", "success");
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : "บันทึกข้อมูลไม่สำเร็จ",
+        "error",
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleAddMember = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!mName.trim() || savingMember) return;
+    setSavingMember(true);
+    try {
+      await studyApi.upsertWorkspaceMember({
+        name: mName.trim(),
+        email: mEmail.trim() || null,
+        role: mRole,
+        department: mDept.trim() || null,
+        avatar_color: mColor,
+        status: "active",
+      });
+      setMemberModalOpen(false);
+      setMName("");
+      setMEmail("");
+      setMDept("");
+      setMRole("editor");
+      await onRefreshWorkspace();
+      onToast("เพิ่มสมาชิกเข้าพื้นที่ทำงานแล้ว", "success");
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : "เพิ่มสมาชิกไม่สำเร็จ",
+        "error",
+      );
+    } finally {
+      setSavingMember(false);
+    }
+  };
+
+  const handleDeleteMember = async (id: string, name: string) => {
+    if (!window.confirm(`นำ "${name}" ออกจากทีมหรือไม่?`)) return;
+    try {
+      await studyApi.deleteWorkspaceMember(id);
+      await onRefreshWorkspace();
+      onToast(`นำ "${name}" ออกจากพื้นที่ทำงานแล้ว`, "success");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "ลบสมาชิกไม่สำเร็จ", "error");
+    }
+  };
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      onToast(`คัดลอก ${label} แล้ว`, "success");
+    } catch {
+      onToast(text, "info");
+    }
+  };
+
+  const handleUploadScheduleFile = async (file: File) => {
+    try {
+      const content = await file.text();
+      const res = await studyApi.uploadIngestFile({
+        filename: file.name,
+        course_code: uploadCourse || null,
+        content,
+      });
+      const counts = res.diff_summary.counts;
+      setLastUploadInfo(
+        `นำเข้า "${file.name}" เข้าคิวอนุมัติแล้ว (เพิ่มใหม่ ${counts.create} · อัปเดต ${counts.update} รายการ)`,
+      );
+      await onRefresh();
+      onToast(
+        `สร้าง Proposal จากไฟล์ "${file.name}" แล้ว · กดตรวจสอบในแท็บอนุมัติ`,
+        "success",
+      );
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : "อัปโหลดไฟล์ไม่สำเร็จ",
+        "error",
+      );
+    }
+  };
 
   const runOps = async (
     kind: "sync" | "drive" | "morning",
@@ -60,26 +273,35 @@ export function SettingsTab({
           `[Calendar ${dryRun ? "Dry-Run" : "APPLIED"}] created=${res.created} updated=${res.updated} deleted=${res.deleted} skipped=${res.skipped}`,
         );
         setOpsMode(dryRun ? "sync" : null);
-        onToast(dryRun ? "พรีวิว Calendar Sync แล้ว" : "ซิงก์ Calendar สำเร็จ");
+        onToast(
+          dryRun ? "พรีวิว Calendar Sync แล้ว" : "ซิงก์ Calendar สำเร็จ",
+          "success",
+        );
       } else if (kind === "drive") {
         const res = await studyApi.checkDrive(dryRun);
         setOpsOutput(
           `[Drive ${dryRun ? "Dry-Run" : "APPLIED"}] folders=${res.checked_folders} new_files=${res.total_new_files}`,
         );
         setOpsMode(dryRun ? "drive" : null);
-        onToast(dryRun ? "ตรวจ Drive Dry-Run แล้ว" : "อัปเดต Drive สำเร็จ");
+        onToast(
+          dryRun ? "ตรวจ Drive Dry-Run แล้ว" : "อัปเดต Drive สำเร็จ",
+          "success",
+        );
       } else {
         const res = await studyApi.runMorningNotify(dryRun);
         const text = res.messages.map((m) => m.text).join("\n---\n");
         setOpsOutput(text || `sent=${res.sent_count}`);
         setOpsMode(dryRun ? "morning" : null);
-        onToast(dryRun ? "พรีวิว Morning Digest แล้ว" : "ส่ง Morning Digest แล้ว");
+        onToast(
+          dryRun ? "พรีวิว Morning Digest แล้ว" : "ส่ง Morning Digest แล้ว",
+          "success",
+        );
       }
       if (!dryRun) {
         await onRefresh();
       }
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "ดำเนินการไม่สำเร็จ");
+      onToast(err instanceof Error ? err.message : "ดำเนินการไม่สำเร็จ", "error");
     } finally {
       setOpsBusy(false);
     }
@@ -99,309 +321,920 @@ export function SettingsTab({
       setAlertText("");
       onToast(
         res.sent_count > 0 ? "ส่งแจ้งเตือนเรียบร้อย" : "พรีวิวข้อความแล้ว",
+        "success",
       );
       await onRefresh();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "ส่งไม่สำเร็จ");
+      onToast(err instanceof Error ? err.message : "ส่งไม่สำเร็จ", "error");
     } finally {
       setOpsBusy(false);
     }
   };
 
-  return (
-    <div className="max-w-3xl space-y-5">
-      {/* 1. Mobile Push Notifications */}
-      <section className="mac-card p-4 md:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl"
-              style={{
-                background: push.subscribed
-                  ? "var(--success-soft)"
-                  : "var(--accent-soft)",
-                color: push.subscribed ? "var(--success)" : "var(--accent)",
-              }}
-            >
-              <HugeiconsIcon icon={Notification01Icon} className="h-4.5 w-4.5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold">
-                  แจ้งเตือนบนมือถือ (Push Notification)
-                </h2>
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-                  style={{
-                    background: push.subscribed
-                      ? "var(--success-soft)"
-                      : "var(--bg-inset)",
-                    color: push.subscribed
-                      ? "var(--success)"
-                      : "var(--text-tertiary)",
-                  }}
-                >
-                  {push.subscribed ? "เปิดอยู่" : "ยังไม่เปิด"}
-                </span>
-              </div>
-              <p
-                className="mt-1 text-xs leading-relaxed"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                รับแจ้งเตือนจาก Gemini MCP, สรุปเช้า 07:30 และเตือนก่อนส่ง 24 ชม. / 3 ชม.
-                ขึ้นหน้าจอล็อกโดยตรง
-                {push.deviceCount > 0
-                  ? ` · เชื่อมต่อแล้ว ${push.deviceCount} เครื่อง`
-                  : ""}
-              </p>
-            </div>
-          </div>
+  const mcpEndpointUrl =
+    typeof window !== "undefined" ? `${window.location.origin}/mcp` : "/mcp";
 
-          <div className="flex flex-wrap items-center gap-2">
-            {push.subscribed ? (
-              <>
-                <button
-                  type="button"
-                  disabled={push.busy}
-                  onClick={() => void push.sendTest()}
-                  className="mac-btn-primary flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+  return (
+    <div className="space-y-5">
+      {/* Top Section Switcher (Account / Agent Studio / Team / Sync & Upload / Notifications) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {SECTION_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = section === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSection(tab.id)}
+                className="flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors"
+                style={{
+                  background: active ? "var(--lens-bg)" : "var(--bg-card)",
+                  color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                  border: `1px solid ${
+                    active ? "var(--accent)" : "var(--border-outer)"
+                  }`,
+                  boxShadow: active ? "var(--lens-shadow)" : "none",
+                }}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Share Workspace Popover (BoardUI Popover) */}
+        <PopoverTrigger>
+          <Button
+            variant="secondary"
+            size="small"
+            leadingIcon={RiShareForwardLine}
+          >
+            แชร์พื้นที่ทำงาน
+          </Button>
+          <Popover showArrow placement="bottom end" className="w-[320px]">
+            <PopoverHeader
+              title="แชร์กับเพื่อนร่วมทีม / องค์กร"
+              description="ส่ง Endpoint MCP หรือรหัส Workspace เพื่อเชื่อมต่อ Gemini, Claude หรือทีมงาน"
+            />
+            <div className="space-y-2.5 px-3 pb-3">
+              <div
+                className="rounded-xl p-2.5 text-xs"
+                style={{
+                  background: "var(--bg-inset)",
+                  border: "1px solid var(--border-outer)",
+                }}
+              >
+                <div
+                  className="text-[10.5px] font-semibold"
+                  style={{ color: "var(--text-tertiary)" }}
                 >
-                  <HugeiconsIcon icon={SentIcon} className="h-3.5 w-3.5" />
-                  <span>ทดสอบเด้งเข้ามือถือ</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={push.busy}
-                  onClick={() => void push.disable()}
-                  className="mac-btn-glass px-3.5 py-2 text-xs font-medium"
+                  MCP Server Endpoint (OAuth 2.1 / Bearer)
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <code className="truncate font-mono text-[11px]">
+                    {mcpEndpointUrl}
+                  </code>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    leadingIcon={RiFileCopyLine}
+                    aria-label="คัดลอก MCP Endpoint"
+                    onClick={() =>
+                      void handleCopyText(mcpEndpointUrl, "MCP Endpoint")
+                    }
+                  />
+                </div>
+              </div>
+
+              <div
+                className="rounded-xl p-2.5 text-xs"
+                style={{
+                  background: "var(--bg-inset)",
+                  border: "1px solid var(--border-outer)",
+                }}
+              >
+                <div
+                  className="text-[10.5px] font-semibold"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  Workspace Share Code
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <code className="font-mono text-xs font-bold">
+                    {profile?.share_code ?? "sos_workspace"}
+                  </code>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    leadingIcon={RiFileCopyLine}
+                    aria-label="คัดลอกรหัสแชร์"
+                    onClick={() =>
+                      void handleCopyText(
+                        profile?.share_code ?? "",
+                        "Workspace Code",
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          </Popover>
+        </PopoverTrigger>
+      </div>
+
+      {/* SECTION 1: Account & Personal/Team/Org Workspace Settings */}
+      {section === "account" ? (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <form
+            onSubmit={handleSaveProfile}
+            className="mac-card space-y-5 p-5 xl:col-span-7"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5">
+                <Avatar
+                  size="lg"
+                  color={avatarColor}
+                  initials={initialsFrom(displayName)}
+                  alt={displayName}
+                />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold">{displayName}</h2>
+                    <Chip
+                      variant="caption"
+                      color={
+                        workspaceMode === "organization"
+                          ? "purple"
+                          : workspaceMode === "team"
+                            ? "blue"
+                            : "gray"
+                      }
+                    >
+                      {workspaceMode === "organization"
+                        ? "Organization"
+                        : workspaceMode === "team"
+                          ? "Team"
+                          : "Personal"}
+                    </Chip>
+                  </div>
+                  <p
+                    className="mt-0.5 text-xs"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {workspaceName} · {roleTitle || "Workspace Owner"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {AVATAR_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setAvatarColor(c)}
+                    className="cursor-pointer rounded-full p-0.5"
+                    style={{
+                      outline:
+                        avatarColor === c ? "2px solid var(--accent)" : "none",
+                    }}
+                    aria-label={`สีโปรไฟล์ ${c}`}
+                  >
+                    <Avatar size="xs" color={c} initials={initialsFrom(displayName)} />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div>
+                <label
+                  className="mb-1 block text-xs font-semibold"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  ปิดบนเครื่องนี้
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                disabled={push.busy}
-                onClick={() => void push.enable()}
-                className="mac-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
-              >
-                <HugeiconsIcon icon={Notification01Icon} className="h-3.5 w-3.5" />
-                <span>{push.busy ? "กำลังตั้งค่า…" : "เปิดแจ้งเตือนมือถือ"}</span>
-              </button>
-            )}
-          </div>
-        </div>
+                  ชื่อผู้ใช้งาน (Display Name)
+                </label>
+                <input
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="mac-input w-full px-3.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  className="mb-1 block text-xs font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  อีเมล (Email)
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@cmu.ac.th หรือ company.com"
+                  className="mac-input w-full px-3.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  className="mb-1 block text-xs font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  ตำแหน่ง / สาขา (Role Title)
+                </label>
+                <input
+                  value={roleTitle}
+                  onChange={(e) => setRoleTitle(e.target.value)}
+                  placeholder="เช่น CPE Student · Team Lead"
+                  className="mac-input w-full px-3.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  className="mb-1 block text-xs font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  ชื่อพื้นที่ทำงาน / องค์กร (Workspace Name)
+                </label>
+                <input
+                  required
+                  value={workspaceName}
+                  onChange={(e) => setWorkspaceName(e.target.value)}
+                  className="mac-input w-full px-3.5 py-2 text-xs"
+                />
+              </div>
+            </div>
 
-        {/* Send manual alert to Mobile Push + Gemini Feed */}
-        <form
-          onSubmit={handleSendAlert}
-          className="mt-4 flex gap-2 border-t pt-4"
-          style={{ borderColor: "var(--border-outer)" }}
-        >
-          <input
-            type="text"
-            value={alertText}
-            onChange={(e) => setAlertText(e.target.value)}
-            placeholder="ส่งข้อความแจ้งเตือนด่วนเข้ามือถือ + Gemini Feed..."
-            className="mac-input flex-1 px-3.5 py-2 text-xs"
-          />
-          <button
-            type="submit"
-            disabled={opsBusy || !alertText.trim()}
-            className="mac-btn-glass flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
-          >
-            <HugeiconsIcon icon={SentIcon} className="h-3.5 w-3.5" />
-            <span>ส่ง</span>
-          </button>
-        </form>
-      </section>
-
-      {/* 2. Bot Avatar Customizer Studio */}
-      <section className="mac-card p-4 md:p-5">
-        <div className="mb-3">
-          <h2 className="text-sm font-semibold">
-            ปรับแต่งตัวละคร Bot Agent (Gemini Feed)
-          </h2>
-          <p
-            className="mt-0.5 text-xs"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            เลือกรูปร่างทั้ง 18 แบบ สี พื้นผิว หมวก แว่น หูฟัง และชื่อผู้ส่งของแต่ละเอเจนต์ได้เอง
-          </p>
-        </div>
-        <BotCustomizerPanel onToast={onToast} />
-      </section>
-
-      {/* 2. Appearance / Theme */}
-      <section className="mac-card p-4 md:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl"
-              style={{
-                background: "var(--bg-inset)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <HugeiconsIcon
-                icon={isDark ? Moon02Icon : Sun03Icon}
-                className="h-4.5 w-4.5"
-              />
-            </span>
             <div>
-              <h2 className="text-sm font-semibold">รูปแบบหน้าจอและธีม</h2>
+              <label
+                className="mb-1.5 block text-xs font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                โหมดการทำงาน (ปรับให้เหมาะกับงานส่วนตัว ทีม หรือองค์กร)
+              </label>
+              <ButtonGroup size="medium" aria-label="โหมดพื้นที่ทำงาน" className="w-full">
+                <ButtonGroupItem
+                  selected={workspaceMode === "personal"}
+                  onClick={() => setWorkspaceMode("personal")}
+                  className="flex-1 text-xs"
+                >
+                  ส่วนบุคคล (Personal)
+                </ButtonGroupItem>
+                <ButtonGroupItem
+                  selected={workspaceMode === "team"}
+                  onClick={() => setWorkspaceMode("team")}
+                  className="flex-1 text-xs"
+                >
+                  ทีม / กลุ่มโปรเจกต์
+                </ButtonGroupItem>
+                <ButtonGroupItem
+                  selected={workspaceMode === "organization"}
+                  onClick={() => setWorkspaceMode("organization")}
+                  className="flex-1 text-xs"
+                >
+                  องค์กร (Organization)
+                </ButtonGroupItem>
+              </ButtonGroup>
+            </div>
+
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 border-t pt-4"
+              style={{ borderColor: "var(--border-outer)" }}
+            >
+              <Button
+                type="submit"
+                variant="primary"
+                size="small"
+                leadingIcon={RiCheckLine}
+                disabled={savingProfile}
+              >
+                {savingProfile ? "กำลังบันทึก…" : "บันทึกข้อมูลบัญชี"}
+              </Button>
+              <Button
+                variant="danger"
+                size="small"
+                leadingIcon={RiLogoutBoxRLine}
+                onClick={() => void onLogout()}
+              >
+                ออกจากระบบ
+              </Button>
+            </div>
+          </form>
+
+          {/* Connected Accounts & Integrations (BoardUI SocialButton) */}
+          <div className="mac-card space-y-4 p-5 xl:col-span-5">
+            <div>
+              <h3 className="text-sm font-bold">
+                การเชื่อมต่อบริการภายนอก & SSO
+              </h3>
               <p
                 className="mt-0.5 text-xs"
                 style={{ color: "var(--text-secondary)" }}
               >
-                สลับระหว่างโหมดมืดและโหมดสว่าง (คีย์ลัด{" "}
-                <span className="font-mono">⌘D</span>)
+                เชื่อมบัญชีเพื่อซิงก์ปฏิทิน โฟลเดอร์เอกสาร และแจ้งเตือนร่วมกับทีม
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <SocialButton
+                brand="google"
+                appearance="white"
+                fullWidth
+                size="small"
+                onClick={() => {
+                  setSection("sync");
+                  onToast("จัดการการซิงก์ Google Calendar & Drive ในแท็บซิงก์", "info");
+                }}
+              >
+                Google Calendar & Drive ({driveWatchCount} โฟลเดอร์)
+              </SocialButton>
+              <SocialButton
+                brand="github"
+                appearance="white"
+                fullWidth
+                size="small"
+                onClick={() =>
+                  void handleCopyText(mcpEndpointUrl, "MCP Endpoint สำหรับ GitHub/IDE")
+                }
+              >
+                เชื่อมต่อ GitHub / IDE ผ่าน MCP Endpoint
+              </SocialButton>
+              <SocialButton
+                brand="discord"
+                appearance="white"
+                fullWidth
+                size="small"
+                onClick={() => setSection("notifications")}
+              >
+                ตั้งค่าช่องทางแจ้งเตือน Discord / Mobile Push
+              </SocialButton>
+              <SocialButton
+                brand="slack"
+                appearance="white"
+                fullWidth
+                size="small"
+                onClick={() => setSection("team")}
+              >
+                การทำงานร่วมกับทีมและสิทธิ์เข้าถึง ({members.length} คน)
+              </SocialButton>
+            </div>
+
+            <div
+              className="rounded-xl p-3 text-[11.5px] leading-relaxed"
+              style={{
+                background: "var(--bg-inset)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <div className="flex items-center gap-1.5 font-semibold">
+                <RiBuilding2Line className="h-3.5 w-3.5" aria-hidden />
+                <span>พร้อมใช้กับ Gemini / Claude / Cursor MCP</span>
+              </div>
+              <p className="mt-1">
+                StudyOS เปิดรองรับ 24 MCP Tools + OAuth 2.1 (PKCE) พร้อมใช้งานทั้งคนเดียวและแชร์ข้อมูลโปรเจกต์ในทีม
               </p>
             </div>
           </div>
-
-          <div
-            className="inline-flex rounded-full p-1"
-            style={{
-              background: "var(--bg-inset)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                if (!isDark) onToggleTheme();
-              }}
-              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all"
-              style={{
-                background: isDark ? "var(--lens-bg)" : "transparent",
-                color: isDark ? "var(--text-primary)" : "var(--text-tertiary)",
-                boxShadow: isDark ? "var(--lens-shadow)" : "none",
-              }}
-            >
-              <HugeiconsIcon icon={Moon02Icon} className="h-3.5 w-3.5" />
-              <span>โหมดมืด</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (isDark) onToggleTheme();
-              }}
-              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all"
-              style={{
-                background: !isDark ? "var(--lens-bg)" : "transparent",
-                color: !isDark ? "var(--text-primary)" : "var(--text-tertiary)",
-                boxShadow: !isDark ? "var(--lens-shadow)" : "none",
-              }}
-            >
-              <HugeiconsIcon icon={Sun03Icon} className="h-3.5 w-3.5" />
-              <span>โหมดสว่าง</span>
-            </button>
-          </div>
         </div>
-      </section>
+      ) : null}
 
-      {/* 3. Sync Calendar, Google Drive & Morning Digest */}
-      <section className="mac-card p-4 md:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <HugeiconsIcon
-              icon={RefreshIcon}
-              className="h-4 w-4"
-              style={{ color: "var(--accent)" }}
+      {/* SECTION 2: Agent Creator Studio (replaces old Bot Customizer!) */}
+      {section === "agents" ? (
+        <section className="mac-card p-4 md:p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold">
+                Agent Creator Studio (ส่วนตัว · ทีม · องค์กร)
+              </h2>
+              <p
+                className="mt-0.5 text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                สร้าง แก้ไข ตั้งสิทธิ์เครื่องมือ ทดสอบรันเข้าฟีด และ Export/Import Agent JSON แชร์ให้คนอื่นได้จริง
+              </p>
+            </div>
+            <Chip variant="caption" color="blue">
+              {agents.length} Agents ใน D1
+            </Chip>
+          </div>
+          <AgentStudioPanel
+            agents={agents}
+            defaultScope={workspaceMode}
+            onAgentsChanged={async () => {
+              await Promise.all([onRefreshWorkspace(), onRefresh()]);
+            }}
+            onToast={onToast}
+          />
+        </section>
+      ) : null}
+
+      {/* SECTION 3: Team Members & Collaboration */}
+      {section === "team" ? (
+        <section className="mac-card space-y-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold">
+                สมาชิกในพื้นที่ทำงาน ({members.length + 1} คน)
+              </h2>
+              <p
+                className="mt-0.5 text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                จัดรายชื่อเพื่อนร่วมกลุ่มโปรเจกต์ หรือสมาชิกในองค์กรพร้อมกำหนดบทบาทสิทธิ์
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="small"
+              leadingIcon={RiUserAddLine}
+              onClick={() => setMemberModalOpen(true)}
+            >
+              เพิ่มสมาชิกทีม
+            </Button>
+          </div>
+
+          <div className="space-y-2">
+            {/* Workspace Owner Row */}
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5"
+              style={{
+                background: "var(--bg-inset)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <div className="flex items-center gap-3">
+                <Avatar
+                  size="md"
+                  color={avatarColor}
+                  initials={initialsFrom(displayName)}
+                  alt={displayName}
+                />
+                <div>
+                  <div className="text-sm font-semibold">{displayName}</div>
+                  <div
+                    className="text-xs"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {email || "เจ้าของพื้นที่ทำงาน"} · {roleTitle || workspaceName}
+                  </div>
+                </div>
+              </div>
+              <Chip variant="caption" color="purple">
+                Owner
+              </Chip>
+            </div>
+
+            {members.map((m) => (
+              <div
+                key={m.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5"
+                style={{
+                  background: "var(--bg-inset)",
+                  border: "1px solid var(--border-outer)",
+                }}
+              >
+                <div className="flex items-center gap-3">
+                  <Avatar
+                    size="md"
+                    color={m.avatar_color}
+                    initials={initialsFrom(m.name)}
+                    alt={m.name}
+                  />
+                  <div>
+                    <div className="text-sm font-semibold">{m.name}</div>
+                    <div
+                      className="text-xs"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {m.email || "ยังไม่ระบุอีเมล"}
+                      {m.department ? ` · ${m.department}` : ""}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Chip
+                    variant="caption"
+                    color={
+                      m.role === "admin"
+                        ? "blue"
+                        : m.role === "editor"
+                          ? "lime"
+                          : "gray"
+                    }
+                  >
+                    {ROLE_LABELS[m.role]}
+                  </Chip>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    leadingIcon={RiDeleteBinLine}
+                    aria-label={`ลบ ${m.name}`}
+                    onClick={() => void handleDeleteMember(m.id, m.name)}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Add Member Modal (BoardUI Modal) */}
+          <Modal
+            isOpen={memberModalOpen}
+            onOpenChange={setMemberModalOpen}
+            size="md"
+          >
+            <ModalHeader
+              title="เพิ่มสมาชิกเข้าทีม / องค์กร"
+              description="บันทึกข้อมูลผู้ร่วมงานและบทบาทลงฐานข้อมูล StudyOS"
             />
-            <span>ซิงก์ปฏิทิน · Google Drive · ระบบอัตโนมัติ</span>
-          </div>
-          <span
-            className="text-[11px]"
-            style={{ color: "var(--text-tertiary)" }}
-          >
-            {telemetry?.calendar_synced_count ?? 0} คาบซิงก์ · {resourcesCount}{" "}
-            ลิงก์ · {driveWatchCount} โฟลเดอร์ Drive
-          </span>
-        </div>
+            <form onSubmit={handleAddMember}>
+              <ModalBody className="space-y-3">
+                <div>
+                  <label
+                    className="mb-1 block text-xs font-semibold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    ชื่อสมาชิก
+                  </label>
+                  <input
+                    required
+                    value={mName}
+                    onChange={(e) => setMName(e.target.value)}
+                    placeholder="เช่น ก้องภพ หรือ สมชาย"
+                    className="mac-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label
+                    className="mb-1 block text-xs font-semibold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    อีเมล
+                  </label>
+                  <input
+                    type="email"
+                    value={mEmail}
+                    onChange={(e) => setMEmail(e.target.value)}
+                    placeholder="teammate@cmu.ac.th"
+                    className="mac-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      className="mb-1 block text-xs font-semibold"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      บทบาท (Role)
+                    </label>
+                    <select
+                      value={mRole}
+                      onChange={(e) =>
+                        setMRole(e.target.value as WorkspaceMemberRole)
+                      }
+                      className="mac-input w-full px-3 py-2 text-sm"
+                    >
+                      <option value="admin">Admin (จัดการระบบได้)</option>
+                      <option value="editor">Editor (แก้ไขงาน/ตารางได้)</option>
+                      <option value="viewer">Viewer (ดูอย่างเดียว)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      className="mb-1 block text-xs font-semibold"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      ทีม / แผนก / วิชา
+                    </label>
+                    <input
+                      value={mDept}
+                      onChange={(e) => setMDept(e.target.value)}
+                      placeholder="เช่น 261449 QA Team"
+                      className="mac-input w-full px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    className="mb-1 block text-xs font-semibold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    สีอวตาร
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {AVATAR_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setMColor(c)}
+                        className="cursor-pointer rounded-full p-0.5"
+                        style={{
+                          outline:
+                            mColor === c ? "2px solid var(--accent)" : "none",
+                        }}
+                      >
+                        <Avatar
+                          size="sm"
+                          color={c}
+                          initials={initialsFrom(mName || "T")}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </ModalBody>
+              <ModalFooter>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={() => setMemberModalOpen(false)}
+                >
+                  ยกเลิก
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="small"
+                  disabled={savingMember || !mName.trim()}
+                >
+                  {savingMember ? "กำลังบันทึก…" : "เพิ่มสมาชิก"}
+                </Button>
+              </ModalFooter>
+            </form>
+          </Modal>
+        </section>
+      ) : null}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={opsBusy}
-            onClick={() => void runOps("sync", true)}
-            className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-          >
-            <HugeiconsIcon icon={RefreshIcon} className="h-3.5 w-3.5" />
-            <span>Sync Calendar (Dry-Run)</span>
-          </button>
-          <button
-            type="button"
-            disabled={opsBusy}
-            onClick={() => void runOps("drive", true)}
-            className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-          >
-            <HugeiconsIcon icon={CloudIcon} className="h-3.5 w-3.5" />
-            <span>ตรวจ Drive</span>
-          </button>
-          <button
-            type="button"
-            disabled={opsBusy}
-            onClick={() => void runOps("morning", true)}
-            className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-          >
-            <HugeiconsIcon icon={Notification01Icon} className="h-3.5 w-3.5" />
-            <span>พรีวิว Morning Digest</span>
-          </button>
-          {opsMode ? (
-            <button
-              type="button"
-              disabled={opsBusy}
-              onClick={() => void runOps(opsMode, false)}
-              className="mac-btn-primary px-4 py-1.5 text-xs font-semibold"
+      {/* SECTION 4: Sync & Drag-and-Drop Syllabus/Schedule File Upload (BoardUI FileUpload) */}
+      {section === "sync" ? (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <section className="mac-card space-y-4 p-5 xl:col-span-6">
+            <div>
+              <h2 className="text-base font-bold">
+                อัปโหลดไฟล์ตาราง / งานเข้าคิวอนุมัติ (Drag & Drop)
+              </h2>
+              <p
+                className="mt-0.5 text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                ลากไฟล์ <code>.json</code> (StudyOS payload) หรือไฟล์รายการงาน <code>.txt</code> / <code>.md</code> มาวาง ระบบจะส่งเข้าคิวอนุมัติ (Proposal Gate) ให้ตรวจ diff ก่อนบันทึกจริง
+              </p>
+            </div>
+
+            <div>
+              <label
+                className="mb-1 block text-xs font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                ผูกกับรายวิชา (ไม่บังคับ)
+              </label>
+              <select
+                value={uploadCourse}
+                onChange={(e) => setUploadCourse(e.target.value)}
+                className="mac-input w-full px-3 py-2 text-xs"
+              >
+                <option value="">ไม่ระบุวิชา (ตามข้อมูลในไฟล์)</option>
+                {(coursesData?.courses ?? []).map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} · {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <FileUpload
+              allowedExtensions={["json", "txt", "md", "csv"]}
+              maxBytes={4 * 1024 * 1024}
+              onUploadComplete={(file) => void handleUploadScheduleFile(file)}
+            />
+
+            {lastUploadInfo ? (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs"
+                style={{
+                  background: "var(--success-soft)",
+                  color: "var(--success)",
+                }}
+              >
+                <span>{lastUploadInfo}</span>
+                <Button
+                  variant="primary"
+                  size="xs"
+                  onClick={onSwitchToProposals}
+                >
+                  ไปหน้าอนุมัติ
+                </Button>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="mac-card space-y-4 p-5 xl:col-span-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <RiRefreshLine
+                  className="h-4 w-4"
+                  style={{ color: "var(--accent)" }}
+                  aria-hidden
+                />
+                <span>ซิงก์ปฏิทิน · Google Drive · Morning Digest</span>
+              </div>
+              <span
+                className="text-[11px]"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                {telemetry?.calendar_synced_count ?? 0} คาบซิงก์ · {resourcesCount}{" "}
+                ไฟล์ · {driveWatchCount} โฟลเดอร์
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="small"
+                leadingIcon={RiRefreshLine}
+                disabled={opsBusy}
+                onClick={() => void runOps("sync", true)}
+              >
+                Sync Calendar (Dry-Run)
+              </Button>
+              <Button
+                variant="secondary"
+                size="small"
+                leadingIcon={RiCloudLine}
+                disabled={opsBusy}
+                onClick={() => void runOps("drive", true)}
+              >
+                ตรวจ Drive
+              </Button>
+              <Button
+                variant="secondary"
+                size="small"
+                leadingIcon={RiNotification3Line}
+                disabled={opsBusy}
+                onClick={() => void runOps("morning", true)}
+              >
+                พรีวิว Morning Digest
+              </Button>
+              {opsMode ? (
+                <Button
+                  variant="primary"
+                  size="small"
+                  disabled={opsBusy}
+                  onClick={() => void runOps(opsMode, false)}
+                >
+                  ยืนยัน Apply
+                </Button>
+              ) : null}
+            </div>
+
+            {opsOutput ? (
+              <pre
+                className="max-h-60 overflow-auto rounded-2xl p-3 font-mono text-[11px] whitespace-pre-wrap"
+                style={{
+                  background: "var(--bg-inset)",
+                  color: "var(--text-primary)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {opsOutput}
+              </pre>
+            ) : null}
+          </section>
+        </div>
+      ) : null}
+
+      {/* SECTION 5: Notifications, Mobile Push & Appearance */}
+      {section === "notifications" ? (
+        <div className="max-w-3xl space-y-5">
+          <section className="mac-card p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold">
+                    แจ้งเตือนบนมือถือ (Push Notification)
+                  </h2>
+                  <Chip variant="caption" color={push.subscribed ? "lime" : "gray"}>
+                    {push.subscribed ? "เปิดอยู่" : "ยังไม่เปิด"}
+                  </Chip>
+                </div>
+                <p
+                  className="mt-1 text-xs leading-relaxed"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  รับแจ้งเตือนจาก Agents, สรุปเช้า 07:30 และเตือนก่อนส่ง 24 ชม. / 3 ชม.
+                  ขึ้นหน้าจอล็อกโดยตรง
+                  {push.deviceCount > 0
+                    ? ` · เชื่อมต่อแล้ว ${push.deviceCount} เครื่อง`
+                    : ""}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {push.subscribed ? (
+                  <>
+                    <Button
+                      variant="primary"
+                      size="small"
+                      leadingIcon={RiSendPlane2Line}
+                      disabled={push.busy}
+                      onClick={() => void push.sendTest()}
+                    >
+                      ทดสอบเด้งเข้ามือถือ
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      disabled={push.busy}
+                      onClick={() => void push.disable()}
+                    >
+                      ปิดบนเครื่องนี้
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="small"
+                    leadingIcon={RiNotification3Line}
+                    disabled={push.busy}
+                    onClick={() => void push.enable()}
+                  >
+                    {push.busy ? "กำลังตั้งค่า…" : "เปิดแจ้งเตือนมือถือ"}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSendAlert}
+              className="mt-4 flex gap-2 border-t pt-4"
+              style={{ borderColor: "var(--border-outer)" }}
             >
-              ยืนยัน Apply
-            </button>
-          ) : null}
-        </div>
+              <input
+                type="text"
+                value={alertText}
+                onChange={(e) => setAlertText(e.target.value)}
+                placeholder="ส่งข้อความแจ้งเตือนด่วนเข้ามือถือ + Gemini Feed..."
+                className="mac-input flex-1 px-3.5 py-2 text-xs"
+              />
+              <Button
+                type="submit"
+                variant="secondary"
+                size="small"
+                leadingIcon={RiSendPlane2Line}
+                disabled={opsBusy || !alertText.trim()}
+              >
+                ส่ง
+              </Button>
+            </form>
+          </section>
 
-        {opsOutput ? (
-          <pre
-            className="mt-3 max-h-48 overflow-auto rounded-2xl p-3 font-mono text-[11px] whitespace-pre-wrap"
-            style={{
-              background: "var(--bg-inset)",
-              color: "var(--text-primary)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            {opsOutput}
-          </pre>
-        ) : null}
-      </section>
+          <section className="mac-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold">รูปแบบหน้าจอและธีม</h2>
+                <p
+                  className="mt-0.5 text-xs"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  สลับระหว่างโหมดมืดและโหมดสว่าง (คีย์ลัด{" "}
+                  <span className="font-mono">⌘D</span>)
+                </p>
+              </div>
 
-      {/* 4. Account & Session */}
-      <section className="mac-card p-4 md:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold">บัญชีและเซสชัน</h2>
-            <p
-              className="mt-0.5 text-xs"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              StudyOS · Cloudflare Workers + D1 Live · Timezone Asia/Bangkok (+07)
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void onLogout()}
-            className="mac-btn-glass flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
-            style={{
-              color: "var(--danger)",
-              borderColor: "rgba(255, 69, 58, 0.28)",
-            }}
-          >
-            <HugeiconsIcon icon={Logout01Icon} className="h-3.5 w-3.5" />
-            <span>ออกจากระบบ</span>
-          </button>
+              <div className="flex items-center gap-3">
+                <ButtonGroup size="small" aria-label="สลับธีม">
+                  <ButtonGroupItem
+                    size="small"
+                    leadingIcon={RiMoonLine}
+                    selected={isDark}
+                    onClick={() => {
+                      if (!isDark) onToggleTheme();
+                    }}
+                  >
+                    โหมดมืด
+                  </ButtonGroupItem>
+                  <ButtonGroupItem
+                    size="small"
+                    leadingIcon={RiSunLine}
+                    selected={!isDark}
+                    onClick={() => {
+                      if (isDark) onToggleTheme();
+                    }}
+                  >
+                    โหมดสว่าง
+                  </ButtonGroupItem>
+                </ButtonGroup>
+                <Switch isSelected={isDark} onChange={onToggleTheme} aria-label="โหมดมืด" />
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
+      ) : null}
     </div>
   );
 }

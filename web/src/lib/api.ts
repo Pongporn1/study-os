@@ -3,9 +3,14 @@ import type {
   AgentFeedResponse,
   AuthStatusResponse,
   CoursesResponse,
+  IngestDiffReport,
   OverviewResponse,
   ProposalsResponse,
+  StudyAgent,
   TasksResponse,
+  WorkspaceMember,
+  WorkspaceProfile,
+  WorkspaceSnapshot,
 } from "./types";
 
 export class ApiError extends Error {
@@ -238,4 +243,51 @@ export const studyApi = {
       removed_count: number;
       errors: string[];
     }>("/api/push/test", {}),
+
+  getWorkspace: () => apiGet<WorkspaceSnapshot>("/api/workspace"),
+  updateWorkspaceProfile: (patch: Record<string, unknown>) =>
+    apiPatch<{ profile: WorkspaceProfile }>("/api/workspace/profile", patch),
+  upsertWorkspaceMember: (payload: Record<string, unknown>) =>
+    apiPost<{ action: "created" | "updated"; member: WorkspaceMember }>(
+      "/api/workspace/members",
+      payload,
+    ),
+  deleteWorkspaceMember: (id: string) =>
+    apiPost<{ deleted: true; id: string }>(
+      `/api/workspace/members/${encodeURIComponent(id)}/delete`,
+      {},
+    ),
+
+  getAgents: () => apiGet<{ agents: StudyAgent[] }>("/api/agents"),
+  upsertAgent: (payload: Record<string, unknown>) =>
+    apiPost<{ action: "created" | "updated"; agent: StudyAgent }>(
+      "/api/agents",
+      payload,
+    ),
+  deleteAgent: (id: string) =>
+    apiPost<{ deleted: true; id: string }>(
+      `/api/agents/${encodeURIComponent(id)}/delete`,
+      {},
+    ),
+  runAgent: (id: string, payload: { title?: string; message?: string } = {}) =>
+    apiPost<{ ok: true; feed_item_id: string | null; agent: StudyAgent }>(
+      `/api/agents/${encodeURIComponent(id)}/run`,
+      payload,
+    ),
+
+  uploadIngestFile: (payload: {
+    filename: string;
+    course_code?: string | null;
+    content: string;
+  }) =>
+    apiPost<{
+      proposal: {
+        id: string;
+        status: string;
+        source_ref: string;
+        course_code: string | null;
+        created_at: string;
+      };
+      diff_summary: IngestDiffReport;
+    }>("/api/ingest/upload", payload),
 };

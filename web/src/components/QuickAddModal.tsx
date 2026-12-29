@@ -1,3 +1,4 @@
+import { Time } from "@internationalized/date";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowRight01Icon,
@@ -7,6 +8,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useEffect, useRef, useState } from "react";
 
+import { TimeField } from "@/components/base/time-field/time-field";
 import { DateReel } from "@/components/DateReel";
 import { studyApi } from "@/lib/api";
 import {
@@ -346,7 +348,7 @@ export function QuickAddModal({
             </div>
           </div>
 
-          {/* Interactive 60fps GlassDateReel */}
+          {/* Interactive 60fps GlassDateReel + Precise BoardUI TimeField (24h segments) */}
           <DateReel
             date={date}
             time={time}
@@ -356,6 +358,43 @@ export function QuickAddModal({
               setTime(nextTime);
             }}
           />
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <TimeField
+              label={mode === "task" ? "เวลากำหนดส่ง (พิมพ์ละเอียด 24 ชม.)" : "เวลาเริ่มคาบ (24 ชม.)"}
+              size="small"
+              hourCycle={24}
+              value={(() => {
+                const [hh, mm] = (time || "09:30").split(":").map(Number);
+                return new Time(
+                  Number.isFinite(hh) ? Math.min(23, Math.max(0, hh)) : 9,
+                  Number.isFinite(mm) ? Math.min(59, Math.max(0, mm)) : 30,
+                );
+              })()}
+              onChange={(val) => {
+                if (!val) return;
+                setTime(
+                  `${String(val.hour).padStart(2, "0")}:${String(val.minute).padStart(2, "0")}`,
+                );
+              }}
+            />
+            <div>
+              <label
+                className="mb-1 block text-xs font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                วันที่เลือก (YYYY-MM-DD)
+              </label>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => {
+                  if (e.target.value) setDate(e.target.value);
+                }}
+                className="mac-input h-8 w-full px-3 text-xs"
+              />
+            </div>
+          </div>
 
           {/* Compact Details Row */}
           {mode === "task" ? (
