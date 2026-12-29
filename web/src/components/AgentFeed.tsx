@@ -1,6 +1,6 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { PencilEdit02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AgentBotAvatar,
@@ -49,7 +49,7 @@ interface AgentFeedProps {
   onCustomizeBot: (source: AgentAlertSource) => void;
 }
 
-export function AgentFeed({
+export const AgentFeed = memo(function AgentFeed({
   variant,
   collapsed = false,
   onExpandSidebar,
@@ -94,10 +94,11 @@ export function AgentFeed({
     return items.filter((a) => a.source === filter);
   }, [items, filter]);
 
-  const renderCard = (item: AgentFeedItem, extraClass: string) => {
+  const renderCard = (item: AgentFeedItem, idx: number, extraClass: string) => {
     const st = SOURCE_STYLE[item.source] ?? SOURCE_STYLE.mcp;
     const botProfile = roster[item.source] ?? roster.mcp;
     const isNew = Boolean(newIds[item.id]);
+    const pauseAvatar = collapsed || item.read || idx >= 3;
 
     return (
       <button
@@ -115,6 +116,7 @@ export function AgentFeed({
             profileOverride={botProfile}
             size={34}
             interactive={false}
+            paused={pauseAvatar}
             state={item.read ? "sleeping" : "default"}
             seedKey={item.id}
             jumpEvery={item.read ? 0 : 12}
@@ -196,6 +198,7 @@ export function AgentFeed({
                 source="mcp"
                 size={24}
                 interactive={true}
+                paused={!refreshing && unreadCount === 0}
                 state={
                   refreshing
                     ? "working"
@@ -316,8 +319,8 @@ export function AgentFeed({
           </div>
         ) : (
           <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1">
-            {filteredItems.map((item) =>
-              renderCard(item, "w-[244px] sm:w-[256px] shrink-0 snap-start"),
+            {filteredItems.map((item, idx) =>
+              renderCard(item, idx, "w-[244px] sm:w-[256px] shrink-0 snap-start"),
             )}
           </div>
         )}
@@ -331,7 +334,7 @@ export function AgentFeed({
       aria-label="Gemini Feed"
       className="agent-feed-box relative mt-4 hidden min-h-0 flex-1 flex-col pt-3 lg:flex"
     >
-      {/* Collapsed Rail Bot Trigger (visible smoothly when sidebar is collapsed) */}
+      {/* Collapsed Rail Bot Trigger (only runs avatar canvas when sidebar is actually collapsed) */}
       <div className="sidebar-feed-rail" aria-hidden={!collapsed}>
         <button
           type="button"
@@ -341,20 +344,23 @@ export function AgentFeed({
           aria-label="เปิด Gemini Feed"
         >
           <span className="relative inline-flex items-center justify-center">
-            <AgentBotAvatar
-              source="mcp"
-              size={30}
-              interactive={true}
-              state={
-                refreshing
-                  ? "working"
-                  : unreadCount > 0
-                    ? "default"
-                    : "sleeping"
-              }
-              whirl={refreshing ? 1 : 0}
-              seedKey="rail-sidebar-bot"
-            />
+            {collapsed ? (
+              <AgentBotAvatar
+                source="mcp"
+                size={30}
+                interactive={true}
+                paused={!refreshing && unreadCount === 0}
+                state={
+                  refreshing
+                    ? "working"
+                    : unreadCount > 0
+                      ? "default"
+                      : "sleeping"
+                }
+                whirl={refreshing ? 1 : 0}
+                seedKey="rail-sidebar-bot"
+              />
+            ) : null}
             <NotificationBadge count={unreadCount} max={9} tone="danger" tight />
           </span>
           <span className="sidebar-tooltip" aria-hidden="true">
@@ -375,7 +381,8 @@ export function AgentFeed({
               <AgentBotAvatar
                 source="mcp"
                 size={26}
-                interactive={true}
+                interactive={!collapsed}
+                paused={collapsed || (!refreshing && unreadCount === 0)}
                 state={
                   refreshing
                     ? "working"
@@ -532,11 +539,11 @@ export function AgentFeed({
               ) : null}
             </div>
           ) : (
-            filteredItems.map((item) => renderCard(item, "w-full"))
+            filteredItems.map((item, idx) => renderCard(item, idx, "w-full"))
           )}
         </div>
         </div>
       </div>
     </div>
   );
-}
+});

@@ -4,7 +4,7 @@ import {
   Calendar03Icon,
   Clock01Icon,
 } from "@hugeicons/core-free-icons";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { StudyMonthCalendar } from "@/components/StudyMonthCalendar";
 import { studyApi } from "@/lib/api";
@@ -44,7 +44,7 @@ const SESSION_STATUSES: SessionStatus[] = [
   "no_class",
 ];
 
-export function OverviewTab({
+export const OverviewTab = memo(function OverviewTab({
   data,
   calYear,
   calMonth,
@@ -477,4 +477,4 @@ export function OverviewTab({
       ) : null}
     </section>
   );
-}
+});

@@ -7,7 +7,7 @@ import {
   type BotAvatarState,
   type BotAvatarType,
 } from "bot-avatars";
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useSyncExternalStore } from "react";
 
 import type { AgentAlertSource } from "@/lib/types";
 
@@ -96,9 +96,14 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
 };
 
 const STORAGE_KEY = "study-os-bot-roster-v1";
-const CHANGE_EVENT = "study-os-bot-roster-change";
 
-export function loadBotRoster(): Record<AgentAlertSource, AgentBotProfile> {
+type BotRosterMap = Record<AgentAlertSource, AgentBotProfile>;
+
+const listeners = new Set<() => void>();
+let cachedRoster: BotRosterMap | null = null;
+let storageBound = false;
+
+export function loadBotRoster(): BotRosterMap {
   if (typeof window === "undefined") return DEFAULT_BOT_ROSTER;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -121,34 +126,54 @@ export function loadBotRoster(): Record<AgentAlertSource, AgentBotProfile> {
   }
 }
 
-function saveBotRoster(roster: Record<AgentAlertSource, AgentBotProfile>): void {
+function getRosterSnapshot(): BotRosterMap {
+  if (!cachedRoster) {
+    cachedRoster = loadBotRoster();
+  }
+  return cachedRoster;
+}
+
+function emitRosterChange(): void {
+  for (const fn of listeners) fn();
+}
+
+function subscribeRoster(onStoreChange: () => void): () => void {
+  listeners.add(onStoreChange);
+  if (typeof window !== "undefined" && !storageBound) {
+    storageBound = true;
+    window.addEventListener("storage", (e) => {
+      if (e.key === STORAGE_KEY) {
+        cachedRoster = loadBotRoster();
+        emitRosterChange();
+      }
+    });
+  }
+  return () => {
+    listeners.delete(onStoreChange);
+  };
+}
+
+function saveBotRoster(roster: BotRosterMap): void {
+  cachedRoster = roster;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(roster));
-    window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
   } catch {
     // Ignore storage errors
   }
+  emitRosterChange();
 }
 
 export function useBotRoster() {
-  const [roster, setRoster] = useState<
-    Record<AgentAlertSource, AgentBotProfile>
-  >(() => loadBotRoster());
-
-  useEffect(() => {
-    const sync = () => setRoster(loadBotRoster());
-    window.addEventListener(CHANGE_EVENT, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(CHANGE_EVENT, sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, []);
+  const roster = useSyncExternalStore(
+    subscribeRoster,
+    getRosterSnapshot,
+    () => DEFAULT_BOT_ROSTER,
+  );
 
   const updateBot = useCallback(
     (source: AgentAlertSource, patch: Partial<AgentBotProfile>) => {
-      const current = loadBotRoster();
-      const next: Record<AgentAlertSource, AgentBotProfile> = {
+      const current = getRosterSnapshot();
+      const next: BotRosterMap = {
         ...current,
         [source]: {
           ...current[source],
@@ -156,30 +181,27 @@ export function useBotRoster() {
           source,
         },
       };
-      setRoster(next);
       saveBotRoster(next);
     },
     [],
   );
 
   const resetBot = useCallback((source: AgentAlertSource) => {
-    const current = loadBotRoster();
-    const next: Record<AgentAlertSource, AgentBotProfile> = {
+    const current = getRosterSnapshot();
+    const next: BotRosterMap = {
       ...current,
       [source]: { ...DEFAULT_BOT_ROSTER[source] },
     };
-    setRoster(next);
     saveBotRoster(next);
   }, []);
 
   const resetAll = useCallback(() => {
-    const next: Record<AgentAlertSource, AgentBotProfile> = {
+    const next: BotRosterMap = {
       mcp: { ...DEFAULT_BOT_ROSTER.mcp },
       drive: { ...DEFAULT_BOT_ROSTER.drive },
       cron: { ...DEFAULT_BOT_ROSTER.cron },
       proposal: { ...DEFAULT_BOT_ROSTER.proposal },
     };
-    setRoster(next);
     saveBotRoster(next);
   }, []);
 
@@ -203,19 +225,21 @@ interface AgentBotAvatarProps {
   state?: BotAvatarState;
   shadingOverride?: BotAvatarShading;
   interactive?: boolean;
+  paused?: boolean;
   seedKey?: string;
   whirl?: number;
   jumpEvery?: number;
   className?: string;
 }
 
-export function AgentBotAvatar({
+export const AgentBotAvatar = memo(function AgentBotAvatar({
   source,
   profileOverride,
   size = 36,
   state = "default",
   shadingOverride,
   interactive = false,
+  paused = false,
   seedKey,
   whirl = 0,
   jumpEvery,
@@ -239,7 +263,8 @@ export function AgentBotAvatar({
       size={size}
       state={state}
       shading={activeShading}
-      interactive={interactive}
+      interactive={interactive && !paused}
+      paused={paused}
       seed={seed}
       whirl={whirl}
       theme="auto"
@@ -248,4 +273,4 @@ export function AgentBotAvatar({
       aria-label={profile.senderName}
     />
   );
-}
+});

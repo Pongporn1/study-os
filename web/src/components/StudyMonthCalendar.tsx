@@ -12,7 +12,7 @@ import {
   PlusSignIcon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { studyApi } from "@/lib/api";
@@ -268,7 +268,7 @@ function computePopoverCoords(
   return { top, left, origin: `${originX} ${originY}` };
 }
 
-export function StudyMonthCalendar({
+export const StudyMonthCalendar = memo(function StudyMonthCalendar({
   todayIso,
   calYear,
   calMonth,
@@ -1398,4 +1398,4 @@ export function StudyMonthCalendar({
         : null}
     </div>
   );
-}
+});

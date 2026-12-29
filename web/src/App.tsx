@@ -73,6 +73,19 @@ const TAB_TITLES: Record<DashboardTab, string> = {
 };
 
 export function App() {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(min-width: 1024px)").matches
+      : true,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
   const [isDark, setIsDark] = useState<boolean>(() =>
     typeof document !== "undefined"
       ? document.documentElement.classList.contains("dark")
@@ -211,8 +224,9 @@ export function App() {
     }
   }, []);
 
-  // Measure floating GlassTabBar lens cleanly
+  // Measure floating GlassTabBar lens cleanly (mobile < 768px only)
   const updateLens = useCallback(() => {
+    if (window.innerWidth >= 768) return;
     if (activeTab === "settings") {
       setLensStyle({ width: 0, x: 0 });
       return;
@@ -230,7 +244,7 @@ export function App() {
   }, [activeTab]);
 
   useLayoutEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || isDesktop) return;
     updateLens();
     const raf = requestAnimationFrame(updateLens);
     const onResize = () => requestAnimationFrame(updateLens);
@@ -239,7 +253,7 @@ export function App() {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
     };
-  }, [authenticated, activeTab, overview, tasksData, proposalsData, updateLens]);
+  }, [authenticated, isDesktop, activeTab, overview, tasksData, proposalsData, updateLens]);
 
   // Measure desktop sidebar gliding active pill cleanly (no jump on first mount)
   useLayoutEffect(() => {
@@ -280,29 +294,6 @@ export function App() {
     };
   }, [toggleTheme, toggleSidebarCollapsed]);
 
-  // Lightweight rAF-throttled pointer sheen on .mac-card
-  useEffect(() => {
-    let pending = false;
-    let lastEvent: PointerEvent | null = null;
-    const onMove = (e: PointerEvent) => {
-      lastEvent = e;
-      if (pending) return;
-      pending = true;
-      requestAnimationFrame(() => {
-        pending = false;
-        if (!lastEvent) return;
-        const target = lastEvent.target as HTMLElement | null;
-        const card = target?.closest<HTMLElement>(".mac-card");
-        if (!card) return;
-        const r = card.getBoundingClientRect();
-        card.style.setProperty("--mx", `${lastEvent.clientX - r.left}px`);
-        card.style.setProperty("--my", `${lastEvent.clientY - r.top}px`);
-      });
-    };
-    document.addEventListener("pointermove", onMove, { passive: true });
-    return () => document.removeEventListener("pointermove", onMove);
-  }, []);
-
   // Auth status boot check
   useEffect(() => {
     let mounted = true;
@@ -335,29 +326,47 @@ export function App() {
   const loadAll = useCallback(
     async (opts?: { silent?: boolean }) => {
       if (!opts?.silent) setFeedRefreshing(true);
-      try {
-        const [ov, tk, cr, pr, af] = await Promise.all([
-          studyApi.getOverview(),
-          studyApi.getTasks(),
-          studyApi.getCourses(),
-          studyApi.getProposals(),
-          studyApi.getAgentFeed(30),
-        ]);
-        setOverview(ov);
-        setTasksData(tk);
-        setCoursesData(cr);
-        setProposalsData(pr);
-        setFeedItems(af.items);
-        setFeedUnreadCount(af.unreadCount);
-        setToday(ov.today);
-      } catch (err) {
+      let authFailed = false;
+      const onErr = (err: unknown) => {
         if (err instanceof ApiError && err.status === 401) {
+          authFailed = true;
           setAuthenticated(false);
           return;
         }
-        if (!opts?.silent) {
+        if (!opts?.silent && !authFailed) {
           showToast(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
         }
+      };
+
+      try {
+        await Promise.all([
+          studyApi
+            .getOverview()
+            .then((ov) => {
+              setOverview(ov);
+              setToday(ov.today);
+            })
+            .catch(onErr),
+          studyApi
+            .getAgentFeed(30)
+            .then((af) => {
+              setFeedItems(af.items);
+              setFeedUnreadCount(af.unreadCount);
+            })
+            .catch(onErr),
+          studyApi
+            .getTasks()
+            .then((tk) => setTasksData(tk))
+            .catch(onErr),
+          studyApi
+            .getCourses()
+            .then((cr) => setCoursesData(cr))
+            .catch(onErr),
+          studyApi
+            .getProposals()
+            .then((pr) => setProposalsData(pr))
+            .catch(onErr),
+        ]);
       } finally {
         if (!opts?.silent) setFeedRefreshing(false);
       }
@@ -370,17 +379,43 @@ export function App() {
     void loadAll();
   }, [authenticated, loadAll]);
 
-  // Auto-refresh Gemini Agent Feed every 45s while visible + immediate refresh on visibilitychange
+  const refreshAgentFeedOnly = useCallback(async () => {
+    try {
+      const af = await studyApi.getAgentFeed(30);
+      setFeedUnreadCount((prev) => (prev === af.unreadCount ? prev : af.unreadCount));
+      setFeedItems((prev) => {
+        if (
+          prev.length === af.items.length &&
+          prev.every(
+            (x, i) =>
+              x.id === af.items[i]?.id &&
+              x.read === af.items[i]?.read &&
+              x.starred === af.items[i]?.starred &&
+              x.archived === af.items[i]?.archived,
+          )
+        ) {
+          return prev;
+        }
+        return af.items;
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthenticated(false);
+      }
+    }
+  }, []);
+
+  // Lightweight background poll for Gemini Feed only (avoids full 5-endpoint re-renders every 45s)
   useEffect(() => {
     if (!authenticated) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible" && !modalOpen) {
-        void loadAll({ silent: true });
+        void refreshAgentFeedOnly();
       }
     }, 45_000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        void loadAll({ silent: true });
+        void refreshAgentFeedOnly();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -388,7 +423,7 @@ export function App() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [authenticated, modalOpen, loadAll]);
+  }, [authenticated, modalOpen, refreshAgentFeedOnly]);
 
   const applyFeedUpdate = useCallback(
     (updated: AgentFeedItem, nextUnread: number) => {
@@ -561,17 +596,55 @@ export function App() {
     [activeTab, jumpToDate, switchTab],
   );
 
-  const openModal = (
-    mode: QuickModalMode,
-    dateOverride?: string,
-    taskTypeOverride: TaskType = "assignment",
-  ) => {
-    setEditingTask(null);
-    setModalMode(mode);
-    setModalTaskType(taskTypeOverride);
-    setModalDate(dateOverride ?? selectedDate ?? today);
-    setModalOpen(true);
-  };
+  const openModal = useCallback(
+    (
+      mode: QuickModalMode,
+      dateOverride?: string,
+      taskTypeOverride: TaskType = "assignment",
+    ) => {
+      setEditingTask(null);
+      setModalMode(mode);
+      setModalTaskType(taskTypeOverride);
+      setModalDate(dateOverride ?? selectedDate ?? today);
+      setModalOpen(true);
+    },
+    [selectedDate, today],
+  );
+
+  const handleChangeMonth = useCallback((y: number, m: number) => {
+    setCalYear(y);
+    setCalMonth(m);
+  }, []);
+
+  const handleOpenAddSessionForDate = useCallback(
+    (iso: string) => {
+      openModal("session", iso);
+    },
+    [openModal],
+  );
+
+  const handleFilterTasksByCourse = useCallback(
+    (code: string | null) => {
+      setCourseFilter(code);
+      switchTab("tasks");
+    },
+    [switchTab],
+  );
+
+  const handleExpandSidebar = useCallback(() => {
+    setSidebarCollapsed(false);
+    try {
+      localStorage.setItem("study-os-sidebar-collapsed", "false");
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleRefreshAll = useCallback(() => loadAll(), [loadAll]);
+  const handleCustomizeBot = useCallback(
+    (src: AgentAlertSource) => setCustomizingBotSource(src),
+    [],
+  );
 
   const openEditTask = (task: TaskOverviewItem) => {
     setEditingTask(task);
@@ -606,12 +679,8 @@ export function App() {
 
   return (
     <>
-      {/* Ambient macOS Tahoe Liquid Glass Wallpaper */}
-      <div className="mac-wallpaper" aria-hidden="true">
-        <div className="wallpaper-orb orb-1" />
-        <div className="wallpaper-orb orb-2" />
-        <div className="wallpaper-orb orb-3" />
-      </div>
+      {/* Static Luminous macOS Tahoe Liquid Glass Wallpaper */}
+      <div className="mac-wallpaper" aria-hidden="true" />
 
       {/* Top-right Liquid Glass Toast */}
       {toastMsg ? (
@@ -989,28 +1058,23 @@ export function App() {
                   </button>
                 </nav>
 
-                {/* Gemini Agent Feed (PC Vertical Sidebar >= 1024px) */}
-                <AgentFeed
-                  variant="sidebar"
-                  collapsed={sidebarCollapsed}
-                  onExpandSidebar={() => {
-                    setSidebarCollapsed(false);
-                    try {
-                      localStorage.setItem("study-os-sidebar-collapsed", "false");
-                    } catch {
-                      // Ignore storage errors
-                    }
-                  }}
-                  items={feedItems}
-                  unreadCount={feedUnreadCount}
-                  nextSession={overview?.next_session ?? null}
-                  refreshing={feedRefreshing}
-                  onRefresh={() => loadAll()}
-                  onOpenMessage={handleOpenFeedMessage}
-                  onMarkAllRead={handleMarkAllFeedRead}
-                  onJumpToDate={jumpToDateFromFeed}
-                  onCustomizeBot={(src) => setCustomizingBotSource(src)}
-                />
+                {/* Gemini Agent Feed (PC Vertical Sidebar >= 1024px — only mounts on desktop) */}
+                {isDesktop ? (
+                  <AgentFeed
+                    variant="sidebar"
+                    collapsed={sidebarCollapsed}
+                    onExpandSidebar={handleExpandSidebar}
+                    items={feedItems}
+                    unreadCount={feedUnreadCount}
+                    nextSession={overview?.next_session ?? null}
+                    refreshing={feedRefreshing}
+                    onRefresh={handleRefreshAll}
+                    onOpenMessage={handleOpenFeedMessage}
+                    onMarkAllRead={handleMarkAllFeedRead}
+                    onJumpToDate={jumpToDateFromFeed}
+                    onCustomizeBot={handleCustomizeBot}
+                  />
+                ) : null}
               </div>
 
               {/* Bottom Settings Entry (keeps sidebar clean; Push, Theme, Sync & Logout live in Settings) */}
@@ -1065,19 +1129,21 @@ export function App() {
 
             {/* Main Workspace */}
             <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-24 md:p-7">
-              {/* iPad & Mobile Always-Visible Horizontal Gemini Feed Strip (hidden on PC >= 1024px) */}
-              <AgentFeed
-                variant="strip"
-                items={feedItems}
-                unreadCount={feedUnreadCount}
-                nextSession={overview?.next_session ?? null}
-                refreshing={feedRefreshing}
-                onRefresh={() => loadAll()}
-                onOpenMessage={handleOpenFeedMessage}
-                onMarkAllRead={handleMarkAllFeedRead}
-                onJumpToDate={jumpToDateFromFeed}
-                onCustomizeBot={(src) => setCustomizingBotSource(src)}
-              />
+              {/* iPad & Mobile Always-Visible Horizontal Gemini Feed Strip (only mounts on < 1024px) */}
+              {!isDesktop ? (
+                <AgentFeed
+                  variant="strip"
+                  items={feedItems}
+                  unreadCount={feedUnreadCount}
+                  nextSession={overview?.next_session ?? null}
+                  refreshing={feedRefreshing}
+                  onRefresh={handleRefreshAll}
+                  onOpenMessage={handleOpenFeedMessage}
+                  onMarkAllRead={handleMarkAllFeedRead}
+                  onJumpToDate={jumpToDateFromFeed}
+                  onCustomizeBot={handleCustomizeBot}
+                />
+              ) : null}
 
               {/* Page Header (on mobile Overview, omit duplicate title so Calendar sits immediately below Gemini Feed) */}
               <div
@@ -1128,18 +1194,12 @@ export function App() {
                   calYear={calYear}
                   calMonth={calMonth}
                   selectedDate={selectedDate}
-                  onChangeMonth={(y, m) => {
-                    setCalYear(y);
-                    setCalMonth(m);
-                  }}
+                  onChangeMonth={handleChangeMonth}
                   onSelectDate={setSelectedDate}
                   onJumpToDate={jumpToDate}
-                  onOpenAddSessionForDate={(iso) => openModal("session", iso)}
-                  onFilterTasksByCourse={(code) => {
-                    setCourseFilter(code);
-                    switchTab("tasks");
-                  }}
-                  onRefresh={loadAll}
+                  onOpenAddSessionForDate={handleOpenAddSessionForDate}
+                  onFilterTasksByCourse={handleFilterTasksByCourse}
+                  onRefresh={handleRefreshAll}
                   onToast={showToast}
                 />
               ) : activeTab === "tasks" ? (
@@ -1269,53 +1329,59 @@ export function App() {
             </div>
           </div>
 
-          {/* Gmail-style Liquid Glass Message Reader */}
-          <MessageReaderModal
-            items={readerItems.length > 0 ? readerItems : feedItems}
-            activeId={activeMessageId}
-            busy={readerBusy}
-            onSelectId={handleSelectReaderId}
-            onClose={() => setActiveMessageId(null)}
-            onMarkUnread={handleReaderMarkUnread}
-            onToggleStar={handleReaderToggleStar}
-            onArchive={handleReaderArchive}
-            onJumpToDate={jumpToDateFromFeed}
-            onSwitchTab={switchTab}
-            onFilterTasksByCourse={(code) => {
-              setCourseFilter(code);
-              switchTab("tasks");
-              showToast(`กรองงานวิชา ${code}`);
-            }}
-            onCustomizeBot={(src) => setCustomizingBotSource(src)}
-            onToast={showToast}
-          />
+          {/* Gmail-style Liquid Glass Message Reader (mounted only when open) */}
+          {activeMessageId ? (
+            <MessageReaderModal
+              items={readerItems.length > 0 ? readerItems : feedItems}
+              activeId={activeMessageId}
+              busy={readerBusy}
+              onSelectId={handleSelectReaderId}
+              onClose={() => setActiveMessageId(null)}
+              onMarkUnread={handleReaderMarkUnread}
+              onToggleStar={handleReaderToggleStar}
+              onArchive={handleReaderArchive}
+              onJumpToDate={jumpToDateFromFeed}
+              onSwitchTab={switchTab}
+              onFilterTasksByCourse={(code) => {
+                setCourseFilter(code);
+                switchTab("tasks");
+                showToast(`กรองงานวิชา ${code}`);
+              }}
+              onCustomizeBot={handleCustomizeBot}
+              onToast={showToast}
+            />
+          ) : null}
 
-          {/* Bot Customizer Quick Modal */}
-          <BotCustomizerModal
-            source={customizingBotSource}
-            onClose={() => setCustomizingBotSource(null)}
-            onToast={showToast}
-          />
+          {/* Bot Customizer Quick Modal (mounted only when open) */}
+          {customizingBotSource ? (
+            <BotCustomizerModal
+              source={customizingBotSource}
+              onClose={() => setCustomizingBotSource(null)}
+              onToast={showToast}
+            />
+          ) : null}
 
-          {/* Unified Liquid Glass Modal (outside .mac-window for reliable iOS fixed centering) */}
-          <QuickAddModal
-            open={modalOpen}
-            initialMode={modalMode}
-            initialDate={modalDate}
-            initialTaskType={modalTaskType}
-            today={today}
-            courses={coursesList}
-            editingTask={editingTask}
-            onClose={() => {
-              setModalOpen(false);
-              setEditingTask(null);
-            }}
-            onSaved={async (createdDate, msg) => {
-              jumpToDate(createdDate, msg);
-              await loadAll();
-            }}
-            onError={showToast}
-          />
+          {/* Unified Liquid Glass Modal (mounted only when open; outside .mac-window for reliable iOS fixed centering) */}
+          {modalOpen ? (
+            <QuickAddModal
+              open={modalOpen}
+              initialMode={modalMode}
+              initialDate={modalDate}
+              initialTaskType={modalTaskType}
+              today={today}
+              courses={coursesList}
+              editingTask={editingTask}
+              onClose={() => {
+                setModalOpen(false);
+                setEditingTask(null);
+              }}
+              onSaved={async (createdDate, msg) => {
+                jumpToDate(createdDate, msg);
+                await loadAll();
+              }}
+              onError={showToast}
+            />
+          ) : null}
         </>
       )}
     </>

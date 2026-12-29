@@ -7,8 +7,8 @@
   --bg-canvas: #dfe7f5;
   --bg-window: rgba(255, 255, 255, 0.56);
   --bg-sidebar: rgba(244, 248, 255, 0.50);
-  --bg-card: rgba(255, 255, 255, 0.52);
-  --bg-card-hover: rgba(255, 255, 255, 0.74);
+  --bg-card: rgba(255, 255, 255, 0.70);
+  --bg-card-hover: rgba(255, 255, 255, 0.84);
   --bg-inset: rgba(15, 23, 42, 0.05);
   --border-subtle: rgba(255, 255, 255, 0.65);
   --border-outer: rgba(15, 23, 42, 0.09);
@@ -54,20 +54,20 @@
   /* Collapsible Sidebar motion tokens */
   --sidebar-width-expanded: 288px;
   --sidebar-width-collapsed: 68px;
-  --sidebar-dur: 340ms;
+  --sidebar-dur: 240ms;
   --sidebar-ease: cubic-bezier(0.2, 0, 0, 1);
-  --sidebar-label-enter-dur: 210ms;
-  --sidebar-label-enter-delay: 80ms;
-  --sidebar-label-exit-dur: 120ms;
+  --sidebar-label-enter-dur: 170ms;
+  --sidebar-label-enter-delay: 55ms;
+  --sidebar-label-exit-dur: 100ms;
 }
 
 html.dark {
   color-scheme: dark;
   --bg-canvas: #070911;
   --bg-window: rgba(18, 22, 34, 0.56);
-  --bg-sidebar: rgba(13, 16, 26, 0.54);
-  --bg-card: rgba(30, 36, 52, 0.42);
-  --bg-card-hover: rgba(44, 52, 74, 0.58);
+  --bg-sidebar: rgba(13, 16, 26, 0.68);
+  --bg-card: rgba(24, 30, 46, 0.66);
+  --bg-card-hover: rgba(34, 42, 62, 0.78);
   --bg-inset: rgba(255, 255, 255, 0.055);
   --border-subtle: rgba(255, 255, 255, 0.14);
   --border-outer: rgba(255, 255, 255, 0.10);
@@ -111,68 +111,17 @@ body {
   overflow-x: clip;
 }
 
-/* Luminous macOS Tahoe Liquid Glass Backdrop (GPU-composited, zero JS overhead) */
+/* Static luminous macOS Tahoe Liquid Glass Backdrop (cached once on GPU, zero per-frame re-blur) */
 .mac-wallpaper {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: -1;
-  overflow: hidden;
   background:
-    radial-gradient(52% 48% at 14% 12%, var(--wallpaper-a), transparent 72%),
-    radial-gradient(50% 48% at 86% 16%, var(--wallpaper-b), transparent 72%),
-    radial-gradient(48% 44% at 72% 88%, var(--wallpaper-c), transparent 72%),
-    radial-gradient(42% 40% at 20% 84%, var(--wallpaper-d), transparent 72%);
-}
-
-.wallpaper-orb {
-  position: absolute;
-  border-radius: 999px;
-  filter: blur(64px);
-  opacity: 0.5;
-  will-change: transform;
-  animation: floatOrb 20s ease-in-out infinite alternate;
-}
-
-.orb-1 {
-  width: 340px;
-  height: 340px;
-  top: -60px;
-  left: 10%;
-  background: var(--wallpaper-a);
-}
-
-.orb-2 {
-  width: 380px;
-  height: 380px;
-  top: 24%;
-  right: -60px;
-  background: var(--wallpaper-b);
-  animation-delay: -6s;
-}
-
-.orb-3 {
-  width: 300px;
-  height: 300px;
-  bottom: -50px;
-  left: 38%;
-  background: var(--wallpaper-c);
-  animation-delay: -11s;
-}
-
-@keyframes floatOrb {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  100% {
-    transform: translate3d(24px, -18px, 0) scale(1.06);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wallpaper-orb {
-    animation: none;
-  }
+    radial-gradient(54% 50% at 14% 10%, var(--wallpaper-a), transparent 72%),
+    radial-gradient(52% 50% at 88% 16%, var(--wallpaper-b), transparent 72%),
+    radial-gradient(50% 46% at 68% 88%, var(--wallpaper-c), transparent 72%),
+    radial-gradient(44% 42% at 18% 84%, var(--wallpaper-d), transparent 72%);
 }
 
 /* Main Liquid Glass Application Shell (Full-viewport edge-to-edge; no backdrop-filter here so fixed descendants anchor to real viewport on iOS) */
@@ -191,15 +140,20 @@ body {
   padding-right: calc(env(safe-area-inset-right, 0px) + 16px);
   padding-bottom: 10px;
   background: var(--tabbar-bg);
-  backdrop-filter: blur(26px) saturate(190%);
-  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
 }
 
 .mac-sidebar {
   background: var(--bg-sidebar);
-  backdrop-filter: blur(28px) saturate(175%);
-  -webkit-backdrop-filter: blur(28px) saturate(175%);
   border-right: 1px solid var(--border-outer);
+}
+
+@media (max-width: 1023px) {
+  .mac-sidebar {
+    backdrop-filter: blur(14px) saturate(145%);
+    -webkit-backdrop-filter: blur(14px) saturate(145%);
+  }
 }
 
 /* Desktop Collapsible Sidebar (>= 1024px) */
@@ -241,11 +195,9 @@ body {
 .sidebar-label {
   opacity: 1;
   transform: translateX(0);
-  filter: blur(0px);
   transition:
     opacity var(--sidebar-label-enter-dur) ease-out var(--sidebar-label-enter-delay),
-    transform var(--sidebar-label-enter-dur) var(--sidebar-ease) var(--sidebar-label-enter-delay),
-    filter var(--sidebar-label-enter-dur) ease-out var(--sidebar-label-enter-delay);
+    transform var(--sidebar-label-enter-dur) var(--sidebar-ease) var(--sidebar-label-enter-delay);
 }
 
 .sidebar-nav-lens {
@@ -259,9 +211,9 @@ body {
   pointer-events: none;
   z-index: 0;
   transition:
-    transform 300ms var(--sidebar-ease),
-    height 300ms var(--sidebar-ease),
-    opacity 160ms ease-out;
+    transform 220ms var(--sidebar-ease),
+    height 220ms var(--sidebar-ease),
+    opacity 140ms ease-out;
 }
 
 .sidebar-nav-lens.no-transition {
@@ -283,8 +235,8 @@ body {
   background: var(--tabbar-bg);
   border: 1px solid var(--border-strong);
   box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.42), var(--specular);
-  backdrop-filter: blur(22px) saturate(190%);
-  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
   opacity: 0;
   pointer-events: none;
   z-index: 60;
@@ -295,11 +247,9 @@ body {
   opacity: 1;
   visibility: visible;
   transform: translateX(0);
-  filter: blur(0px);
   transition:
     opacity var(--sidebar-label-enter-dur) ease-out var(--sidebar-label-enter-delay),
     transform var(--sidebar-label-enter-dur) var(--sidebar-ease) var(--sidebar-label-enter-delay),
-    filter var(--sidebar-label-enter-dur) ease-out var(--sidebar-label-enter-delay),
     visibility 0ms linear 0ms;
 }
 
@@ -314,7 +264,7 @@ body {
   opacity: 0;
   transform: scale(0.92);
   pointer-events: none;
-  transition: opacity 120ms ease-out, transform 120ms ease-out;
+  transition: opacity 100ms ease-out, transform 100ms ease-out;
 }
 
 @media (min-width: 1024px) {
@@ -343,25 +293,21 @@ body {
 
   .mac-sidebar[data-collapsed="true"] .sidebar-label {
     opacity: 0;
-    transform: translateX(-8px);
-    filter: blur(3px);
+    transform: translateX(-6px);
     pointer-events: none;
     transition:
       opacity var(--sidebar-label-exit-dur) ease-out 0ms,
-      transform var(--sidebar-label-exit-dur) ease-out 0ms,
-      filter var(--sidebar-label-exit-dur) ease-out 0ms;
+      transform var(--sidebar-label-exit-dur) ease-out 0ms;
   }
 
   .mac-sidebar[data-collapsed="true"] .sidebar-feed-expanded {
     opacity: 0;
     visibility: hidden;
-    transform: translateX(-8px);
-    filter: blur(3px);
+    transform: translateX(-6px);
     pointer-events: none;
     transition:
       opacity var(--sidebar-label-exit-dur) ease-out 0ms,
       transform var(--sidebar-label-exit-dur) ease-out 0ms,
-      filter var(--sidebar-label-exit-dur) ease-out 0ms,
       visibility 0ms linear var(--sidebar-label-exit-dur);
   }
 
@@ -370,8 +316,8 @@ body {
     transform: scale(1);
     pointer-events: auto;
     transition:
-      opacity 200ms ease-out 110ms,
-      transform 220ms var(--sidebar-ease) 110ms;
+      opacity 160ms ease-out 80ms,
+      transform 180ms var(--sidebar-ease) 80ms;
   }
 
   .mac-sidebar[data-collapsed="true"] .sidebar-tip-anchor:hover .sidebar-tooltip,
@@ -396,31 +342,15 @@ body {
   }
 }
 
-/* GlassCard with optical specular rim & pointer highlight */
+/* GlassCard with optical specular rim (zero live backdrop-filter re-blur on scroll/hover for crisp 60fps) */
 .mac-card {
   position: relative;
   background: var(--bg-card);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
   border-radius: 20px;
-  transition: background 0.2s var(--ease-out), border-color 0.2s var(--ease-out), transform 0.26s var(--spring), box-shadow 0.2s ease;
-}
-
-.mac-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.15), transparent 62%);
-  opacity: 0;
-  transition: opacity 0.22s ease;
-}
-
-.mac-card:hover::before {
-  opacity: 1;
+  contain: layout style;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, transform 180ms ease-out;
 }
 
 .mac-card-interactive:hover {
@@ -606,16 +536,16 @@ body {
 
 /* Gmail-style Liquid Glass Message Reader */
 .reader-panel {
-  background: rgba(248, 250, 255, 0.92);
-  backdrop-filter: blur(40px) saturate(190%);
-  -webkit-backdrop-filter: blur(40px) saturate(190%);
+  background: rgba(248, 250, 255, 0.94);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   border: 1px solid var(--border-strong);
   box-shadow: 0 32px 90px -18px rgba(0, 0, 0, 0.72), var(--specular);
-  animation: dialogRise 0.28s var(--spring) forwards;
+  animation: dialogRise 0.24s var(--ease-out) forwards;
 }
 
 html.dark .reader-panel {
-  background: rgba(15, 19, 31, 0.93);
+  background: rgba(15, 19, 31, 0.95);
 }
 
 @media (max-width: 767px) {
@@ -646,8 +576,8 @@ html.dark .reader-panel {
   padding: 6px;
   border-radius: 999px;
   background: var(--tabbar-bg);
-  backdrop-filter: blur(30px) saturate(210%);
-  -webkit-backdrop-filter: blur(30px) saturate(210%);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
   border: 1px solid var(--border-subtle);
   box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.48), var(--specular);
 }
@@ -740,18 +670,22 @@ html.dark .reader-panel {
 /* GlassDialog Rising Animation */
 .mac-modal-backdrop {
   background: rgba(5, 8, 16, 0.56);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .glass-dialog-panel {
-  background: var(--bg-window);
-  backdrop-filter: blur(40px) saturate(210%);
-  -webkit-backdrop-filter: blur(40px) saturate(210%);
+  background: rgba(248, 250, 255, 0.94);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   border: 1px solid var(--border-strong);
   box-shadow: 0 36px 90px -16px rgba(0, 0, 0, 0.72), var(--specular);
   border-radius: 26px;
-  animation: dialogRise 0.34s var(--spring) forwards;
+  animation: dialogRise 0.24s var(--ease-out) forwards;
+}
+
+html.dark .glass-dialog-panel {
+  background: rgba(18, 23, 36, 0.95);
 }
 
 @keyframes dialogRise {
@@ -939,6 +873,7 @@ html.dark .reader-panel {
 .cal-board {
   border: 1px solid var(--border-outer);
   background: var(--bg-card);
+  contain: layout style;
 }
 
 .cal-board-grid {
@@ -1012,16 +947,16 @@ html.dark .cal-board-cell.is-selected {
 }
 
 .cal-popover {
-  background: rgba(250, 252, 255, 0.95);
+  background: rgba(250, 252, 255, 0.96);
   border: 1px solid var(--border-strong);
   box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.28), var(--specular);
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  animation: calPopoverIn 180ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  animation: calPopoverIn 160ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
 html.dark .cal-popover {
-  background: rgba(20, 25, 38, 0.95);
+  background: rgba(20, 25, 38, 0.96);
   box-shadow: 0 28px 68px -12px rgba(0, 0, 0, 0.72), var(--specular);
 }
 
@@ -1107,12 +1042,12 @@ html.dark .cal-popover {
 .glass-toast {
   top: calc(14px + env(safe-area-inset-top, 0px));
   background: var(--tabbar-bg);
-  backdrop-filter: blur(28px) saturate(210%);
-  -webkit-backdrop-filter: blur(28px) saturate(210%);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
   border: 1px solid var(--border-strong);
   box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.5), var(--specular);
   border-radius: 999px;
-  animation: toastIn 0.32s var(--spring) forwards;
+  animation: toastIn 0.22s var(--ease-out) forwards;
 }
 
 @keyframes toastIn {
