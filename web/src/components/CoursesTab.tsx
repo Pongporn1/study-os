@@ -3,6 +3,7 @@ import { Delete02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { useState } from "react";
 
 import { AttachmentCard } from "@/components/AttachmentCard";
+import { CourseFolderCard } from "@/components/CourseFolderCard";
 import { studyApi } from "@/lib/api";
 import { courseAccentColor, isSafeExternalUrl } from "@/lib/format";
 import type {
@@ -56,6 +57,9 @@ export function CoursesTab({
   const [rKind, setRKind] = useState<ResourceKind>("handout");
   const [rUrl, setRUrl] = useState("");
   const [savingResource, setSavingResource] = useState(false);
+  const [selectedFolderCode, setSelectedFolderCode] = useState<string | null>(
+    null,
+  );
 
   if (!data) {
     return <div className="mac-card h-48 animate-pulse p-6" />;
@@ -153,6 +157,143 @@ export function CoursesTab({
 
   return (
     <div className="space-y-6">
+      {/* Animated 3D Course Folders Shelf */}
+      {data.courses.length > 0 ? (
+        <div>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2
+              className="text-sm font-semibold tracking-wider uppercase"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              โฟลเดอร์เอกสารรายวิชา ({allResources.length} ไฟล์)
+            </h2>
+            {selectedFolderCode ? (
+              <button
+                type="button"
+                onClick={() => setSelectedFolderCode(null)}
+                className="mac-btn-glass px-2.5 py-1 text-[11px] font-medium"
+              >
+                ปิดโฟลเดอร์
+              </button>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {data.courses.map((c) => {
+              const courseRes = allResources.filter(
+                (r) => r.course_code === c.code,
+              );
+              const isSelected = selectedFolderCode === c.code;
+              return (
+                <CourseFolderCard
+                  key={c.code}
+                  code={c.code}
+                  name={c.name}
+                  color={courseAccentColor(c.code)}
+                  resources={courseRes}
+                  selected={isSelected}
+                  onSelect={() =>
+                    setSelectedFolderCode((prev) =>
+                      prev === c.code ? null : c.code,
+                    )
+                  }
+                />
+              );
+            })}
+          </div>
+
+          {/* Opened Folder Contents Panel */}
+          {selectedFolderCode ? (
+            (() => {
+              const activeCourse = data.courses.find(
+                (c) => c.code === selectedFolderCode,
+              );
+              if (!activeCourse) return null;
+              const folderRes = allResources.filter(
+                (r) => r.course_code === activeCourse.code,
+              );
+              return (
+                <div
+                  className="mac-card mt-3.5 p-4"
+                  style={{ borderColor: courseAccentColor(activeCourse.code) }}
+                >
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
+                        style={{
+                          background: courseAccentColor(activeCourse.code),
+                        }}
+                      >
+                        {activeCourse.code}
+                      </span>
+                      <span className="text-sm font-semibold">
+                        {activeCourse.name} ({folderRes.length} เอกสาร)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRTitle("");
+                        setRUrl("");
+                        setRKind("handout");
+                        setResourceModal({
+                          courseCode: activeCourse.code,
+                          targetLabel: `วิชา ${activeCourse.code}`,
+                        });
+                      }}
+                      className="mac-btn-primary flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
+                    >
+                      <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
+                      <span>แนบเอกสารเข้าโฟลเดอร์</span>
+                    </button>
+                  </div>
+
+                  {folderRes.length === 0 ? (
+                    <div
+                      className="rounded-xl py-4 text-center text-xs"
+                      style={{
+                        background: "var(--bg-inset)",
+                        color: "var(--text-tertiary)",
+                      }}
+                    >
+                      ยังไม่มีไฟล์ในโฟลเดอร์นี้ กด “แนบเอกสารเข้าโฟลเดอร์” เพื่อเพิ่ม PDF / Slides / Drive ได้เลย
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {folderRes.map((r) => (
+                        <AttachmentCard
+                          key={r.id}
+                          title={r.title}
+                          href={r.url}
+                          kind={r.kind}
+                          onClick={
+                            !isSafeExternalUrl(r.url)
+                              ? async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(r.url);
+                                    onToast(`คัดลอกพาธ "${r.url}" แล้ว`);
+                                  } catch {
+                                    onToast(`พาธไฟล์: ${r.url}`);
+                                  }
+                                }
+                              : undefined
+                          }
+                          onRemove={() =>
+                            void handleDeleteResource(r.id, r.title)
+                          }
+                          className="w-full sm:w-[238px]"
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Courses Section */}
       <div>
         <div className="mb-3 flex items-center justify-between gap-2">

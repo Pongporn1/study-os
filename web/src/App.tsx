@@ -7,12 +7,12 @@ import {
   GraduationScrollIcon,
   Home03Icon,
   InboxCheckIcon,
-  PlusSignIcon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { AgentFeed } from "@/components/AgentFeed";
+import { BloomActionMenu } from "@/components/BloomActionMenu";
 import { BotCustomizerModal } from "@/components/BotCustomizer";
 import { CoursesTab } from "@/components/CoursesTab";
 import { LoginScreen } from "@/components/LoginScreen";
@@ -792,15 +792,15 @@ export function App() {
                     />
                   ) : null}
                 </button>
-                <button
-                  type="button"
-                  data-open-modal="task"
-                  onClick={() => openModal("task")}
-                  className="mac-btn-primary flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
-                >
-                  <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
-                  <span>เพิ่มงาน</span>
-                </button>
+                <div className="md:hidden">
+                  <BloomActionMenu
+                    compact
+                    onAddTask={() => openModal("task")}
+                    onAddSession={() => openModal("session")}
+                    onAddReminder={() => openModal("task", today, "reminder")}
+                    onOpenCourses={() => switchTab("courses")}
+                  />
+                </div>
               </div>
             </header>
 
@@ -1172,20 +1172,18 @@ export function App() {
                 <div className="desktop-page-actions flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => openModal("task")}
-                    className="mac-btn-primary flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-semibold"
-                  >
-                    <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
-                    <span>เพิ่มงาน</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => openModal("session")}
                     className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-medium"
                   >
                     <HugeiconsIcon icon={Calendar03Icon} className="h-3.5 w-3.5" />
                     <span>เพิ่มคาบ</span>
                   </button>
+                  <BloomActionMenu
+                    onAddTask={() => openModal("task")}
+                    onAddSession={() => openModal("session")}
+                    onAddReminder={() => openModal("task", today, "reminder")}
+                    onOpenCourses={() => switchTab("courses")}
+                  />
                 </div>
               </div>
 
