@@ -5,7 +5,7 @@ import {
   CheckmarkCircle02Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { studyApi } from "@/lib/api";
 import type { ProposalSummaryItem, ProposalsResponse } from "@/lib/types";
@@ -16,7 +16,7 @@ interface ProposalsTabProps {
   onToast: (msg: string) => void;
 }
 
-export function ProposalsTab({ data, onRefresh, onToast }: ProposalsTabProps) {
+export const ProposalsTab = memo(function ProposalsTab({ data, onRefresh, onToast }: ProposalsTabProps) {
   const [subTab, setSubTab] = useState<"pending" | "history">("pending");
   const [notesById, setNotesById] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -332,4 +332,4 @@ export function ProposalsTab({ data, onRefresh, onToast }: ProposalsTabProps) {
       )}
     </div>
   );
-}
+});

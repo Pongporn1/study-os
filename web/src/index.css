@@ -153,6 +153,23 @@ html.dark {
   box-sizing: border-box;
 }
 
+/* Eliminate 300ms mobile tap delay on interactive controls */
+button,
+a,
+[role="button"],
+[role="tab"],
+[role="treeitem"] {
+  touch-action: manipulation;
+}
+
+/* Suppress transition smear during Dark/Light theme swap (1-frame snap) */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -574,7 +591,7 @@ body {
   color: var(--text-tertiary);
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.18s ease;
+  transition: background-color 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
 }
 
 .feed-filter-pill:hover {
@@ -883,7 +900,7 @@ html.dark .glass-dialog-panel {
   color: var(--text-secondary);
   border-radius: 999px;
   cursor: pointer;
-  transition: all 0.2s var(--spring);
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out;
 }
 
 .course-pill.active {

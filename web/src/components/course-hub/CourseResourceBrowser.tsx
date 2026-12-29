@@ -23,7 +23,7 @@ import {
   RiSparkling2Line,
   RiStickyNoteLine,
 } from "@remixicon/react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { SearchField } from "@/components/base/search-field/search-field";
 import {
@@ -150,13 +150,14 @@ function buildCategoryTreeGroups(
   });
 }
 
-export function CourseResourceBrowser({
+export const CourseResourceBrowser = memo(function CourseResourceBrowser({
   resources,
   readOnly = false,
   onDeleteResource,
   onToast,
 }: CourseResourceBrowserProps) {
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [categoryFilter, setCategoryFilter] = useState<
     "all" | ResourceCategory
   >("all");
@@ -186,7 +187,7 @@ export function CourseResourceBrowser({
   }, [resources]);
 
   const groupedResources = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     const filtered = resources.filter((r) => {
       const cat = resolveCategory(r);
       if (categoryFilter !== "all" && cat !== categoryFilter) return false;
@@ -210,7 +211,7 @@ export function CourseResourceBrowser({
     return Array.from(map.entries()).sort(
       (a, b) => CATEGORY_META[a[0]].order - CATEGORY_META[b[0]].order,
     );
-  }, [resources, search, categoryFilter]);
+  }, [resources, deferredSearch, categoryFilter]);
 
   const treeGroups = useMemo(
     () => buildCategoryTreeGroups(groupedResources),
@@ -243,7 +244,8 @@ export function CourseResourceBrowser({
       return;
     }
 
-    const searching = search.trim().length > 0 || categoryFilter !== "all";
+    const searching =
+      deferredSearch.trim().length > 0 || categoryFilter !== "all";
     if (searching) {
       setExpandedIds(allFolderIds);
     } else {
@@ -280,7 +282,7 @@ export function CourseResourceBrowser({
         treeGroups[0]?.items[0];
       return firstFile ? `file:${firstFile.id}` : treeGroups[0]?.id ?? null;
     });
-  }, [treeGroups, allFolderIds, search, categoryFilter]);
+  }, [treeGroups, allFolderIds, deferredSearch, categoryFilter]);
 
   const selectedFile = useMemo(() => {
     if (!selectedNodeId?.startsWith("file:")) return null;
@@ -1204,4 +1206,4 @@ export function CourseResourceBrowser({
       )}
     </div>
   );
-}
+});

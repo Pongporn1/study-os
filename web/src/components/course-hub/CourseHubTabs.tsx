@@ -3,7 +3,7 @@ import {
   RiCheckboxCircleLine,
   RiFolder3Line,
 } from "@remixicon/react";
-import type { ComponentType } from "react";
+import { memo, type ComponentType } from "react";
 
 export type CourseHubTabId = "files" | "sessions" | "tasks";
 
@@ -28,7 +28,7 @@ interface CourseHubTabsProps {
   onChange: (next: CourseHubTabId) => void;
 }
 
-export function CourseHubTabs({
+export const CourseHubTabs = memo(function CourseHubTabs({
   activeTab,
   tabs,
   onChange,
@@ -55,7 +55,7 @@ export function CourseHubTabs({
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(tab.id)}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-all duration-150 active:scale-[0.98]"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.96]"
             style={
               isActive
                 ? {
@@ -93,4 +93,4 @@ export function CourseHubTabs({
       })}
     </div>
   );
-}
+});

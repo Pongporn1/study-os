@@ -1,5 +1,5 @@
 import { RiDeleteBinLine, RiPencilLine } from "@remixicon/react";
-import { useMemo, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 
 import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
@@ -24,7 +24,7 @@ interface TasksTabProps {
   onToast: (msg: string, status?: "success" | "error" | "info") => void;
 }
 
-export function TasksTab({
+export const TasksTab = memo(function TasksTab({
   data,
   activeCourseFilter,
   onChangeCourseFilter,
@@ -34,6 +34,7 @@ export function TasksTab({
 }: TasksTabProps) {
   const [filter, setFilter] = useState<"all" | "todo" | "done">("all");
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const courseOptions = useMemo(() => {
@@ -47,7 +48,7 @@ export function TasksTab({
 
   const filtered = useMemo(() => {
     if (!data) return [];
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return data.tasks.filter((t) => {
       if (filter === "todo" && t.status === "done") return false;
       if (filter === "done" && t.status !== "done") return false;
@@ -57,7 +58,7 @@ export function TasksTab({
         .toLowerCase()
         .includes(q);
     });
-  }, [data, filter, activeCourseFilter, search]);
+  }, [data, filter, activeCourseFilter, deferredSearch]);
 
   if (!data) {
     return <div className="mac-card h-40 animate-pulse p-6" />;
@@ -287,4 +288,4 @@ export function TasksTab({
       )}
     </div>
   );
-}
+});

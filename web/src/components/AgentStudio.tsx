@@ -583,7 +583,7 @@ export function AgentStudioPanel({
                 key={agent.id}
                 type="button"
                 onClick={() => selectAgent(agent)}
-                className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition-all"
+                className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition-[background-color,border-color,color]"
                 style={{
                   background: active
                     ? "var(--bg-card-hover)"
@@ -758,7 +758,7 @@ export function AgentStudioPanel({
                       onClick={() => setDraft((p) => ({ ...p, shape: s.id }))}
                       title={`${s.label} (${s.en})`}
                       aria-label={s.label}
-                      className="flex h-9 items-center justify-center rounded-xl transition-all"
+                      className="flex h-9 items-center justify-center rounded-xl transition-[background-color,border-color,transform]"
                       style={{
                         background: active
                           ? `${draft.color}28`
@@ -795,7 +795,7 @@ export function AgentStudioPanel({
                       onClick={() =>
                         setDraft((p) => ({ ...p, expression: exp.id }))
                       }
-                      className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10.5px] font-medium transition-all"
+                      className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10.5px] font-medium transition-[background-color,border-color,color]"
                       style={{
                         background: active
                           ? "var(--accent-soft)"

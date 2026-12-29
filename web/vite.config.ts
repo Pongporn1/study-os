@@ -31,5 +31,43 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    target: "es2022",
+    cssCodeSplit: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (
+            id.includes("/react/") ||
+            id.includes("/react-dom/") ||
+            id.includes("/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+          if (id.includes("/motion/") || id.includes("/framer-motion/")) {
+            return "vendor-motion";
+          }
+          if (
+            id.includes("react-aria") ||
+            id.includes("@react-aria") ||
+            id.includes("@react-stately") ||
+            id.includes("@react-types") ||
+            id.includes("@internationalized")
+          ) {
+            return "vendor-aria";
+          }
+          if (id.includes("@hugeicons")) {
+            return "vendor-hugeicons";
+          }
+          if (id.includes("@remixicon")) {
+            return "vendor-remixicon";
+          }
+          if (id.includes("bot-avatars")) {
+            return "vendor-bot-avatars";
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

@@ -23,6 +23,7 @@ import {
 } from "@remixicon/react";
 import {
   lazy,
+  startTransition,
   Suspense,
   useCallback,
   useEffect,
@@ -44,47 +45,63 @@ import {
 } from "@/components/base/dropdown/dropdown";
 import { toast, Toaster } from "@/components/base/toast/toast";
 import { BloomActionMenu } from "@/components/BloomActionMenu";
-import { CoursesTab } from "@/components/CoursesTab";
-import { LoginScreen } from "@/components/LoginScreen";
-import { MessageReaderModal } from "@/components/MessageReaderModal";
 import { NotificationBadge } from "@/components/NotificationBadge";
 import { OverviewTab } from "@/components/OverviewTab";
-import { ProposalsTab } from "@/components/ProposalsTab";
 import { useMobilePush } from "@/components/PushToggleButton";
-import {
-  QuickAddModal,
-  type QuickModalMode,
-} from "@/components/QuickAddModal";
+import type { QuickModalMode } from "@/components/QuickAddModal";
 import { StudyOsLogo } from "@/components/StudyOsLogo";
-import { TasksTab } from "@/components/TasksTab";
 
-const AgentStudioModal = lazy(() =>
+const importLoginScreen = () =>
+  import("@/components/LoginScreen").then((m) => ({
+    default: m.LoginScreen,
+  }));
+const importTasksTab = () =>
+  import("@/components/TasksTab").then((m) => ({ default: m.TasksTab }));
+const importCoursesTab = () =>
+  import("@/components/CoursesTab").then((m) => ({ default: m.CoursesTab }));
+const importProposalsTab = () =>
+  import("@/components/ProposalsTab").then((m) => ({
+    default: m.ProposalsTab,
+  }));
+const importSettingsTab = () =>
+  import("@/components/SettingsTab").then((m) => ({ default: m.SettingsTab }));
+const importMessageReaderModal = () =>
+  import("@/components/MessageReaderModal").then((m) => ({
+    default: m.MessageReaderModal,
+  }));
+const importQuickAddModal = () =>
+  import("@/components/QuickAddModal").then((m) => ({
+    default: m.QuickAddModal,
+  }));
+const importAgentStudioModal = () =>
   import("@/components/AgentStudio").then((m) => ({
     default: m.AgentStudioModal,
-  })),
-);
-const SettingsTab = lazy(() =>
-  import("@/components/SettingsTab").then((m) => ({
-    default: m.SettingsTab,
-  })),
-);
-const StudySettingsModal = lazy(() =>
+  }));
+const importStudySettingsModal = () =>
   import("@/components/StudySettingsModal").then((m) => ({
     default: m.StudySettingsModal,
-  })),
-);
-const PublicCourseSharePage = lazy(() =>
-  import("@/components/course-hub/PublicCourseSharePage").then((m) => ({
-    default: m.PublicCourseSharePage,
-  })),
-);
+  }));
+
+const LoginScreen = lazy(importLoginScreen);
+const TasksTab = lazy(importTasksTab);
+const CoursesTab = lazy(importCoursesTab);
+const ProposalsTab = lazy(importProposalsTab);
+const SettingsTab = lazy(importSettingsTab);
+const MessageReaderModal = lazy(importMessageReaderModal);
+const QuickAddModal = lazy(importQuickAddModal);
+const AgentStudioModal = lazy(importAgentStudioModal);
+const StudySettingsModal = lazy(importStudySettingsModal);
+
+function preloadTab(tab: DashboardTab): void {
+  if (tab === "tasks") void importTasksTab();
+  else if (tab === "courses") void importCoursesTab();
+  else if (tab === "proposals") void importProposalsTab();
+  else if (tab === "settings") void importSettingsTab();
+}
 import { ApiError, studyApi } from "@/lib/api";
 import { formatThaiFullDate } from "@/lib/format";
-import {
-  applyPreferencesToDom,
-  getUserPreferences,
-  useUserPreferences,
-} from "@/lib/preferences";
+import { useUserPreferences } from "@/lib/preferences";
+import { applyThemeCleanly } from "@/lib/theme";
 import type {
   AgentAlertSource,
   AgentFeedItem,
@@ -98,16 +115,6 @@ import type {
   WorkspaceMode,
   WorkspaceSnapshot,
 } from "@/lib/types";
-
-function extractPublicShareToken(pathname: string): string | null {
-  const match = /^\/share\/course\/([^/]+)\/?$/.exec(pathname);
-  if (!match || !match[1]) return null;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return match[1];
-  }
-}
 
 function pathnameToTab(pathname: string): DashboardTab {
   if (pathname.startsWith("/tasks")) return "tasks";
@@ -171,9 +178,6 @@ export function App() {
     typeof document !== "undefined"
       ? document.documentElement.classList.contains("dark")
       : true,
-  );
-  const [publicShareToken, setPublicShareToken] = useState<string | null>(() =>
-    extractPublicShareToken(window.location.pathname),
   );
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -301,13 +305,7 @@ export function App() {
   const toggleTheme = useCallback(() => {
     setIsDark((prev) => {
       const next = !prev;
-      document.documentElement.classList.toggle("dark", next);
-      applyPreferencesToDom(getUserPreferences());
-      try {
-        localStorage.setItem("study-os-theme", next ? "dark" : "light");
-      } catch {
-        // Ignore storage errors
-      }
+      applyThemeCleanly(next);
       return next;
     });
   }, []);
@@ -374,7 +372,6 @@ export function App() {
   // Global keyboard shortcuts (Cmd/Ctrl+D theme toggle, Cmd/Ctrl+\ sidebar collapse) & browser back/forward
   useEffect(() => {
     const onPopState = () => {
-      setPublicShareToken(extractPublicShareToken(window.location.pathname));
       setActiveTab(pathnameToTab(window.location.pathname));
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -398,9 +395,8 @@ export function App() {
     };
   }, [toggleTheme, toggleSidebarCollapsed]);
 
-  // Auth status boot check (skipped for public unauthenticated course share routes)
+  // Auth status boot check
   useEffect(() => {
-    if (publicShareToken) return;
     let mounted = true;
     studyApi
       .getAuthStatus()
@@ -427,7 +423,7 @@ export function App() {
     return () => {
       mounted = false;
     };
-  }, [publicShareToken]);
+  }, []);
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -460,41 +456,58 @@ export function App() {
       };
 
       try {
-        await Promise.all([
-          studyApi
-            .getOverview()
-            .then((ov) => {
-              setOverview(ov);
-              setToday(ov.today);
-            })
-            .catch(onErr),
-          studyApi
-            .getAgentFeed(30)
-            .then((af) => {
-              setFeedItems(af.items);
-              setFeedUnreadCount(af.unreadCount);
-            })
-            .catch(onErr),
-          studyApi
-            .getTasks()
-            .then((tk) => setTasksData(tk))
-            .catch(onErr),
-          studyApi
-            .getCourses()
-            .then((cr) => setCoursesData(cr))
-            .catch(onErr),
-          studyApi
-            .getProposals()
-            .then((pr) => setProposalsData(pr))
-            .catch(onErr),
-          studyApi
-            .getWorkspace()
-            .then((ws) => {
-              setWorkspace(ws);
-              syncBotRosterFromAgents(ws.agents);
-            })
-            .catch(onErr),
+        // Fire all 6 requests in parallel, but commit state in 2 clean batches
+        // (primary above-the-fold view first, secondary tabs inside startTransition)
+        // to avoid 6 consecutive full-tree re-renders on boot.
+        const primaryP = Promise.allSettled([
+          studyApi.getOverview(),
+          studyApi.getAgentFeed(30),
+          studyApi.getWorkspace(),
         ]);
+        const secondaryP = Promise.allSettled([
+          studyApi.getTasks(),
+          studyApi.getCourses(),
+          studyApi.getProposals(),
+        ]);
+
+        const [ovRes, afRes, wsRes] = await primaryP;
+        if (ovRes.status === "fulfilled") {
+          setOverview(ovRes.value);
+          setToday(ovRes.value.today);
+        } else {
+          onErr(ovRes.reason);
+        }
+        if (afRes.status === "fulfilled") {
+          setFeedItems(afRes.value.items);
+          setFeedUnreadCount(afRes.value.unreadCount);
+        } else {
+          onErr(afRes.reason);
+        }
+        if (wsRes.status === "fulfilled") {
+          setWorkspace(wsRes.value);
+          syncBotRosterFromAgents(wsRes.value.agents);
+        } else {
+          onErr(wsRes.reason);
+        }
+
+        const [tkRes, crRes, prRes] = await secondaryP;
+        startTransition(() => {
+          if (tkRes.status === "fulfilled") {
+            setTasksData(tkRes.value);
+          } else {
+            onErr(tkRes.reason);
+          }
+          if (crRes.status === "fulfilled") {
+            setCoursesData(crRes.value);
+          } else {
+            onErr(crRes.reason);
+          }
+          if (prRes.status === "fulfilled") {
+            setProposalsData(prRes.value);
+          } else {
+            onErr(prRes.reason);
+          }
+        });
       } finally {
         if (!opts?.silent) setFeedRefreshing(false);
       }
@@ -802,12 +815,15 @@ export function App() {
     [workspace, loadWorkspace, showToast],
   );
 
-  const openEditTask = (task: TaskOverviewItem) => {
-    setEditingTask(task);
-    setModalMode("task");
-    setModalDate(task.due_at ? task.due_at.slice(0, 10) : selectedDate);
-    setModalOpen(true);
-  };
+  const openEditTask = useCallback(
+    (task: TaskOverviewItem) => {
+      setEditingTask(task);
+      setModalMode("task");
+      setModalDate(task.due_at ? task.due_at.slice(0, 10) : selectedDate);
+      setModalOpen(true);
+    },
+    [selectedDate],
+  );
 
   const handleLogout = async () => {
     try {
@@ -846,43 +862,36 @@ export function App() {
         aria-label="แจ้งเตือน StudyOS"
       />
 
-      {publicShareToken ? (
-        <Suspense
-          fallback={
-            <div className="relative z-10 flex min-h-screen items-center justify-center">
-              <div className="mac-card px-5 py-3 text-sm font-semibold">
-                กำลังเปิดคลังรายวิชา…
-              </div>
-            </div>
-          }
-        >
-          <PublicCourseSharePage
-            token={publicShareToken}
-            isDark={isDark}
-            onToggleTheme={toggleTheme}
-            onToast={showToast}
-          />
-        </Suspense>
-      ) : !authChecked ? (
+      {!authChecked ? (
         <div className="relative z-10 flex min-h-screen items-center justify-center">
           <div className="mac-card px-5 py-3 text-sm font-semibold">
             กำลังเชื่อมต่อ StudyOS…
           </div>
         </div>
       ) : !authenticated ? (
-        <LoginScreen
-          todayLabel={today}
-          isDark={isDark}
-          googleLoginEnabled={googleLoginEnabled}
-          onToggleTheme={toggleTheme}
-          onAuthenticated={() => {
-            setAuthenticated(true);
-            if (window.location.pathname === "/login") {
-              window.history.replaceState({}, "", "/");
-              setActiveTab("overview");
-            }
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="relative z-10 flex min-h-screen items-center justify-center">
+              <div className="mac-card px-5 py-3 text-sm font-semibold">
+                กำลังเปิดหน้าเข้าสู่ระบบ…
+              </div>
+            </div>
+          }
+        >
+          <LoginScreen
+            todayLabel={today}
+            isDark={isDark}
+            googleLoginEnabled={googleLoginEnabled}
+            onToggleTheme={toggleTheme}
+            onAuthenticated={() => {
+              setAuthenticated(true);
+              if (window.location.pathname === "/login") {
+                window.history.replaceState({}, "", "/");
+                setActiveTab("overview");
+              }
+            }}
+          />
+        </Suspense>
       ) : (
         <>
           {/* Main Liquid Glass Window (Full-screen edge-to-edge, auto-responsive: PC >=1024px, iPad 768–1023px, Mobile <768px) */}
@@ -1262,6 +1271,8 @@ export function App() {
                       sidebarNavRefs.current.tasks = el;
                     }}
                     type="button"
+                    onMouseEnter={() => preloadTab("tasks")}
+                    onFocus={() => preloadTab("tasks")}
                     onClick={() => switchTab("tasks")}
                     className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "tasks" ? "active" : ""
@@ -1298,6 +1309,8 @@ export function App() {
                       sidebarNavRefs.current.courses = el;
                     }}
                     type="button"
+                    onMouseEnter={() => preloadTab("courses")}
+                    onFocus={() => preloadTab("courses")}
                     onClick={() => switchTab("courses")}
                     className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "courses" ? "active" : ""
@@ -1331,6 +1344,8 @@ export function App() {
                       sidebarNavRefs.current.proposals = el;
                     }}
                     type="button"
+                    onMouseEnter={() => preloadTab("proposals")}
+                    onFocus={() => preloadTab("proposals")}
                     onClick={() => switchTab("proposals")}
                     className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "proposals" ? "active" : ""
@@ -1407,6 +1422,8 @@ export function App() {
               >
                 <button
                   type="button"
+                  onMouseEnter={() => preloadTab("settings")}
+                  onFocus={() => preloadTab("settings")}
                   onClick={() => switchTab("settings")}
                   className={`nav-item sidebar-tip-anchor relative flex h-10 w-full items-center text-[13px] ${
                     activeTab === "settings" ? "active" : ""
@@ -1524,30 +1541,39 @@ export function App() {
                   onToast={showToast}
                 />
               ) : activeTab === "tasks" ? (
-                <TasksTab
-                  data={tasksData}
-                  activeCourseFilter={courseFilter}
-                  onChangeCourseFilter={setCourseFilter}
-                  onEditTask={openEditTask}
-                  onRefresh={loadAll}
-                  onToast={showToast}
-                />
+                <Suspense
+                  fallback={<div className="mac-card h-56 animate-pulse p-6" />}
+                >
+                  <TasksTab
+                    data={tasksData}
+                    activeCourseFilter={courseFilter}
+                    onChangeCourseFilter={setCourseFilter}
+                    onEditTask={openEditTask}
+                    onRefresh={loadAll}
+                    onToast={showToast}
+                  />
+                </Suspense>
               ) : activeTab === "courses" ? (
-                <CoursesTab
-                  data={coursesData}
-                  onFilterTasksByCourse={(code) => {
-                    setCourseFilter(code);
-                    switchTab("tasks");
-                  }}
-                  onRefresh={loadAll}
-                  onToast={showToast}
-                />
+                <Suspense
+                  fallback={<div className="mac-card h-56 animate-pulse p-6" />}
+                >
+                  <CoursesTab
+                    data={coursesData}
+                    onFilterTasksByCourse={handleFilterTasksByCourse}
+                    onRefresh={loadAll}
+                    onToast={showToast}
+                  />
+                </Suspense>
               ) : activeTab === "proposals" ? (
-                <ProposalsTab
-                  data={proposalsData}
-                  onRefresh={loadAll}
-                  onToast={showToast}
-                />
+                <Suspense
+                  fallback={<div className="mac-card h-44 animate-pulse p-6" />}
+                >
+                  <ProposalsTab
+                    data={proposalsData}
+                    onRefresh={loadAll}
+                    onToast={showToast}
+                  />
+                </Suspense>
               ) : (
                 <Suspense
                   fallback={
@@ -1661,29 +1687,31 @@ export function App() {
             </div>
           </div>
 
-          {/* Gmail-style Liquid Glass Message Reader (mounted only when open) */}
+          {/* Gmail-style Liquid Glass Message Reader (lazily loaded & mounted only when open) */}
           {activeMessageId ? (
-            <MessageReaderModal
-              items={readerItems.length > 0 ? readerItems : feedItems}
-              activeId={activeMessageId}
-              busy={readerBusy}
-              resources={coursesData?.resources ?? []}
-              courses={coursesList}
-              onSelectId={handleSelectReaderId}
-              onClose={() => setActiveMessageId(null)}
-              onMarkUnread={handleReaderMarkUnread}
-              onToggleStar={handleReaderToggleStar}
-              onArchive={handleReaderArchive}
-              onJumpToDate={jumpToDateFromFeed}
-              onSwitchTab={switchTab}
-              onFilterTasksByCourse={(code) => {
-                setCourseFilter(code);
-                switchTab("tasks");
-                showToast(`กรองงานวิชา ${code}`);
-              }}
-              onCustomizeBot={handleCustomizeBot}
-              onToast={showToast}
-            />
+            <Suspense fallback={null}>
+              <MessageReaderModal
+                items={readerItems.length > 0 ? readerItems : feedItems}
+                activeId={activeMessageId}
+                busy={readerBusy}
+                resources={coursesData?.resources ?? []}
+                courses={coursesList}
+                onSelectId={handleSelectReaderId}
+                onClose={() => setActiveMessageId(null)}
+                onMarkUnread={handleReaderMarkUnread}
+                onToggleStar={handleReaderToggleStar}
+                onArchive={handleReaderArchive}
+                onJumpToDate={jumpToDateFromFeed}
+                onSwitchTab={switchTab}
+                onFilterTasksByCourse={(code) => {
+                  setCourseFilter(code);
+                  switchTab("tasks");
+                  showToast(`กรองงานวิชา ${code}`);
+                }}
+                onCustomizeBot={handleCustomizeBot}
+                onToast={showToast}
+              />
+            </Suspense>
           ) : null}
 
           {/* Agent Creator Studio Modal (replaces legacy BotCustomizerModal; backed by D1 study_agents) */}
@@ -1738,26 +1766,28 @@ export function App() {
             </Suspense>
           ) : null}
 
-          {/* Unified Liquid Glass Modal (mounted only when open; outside .mac-window for reliable iOS fixed centering) */}
+          {/* Unified Liquid Glass Modal (lazily loaded & mounted only when open) */}
           {modalOpen ? (
-            <QuickAddModal
-              open={modalOpen}
-              initialMode={modalMode}
-              initialDate={modalDate}
-              initialTaskType={modalTaskType}
-              today={today}
-              courses={coursesList}
-              editingTask={editingTask}
-              onClose={() => {
-                setModalOpen(false);
-                setEditingTask(null);
-              }}
-              onSaved={async (createdDate, msg) => {
-                jumpToDate(createdDate, msg);
-                await loadAll();
-              }}
-              onError={showToast}
-            />
+            <Suspense fallback={null}>
+              <QuickAddModal
+                open={modalOpen}
+                initialMode={modalMode}
+                initialDate={modalDate}
+                initialTaskType={modalTaskType}
+                today={today}
+                courses={coursesList}
+                editingTask={editingTask}
+                onClose={() => {
+                  setModalOpen(false);
+                  setEditingTask(null);
+                }}
+                onSaved={async (createdDate, msg) => {
+                  jumpToDate(createdDate, msg);
+                  await loadAll();
+                }}
+                onError={showToast}
+              />
+            </Suspense>
           ) : null}
         </>
       )}

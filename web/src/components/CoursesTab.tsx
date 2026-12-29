@@ -6,7 +6,7 @@ import {
   RiShareForwardLine,
   RiSparkling2Line,
 } from "@remixicon/react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { AttachmentCard } from "@/components/AttachmentCard";
 import { Chip } from "@/components/base/badges/chip";
@@ -33,6 +33,7 @@ import type {
   CoursesResponse,
   ProjectStatus,
   ResourceKind,
+  ResourceRow,
 } from "@/lib/types";
 
 interface CoursesTabProps {
@@ -42,7 +43,7 @@ interface CoursesTabProps {
   onToast: (msg: string, status?: "success" | "error" | "info") => void;
 }
 
-export function CoursesTab({
+export const CoursesTab = memo(function CoursesTab({
   data,
   onFilterTasksByCourse,
   onRefresh,
@@ -92,6 +93,36 @@ export function CoursesTab({
   const allSessions = data?.sessions ?? [];
   const allTasks = data?.tasks ?? [];
 
+  const { resourcesByCourse, resourcesByProject, generalResources, geminiOrganizedCount } =
+    useMemo(() => {
+      const byCourse = new Map<string, ResourceRow[]>();
+      const byProject = new Map<string, ResourceRow[]>();
+      const general: ResourceRow[] = [];
+      let geminiCount = 0;
+      for (const r of allResources) {
+        if (r.organized_by === "gemini_mcp" || r.drive_file_id) {
+          geminiCount += 1;
+        }
+        if (r.course_code) {
+          const list = byCourse.get(r.course_code);
+          if (list) list.push(r);
+          else byCourse.set(r.course_code, [r]);
+        } else if (r.project_id) {
+          const list = byProject.get(r.project_id);
+          if (list) list.push(r);
+          else byProject.set(r.project_id, [r]);
+        } else {
+          general.push(r);
+        }
+      }
+      return {
+        resourcesByCourse: byCourse,
+        resourcesByProject: byProject,
+        generalResources: general,
+        geminiOrganizedCount: geminiCount,
+      };
+    }, [allResources]);
+
   const shareByCourse = useMemo(() => {
     const map = new Map<string, CourseShareDto>();
     for (const s of data?.course_shares ?? []) {
@@ -112,10 +143,8 @@ export function CoursesTab({
 
   const activeCourseResources = useMemo(
     () =>
-      activeCourse
-        ? allResources.filter((r) => r.course_code === activeCourse.code)
-        : [],
-    [allResources, activeCourse],
+      activeCourse ? (resourcesByCourse.get(activeCourse.code) ?? []) : [],
+    [resourcesByCourse, activeCourse],
   );
 
   const activeCourseSessions = useMemo(
@@ -139,12 +168,6 @@ export function CoursesTab({
   }
 
   const termLabel = data.courses[0]?.term ?? "2/2569";
-  const generalResources = allResources.filter(
-    (r) => !r.course_code && !r.project_id,
-  );
-  const geminiOrganizedCount = allResources.filter(
-    (r) => r.organized_by === "gemini_mcp" || r.drive_file_id,
-  ).length;
 
   const openFolder = (code: string) => {
     if (selectedFolderCode === code) {
@@ -358,9 +381,7 @@ export function CoursesTab({
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {data.courses.map((c) => {
-              const courseRes = allResources.filter(
-                (r) => r.course_code === c.code,
-              );
+              const courseRes = resourcesByCourse.get(c.code) ?? [];
               const isSelected = selectedFolderCode === c.code;
               return (
                 <CourseFolderCard
@@ -524,9 +545,7 @@ export function CoursesTab({
         <div id="coursesGrid" className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {data.courses.map((c) => {
             const color = courseAccentColor(c.code);
-            const courseRes = allResources.filter(
-              (r) => r.course_code === c.code,
-            );
+            const courseRes = resourcesByCourse.get(c.code) ?? [];
             const driveFilesCount = courseRes.filter(
               (r) => r.drive_file_id,
             ).length;
@@ -749,7 +768,7 @@ export function CoursesTab({
 
         <div id="projectsGrid" className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {data.projects.map((p) => {
-            const projRes = allResources.filter((r) => r.project_id === p.id);
+            const projRes = resourcesByProject.get(p.id) ?? [];
             return (
               <div
                 key={p.id}
@@ -1099,4 +1118,4 @@ export function CoursesTab({
       ) : null}
     </div>
   );
-}
+});

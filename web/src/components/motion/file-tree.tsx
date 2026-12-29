@@ -14,6 +14,7 @@ import {
   Children,
   createContext,
   isValidElement,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -462,7 +463,13 @@ export function FileTree({
   );
 }
 
-function IndentGuides({ depth, indent }: { depth: number; indent: number }) {
+const IndentGuides = memo(function IndentGuides({
+  depth,
+  indent,
+}: {
+  depth: number;
+  indent: number;
+}) {
   if (depth <= 0) return null;
   return (
     <>
@@ -479,7 +486,7 @@ function IndentGuides({ depth, indent }: { depth: number; indent: number }) {
       ))}
     </>
   );
-}
+});
 
 export function FileTreeFolder({
   value,
@@ -536,9 +543,10 @@ export function FileTreeFolder({
         >
           <IndentGuides depth={level.depth} indent={ctx.indent} />
 
-          {/* Gliding shared selection pill (no initial/exit per better-motion) */}
+          {/* Gliding shared selection pill (layout="position" avoids text/radius stretch) */}
           {isSelected ? (
             <motion.span
+              layout="position"
               layoutId={`file-tree-active-${ctx.treeId}`}
               transition={ROW_SPRING}
               aria-hidden="true"
@@ -740,6 +748,7 @@ export function FileTreeFile({
           {/* Gliding shared selection pill */}
           {isSelected ? (
             <motion.span
+              layout="position"
               layoutId={`file-tree-active-${ctx.treeId}`}
               transition={ROW_SPRING}
               aria-hidden="true"

@@ -252,7 +252,7 @@ export const OverviewTab = memo(function OverviewTab({
             }}
           >
             <div
-              className="h-full rounded-full transition-all duration-500"
+              className="h-full rounded-full transition-[width] duration-500 ease-out"
               style={{
                 width: `${Math.max(stats.completion_pct, stats.total > 0 ? 3 : 0)}%`,
                 background:

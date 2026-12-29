@@ -1092,7 +1092,7 @@ export function StudySettingsModal({
                             updateUserPreferences({ accent: preset.id });
                             onToast(`เปลี่ยนสีเน้นเป็น ${preset.label} แล้ว`, "success");
                           }}
-                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-all"
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors"
                           style={{
                             background: active ? "var(--bg-card)" : "transparent",
                             border: active
