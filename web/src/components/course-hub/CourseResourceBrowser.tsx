@@ -115,10 +115,12 @@ function buildCategoryTreeGroups(
     }
 
     const subEntries = Array.from(subMap.entries());
-    // Nest subfolders whenever there are multiple subfolders OR a named subfolder holding >= 3 files
+    // Nest subfolders only when at least one subfolder holds >= 2 files
+    // (avoids redundant 1-file wrapper folders like Syllabus having 1 PDF + 1 LMS)
+    const hasMultiFileSubfolder = subEntries.some(([, list]) => list.length >= 2);
     const shouldNest =
-      subEntries.length >= 2 ||
-      (subEntries.length === 1 && subEntries[0][1].length >= 3);
+      hasMultiFileSubfolder &&
+      (subEntries.length >= 2 || items.length >= 3);
 
     if (!shouldNest) {
       return {
@@ -460,7 +462,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Left Pane: Animated Spring File Tree */}
           <div
-            className="flex flex-col overflow-hidden rounded-2xl lg:col-span-5 xl:col-span-5"
+            className="flex flex-col overflow-hidden rounded-2xl lg:col-span-5 xl:col-span-4"
             style={{
               background: "var(--bg-inset)",
               border: "1px solid var(--border-outer)",
@@ -498,7 +500,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
               </button>
             </div>
 
-            <div className="no-scrollbar max-h-[460px] overflow-y-auto p-2">
+            <div className="no-scrollbar max-h-[min(620px,calc(100dvh-280px))] min-h-[340px] overflow-y-auto p-2">
               <FileTree
                 value={selectedNodeId}
                 onValueChange={setSelectedNodeId}
@@ -566,7 +568,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
 
           {/* Right Pane: Selected File / Folder Inspector Preview */}
           <div
-            className="flex flex-col justify-between rounded-2xl p-5 lg:col-span-7 xl:col-span-7"
+            className="flex flex-col justify-between rounded-2xl p-5 lg:col-span-7 xl:col-span-8"
             style={{
               background: "var(--bg-inset)",
               border: "1px solid var(--border-outer)",

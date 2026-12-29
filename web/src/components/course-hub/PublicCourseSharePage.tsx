@@ -126,16 +126,25 @@ export function PublicCourseSharePage({
   );
 
   return (
-    <div className="relative z-10 flex min-h-dvh flex-col">
-      {/* Minimal macOS Liquid Glass Top Bar */}
+    <div
+      className="mac-window relative z-10 flex min-h-dvh w-full flex-col"
+      style={
+        data
+          ? {
+              borderTop: `2px solid ${courseAccentColor(data.course.code)}`,
+            }
+          : undefined
+      }
+    >
+      {/* Full-Width macOS Liquid Glass Top Bar */}
       <header
-        className="sticky top-0 z-30 border-b backdrop-blur-xl"
+        className="sticky top-0 z-30 w-full border-b backdrop-blur-md"
         style={{
-          background: "var(--bg-surface-strong, var(--bg-surface))",
+          background: "var(--tabbar-bg)",
           borderColor: "var(--border-outer)",
         }}
       >
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 md:px-6">
+        <div className="flex w-full items-center justify-between gap-3 px-4 py-3 md:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2.5">
             <StudyOsLogo size={32} className="shrink-0" />
             <div className="min-w-0">
@@ -207,15 +216,15 @@ export function PublicCourseSharePage({
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 md:px-6 md:py-8">
+      {/* Full-Screen Edge-to-Edge Main Workspace */}
+      <main className="flex w-full flex-1 flex-col px-4 py-5 md:px-6 lg:px-8">
         {loading ? (
           <div className="space-y-4">
-            <div className="mac-card h-44 animate-pulse p-6" />
-            <div className="mac-card h-72 animate-pulse p-6" />
+            <div className="mac-card h-36 animate-pulse p-6" />
+            <div className="mac-card h-96 animate-pulse p-6" />
           </div>
         ) : errorMsg || !data ? (
-          <div className="mx-auto mt-12 max-w-md">
+          <div className="m-auto w-full max-w-md py-12">
             <div className="mac-card space-y-4 p-7 text-center">
               <div
                 className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl"
@@ -250,13 +259,7 @@ export function PublicCourseSharePage({
             </div>
           </div>
         ) : (
-          <div
-            className="mac-card space-y-5 p-5 md:p-6"
-            style={{
-              borderTopWidth: "3px",
-              borderTopColor: courseAccentColor(data.course.code),
-            }}
-          >
+          <div className="flex w-full flex-1 flex-col space-y-5">
             <CourseHeroHeader
               course={data.course}
               resourceCount={data.resources.length}
@@ -281,32 +284,37 @@ export function PublicCourseSharePage({
               />
             </div>
 
-            {activeTab === "files" && data.share.show_resources ? (
-              <CourseResourceBrowser
-                resources={data.resources}
-                readOnly
-                onToast={onToast}
-              />
-            ) : null}
+            <div className="flex-1">
+              {activeTab === "files" && data.share.show_resources ? (
+                <CourseResourceBrowser
+                  resources={data.resources}
+                  readOnly
+                  onToast={onToast}
+                />
+              ) : null}
 
-            {activeTab === "sessions" && data.share.show_sessions ? (
-              <CourseSessionsTimeline
-                sessions={data.sessions}
-                today={data.today}
-              />
-            ) : null}
+              {activeTab === "sessions" && data.share.show_sessions ? (
+                <CourseSessionsTimeline
+                  sessions={data.sessions}
+                  today={data.today}
+                />
+              ) : null}
 
-            {activeTab === "tasks" && data.share.show_tasks ? (
-              <CourseTasksBoard tasks={data.tasks} readOnly />
-            ) : null}
+              {activeTab === "tasks" && data.share.show_tasks ? (
+                <CourseTasksBoard tasks={data.tasks} readOnly />
+              ) : null}
+            </div>
           </div>
         )}
       </main>
 
-      {/* Subtle Footer */}
+      {/* Full-Width Subtle Footer */}
       <footer
-        className="mx-auto w-full max-w-5xl px-4 pb-8 text-center text-[11px] md:px-6"
-        style={{ color: "var(--text-tertiary)" }}
+        className="w-full border-t px-4 py-3 text-center text-[11px] md:px-6 lg:px-8"
+        style={{
+          borderColor: "var(--border-outer)",
+          color: "var(--text-tertiary)",
+        }}
       >
         StudyOS Public Course Hub · แชร์แบบอ่านอย่างเดียว (ซ่อนโน้ตในเครื่องและเตือนส่วนตัวอัตโนมัติ)
         {data?.share.updated_at
