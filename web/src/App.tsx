@@ -868,7 +868,7 @@ export function App() {
                 </div>
 
                 {/* Brand (icon stays pixel-locked at 0px horizontal drift on collapse) */}
-                <div className="mb-5 flex items-center gap-3 overflow-hidden px-1">
+                <div className="mb-5 flex items-center gap-3 px-1">
                   <div
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white shadow-lg"
                     style={{
@@ -883,15 +883,17 @@ export function App() {
                       className="h-5 w-5"
                     />
                   </div>
-                  <div className="sidebar-label min-w-0 whitespace-nowrap">
-                    <div className="text-[15px] leading-tight font-semibold tracking-tight">
-                      StudyOS
-                    </div>
-                    <div
-                      className="mt-0.5 text-[11px]"
-                      style={{ color: "var(--text-tertiary)" }}
-                    >
-                      Bangkok (+07) · {today}
+                  <div className="min-w-0 flex-1 overflow-hidden">
+                    <div className="sidebar-label whitespace-nowrap">
+                      <div className="text-[15px] leading-tight font-semibold tracking-tight">
+                        StudyOS
+                      </div>
+                      <div
+                        className="mt-0.5 text-[11px]"
+                        style={{ color: "var(--text-tertiary)" }}
+                      >
+                        Bangkok (+07) · {today}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -925,7 +927,7 @@ export function App() {
                       <HugeiconsIcon icon={Home03Icon} className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1 overflow-hidden">
-                      <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                      <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
                         <span>ภาพรวม</span>
                       </span>
                     </span>
@@ -952,7 +954,7 @@ export function App() {
                       />
                     </span>
                     <span className="min-w-0 flex-1 overflow-hidden">
-                      <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                      <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
                         <span>งานและเตือน</span>
                         <span
                           className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
@@ -985,7 +987,7 @@ export function App() {
                       <HugeiconsIcon icon={BookOpen01Icon} className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1 overflow-hidden">
-                      <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                      <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
                         <span>วิชาและโปรเจกต์</span>
                         <span
                           className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
@@ -1030,7 +1032,7 @@ export function App() {
                       </span>
                     </span>
                     <span className="min-w-0 flex-1 overflow-hidden">
-                      <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                      <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
                         <span>อนุมัติ</span>
                         <span
                           className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
@@ -1106,7 +1108,7 @@ export function App() {
                     ) : null}
                   </span>
                   <span className="min-w-0 flex-1 overflow-hidden">
-                    <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                    <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
                       <span>ตั้งค่า</span>
                       {mobilePush.subscribed ? (
                         <span
