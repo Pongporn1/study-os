@@ -91,7 +91,8 @@ export class GoogleDriveFetchClient implements DriveApiClient {
     this.clientId = config.clientId;
     this.clientSecret = config.clientSecret;
     this.refreshToken = config.refreshToken;
-    this.fetchFn = config.fetchFn ?? fetch;
+    const rawFetch = config.fetchFn ?? globalThis.fetch;
+    this.fetchFn = (input, init) => rawFetch(input, init);
   }
 
   private async getAccessToken(): Promise<string> {
@@ -267,7 +268,8 @@ export async function checkDriveUpdates(
   const now = deps.now ?? new Date();
   const checkedAt = formatBangkokIso(now);
   const env = deps.env ?? process.env;
-  const fetchFn = deps.fetchFn ?? fetch;
+  const fetchFn: typeof fetch =
+    deps.fetchFn ?? ((input, init) => globalThis.fetch(input, init));
 
   const watchedFolders = input.course_code
     ? await db

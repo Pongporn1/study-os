@@ -98,7 +98,8 @@ export class GoogleCalendarFetchClient implements CalendarApiClient {
     this.clientId = config.clientId;
     this.clientSecret = config.clientSecret;
     this.refreshToken = config.refreshToken;
-    this.fetchFn = config.fetchFn ?? fetch;
+    const rawFetch = config.fetchFn ?? globalThis.fetch;
+    this.fetchFn = (input, init) => rawFetch(input, init);
   }
 
   private async getAccessToken(): Promise<string> {
