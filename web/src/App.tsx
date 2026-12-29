@@ -701,15 +701,6 @@ export function App() {
                     <span className="h-3 w-3 rounded-full bg-[#febc2e] shadow-inner" />
                     <span className="h-3 w-3 rounded-full bg-[#28c840] shadow-inner" />
                   </div>
-                  <span
-                    className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                    style={{
-                      background: "var(--accent-soft)",
-                      color: "var(--accent)",
-                    }}
-                  >
-                    Liquid Glass
-                  </span>
                   <button
                     id="closeMobileMenuBtn"
                     type="button"
@@ -850,12 +841,7 @@ export function App() {
                   onOpenMessage={handleOpenFeedMessage}
                   onMarkAllRead={handleMarkAllFeedRead}
                   onJumpToDate={jumpToDateFromFeed}
-                  onOpenAddReminder={() => {
-                    setMobileMenuOpen(false);
-                    openModal("task", today, "reminder");
-                  }}
                   onCustomizeBot={(src) => setCustomizingBotSource(src)}
-                  onToast={showToast}
                 />
               </div>
 
@@ -905,9 +891,7 @@ export function App() {
                 onOpenMessage={handleOpenFeedMessage}
                 onMarkAllRead={handleMarkAllFeedRead}
                 onJumpToDate={jumpToDateFromFeed}
-                onOpenAddReminder={() => openModal("task", today, "reminder")}
                 onCustomizeBot={(src) => setCustomizingBotSource(src)}
-                onToast={showToast}
               />
 
               {/* Page Header (on mobile Overview, omit duplicate title so Calendar sits immediately below Gemini Feed) */}

@@ -1,12 +1,5 @@
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  Calendar03Icon,
-  Cancel01Icon,
-  PencilEdit02Icon,
-  RefreshIcon,
-  SentIcon,
-  SparklesIcon,
-} from "@hugeicons/core-free-icons";
+import { PencilEdit02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -14,7 +7,6 @@ import {
   useBotRoster,
 } from "@/components/AgentBotAvatar";
 import { NotificationBadge } from "@/components/NotificationBadge";
-import { studyApi } from "@/lib/api";
 import {
   courseAccentColor,
   formatRelativeThaiTime,
@@ -52,9 +44,7 @@ interface AgentFeedProps {
   onOpenMessage: (item: AgentFeedItem, visibleList: AgentFeedItem[]) => void;
   onMarkAllRead: () => Promise<void> | void;
   onJumpToDate: (iso: string, msg?: string) => void;
-  onOpenAddReminder: () => void;
   onCustomizeBot: (source: AgentAlertSource) => void;
-  onToast: (message: string) => void;
 }
 
 export function AgentFeed({
@@ -67,16 +57,10 @@ export function AgentFeed({
   onOpenMessage,
   onMarkAllRead,
   onJumpToDate,
-  onOpenAddReminder,
   onCustomizeBot,
-  onToast,
 }: AgentFeedProps) {
   const { roster } = useBotRoster();
   const [filter, setFilter] = useState<FeedFilter>("all");
-  const [composerOpen, setComposerOpen] = useState(false);
-  const [quickTitle, setQuickTitle] = useState("");
-  const [quickMessage, setQuickMessage] = useState("");
-  const [sendingNote, setSendingNote] = useState(false);
 
   const [newIds, setNewIds] = useState<Record<string, boolean>>({});
   const seenIdsRef = useRef<Set<string> | null>(null);
@@ -105,31 +89,6 @@ export function AgentFeed({
     }
     return items.filter((a) => a.source === filter);
   }, [items, filter]);
-
-  const handleSendQuickPin = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const body = quickMessage.trim();
-    if (!body || sendingNote) return;
-    setSendingNote(true);
-    try {
-      await studyApi.sendCustomAlert({
-        title: quickTitle.trim() || "Gemini แจ้งเตือน",
-        message: body,
-        channel: "all",
-        dry_run: false,
-      });
-      setQuickTitle("");
-      setQuickMessage("");
-      setComposerOpen(false);
-      setFilter("all");
-      onToast("ส่งแจ้งเตือนเข้า Gemini Feed แล้ว");
-      await onRefresh();
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : "บันทึกแจ้งเตือนไม่สำเร็จ");
-    } finally {
-      setSendingNote(false);
-    }
-  };
 
   const renderCard = (item: AgentFeedItem, extraClass: string) => {
     const st = SOURCE_STYLE[item.source] ?? SOURCE_STYLE.mcp;
@@ -234,13 +193,13 @@ export function AgentFeed({
                 size={24}
                 interactive={true}
                 state={
-                  refreshing || sendingNote
+                  refreshing
                     ? "working"
                     : unreadCount > 0
                       ? "default"
                       : "sleeping"
                 }
-                whirl={refreshing || sendingNote ? 1 : 0}
+                whirl={refreshing ? 1 : 0}
                 seedKey="header-strip-bot"
               />
               <NotificationBadge count={unreadCount} max={9} tone="danger" tight />
@@ -284,20 +243,6 @@ export function AgentFeed({
 
             <button
               type="button"
-              onClick={() => setComposerOpen((v) => !v)}
-              className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[10px] font-semibold"
-              title="ส่งแจ้งเตือนเข้า Gemini Feed"
-            >
-              <HugeiconsIcon
-                icon={composerOpen ? Cancel01Icon : SparklesIcon}
-                className="h-3 w-3"
-                style={{ color: "var(--accent)" }}
-              />
-              <span>{composerOpen ? "ปิด" : "ส่งเตือน"}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => void onMarkAllRead()}
               className="mac-btn-glass flex h-6 w-6 items-center justify-center"
               title="อ่านทั้งหมด"
@@ -332,55 +277,6 @@ export function AgentFeed({
             </button>
           </div>
         </div>
-
-        {composerOpen ? (
-          <form
-            onSubmit={handleSendQuickPin}
-            className="mb-2.5 space-y-2 rounded-2xl p-3"
-            style={{
-              background: "var(--bg-card)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            <input
-              type="text"
-              value={quickTitle}
-              onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="หัวข้อ (ไม่ใส่ก็ได้)"
-              className="mac-input w-full px-3 py-1.5 text-xs"
-            />
-            <textarea
-              rows={2}
-              value={quickMessage}
-              onChange={(e) => setQuickMessage(e.target.value)}
-              placeholder="พิมพ์ข้อความเตือนลง Gemini Feed + มือถือ..."
-              className="mac-input w-full resize-none px-3 py-1.5 text-xs"
-              required
-            />
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setComposerOpen(false);
-                  onOpenAddReminder();
-                }}
-                className="mac-btn-glass flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <HugeiconsIcon icon={Calendar03Icon} className="h-3 w-3" />
-                <span>ตั้งเตือนมีเวลา</span>
-              </button>
-              <button
-                type="submit"
-                disabled={sendingNote || !quickMessage.trim()}
-                className="mac-btn-primary flex items-center gap-1 px-3 py-1 text-[11px] font-semibold"
-              >
-                <HugeiconsIcon icon={SentIcon} className="h-3 w-3" />
-                <span>{sendingNote ? "กำลังส่ง…" : "ส่ง"}</span>
-              </button>
-            </div>
-          </form>
-        ) : null}
 
         {filteredItems.length === 0 ? (
           <div
@@ -439,13 +335,13 @@ export function AgentFeed({
               size={26}
               interactive={true}
               state={
-                refreshing || sendingNote
+                refreshing
                   ? "working"
                   : unreadCount > 0
                     ? "default"
                     : "sleeping"
               }
-              whirl={refreshing || sendingNote ? 1 : 0}
+              whirl={refreshing ? 1 : 0}
               seedKey="header-sidebar-bot"
             />
             <NotificationBadge count={unreadCount} max={9} tone="danger" tight />
@@ -464,20 +360,6 @@ export function AgentFeed({
             aria-label="ปรับแต่งตัวละคร Bot"
           >
             <HugeiconsIcon icon={PencilEdit02Icon} className="h-3 w-3" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setComposerOpen((v) => !v)}
-            className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[10px] font-semibold"
-            title="ส่งแจ้งเตือน / ปักหมุดเข้า Gemini Feed"
-          >
-            <HugeiconsIcon
-              icon={composerOpen ? Cancel01Icon : SparklesIcon}
-              className="h-3 w-3"
-              style={{ color: "var(--accent)" }}
-            />
-            <span>{composerOpen ? "ปิด" : "ส่งเตือน"}</span>
           </button>
 
           <button
@@ -516,55 +398,6 @@ export function AgentFeed({
           </button>
         </div>
       </div>
-
-      {composerOpen ? (
-        <form
-          onSubmit={handleSendQuickPin}
-          className="mb-2.5 space-y-2 rounded-xl p-2.5"
-          style={{
-            background: "var(--bg-card)",
-            border: "1px solid var(--border-subtle)",
-          }}
-        >
-          <input
-            type="text"
-            value={quickTitle}
-            onChange={(e) => setQuickTitle(e.target.value)}
-            placeholder="หัวข้อ (ไม่ใส่ก็ได้)"
-            className="mac-input w-full px-2.5 py-1.5 text-[11.5px]"
-          />
-          <textarea
-            rows={2}
-            value={quickMessage}
-            onChange={(e) => setQuickMessage(e.target.value)}
-            placeholder="พิมพ์ข้อความเตือนลง Gemini Feed..."
-            className="mac-input w-full resize-none px-2.5 py-1.5 text-[11.5px]"
-            required
-          />
-          <div className="flex items-center justify-between gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setComposerOpen(false);
-                onOpenAddReminder();
-              }}
-              className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[10px] font-medium"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <HugeiconsIcon icon={Calendar03Icon} className="h-3 w-3" />
-              <span>ตั้งเตือนมีเวลา</span>
-            </button>
-            <button
-              type="submit"
-              disabled={sendingNote || !quickMessage.trim()}
-              className="mac-btn-primary flex items-center gap-1 px-2.5 py-1 text-[10.5px] font-semibold"
-            >
-              <HugeiconsIcon icon={SentIcon} className="h-3 w-3" />
-              <span>{sendingNote ? "กำลังส่ง…" : "บันทึก"}</span>
-            </button>
-          </div>
-        </form>
-      ) : null}
 
       <div
         id="agentFeedFilters"
