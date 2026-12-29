@@ -141,16 +141,9 @@ function buildDayEvents(
         ? `${s.start_time}–${s.end_time}`
         : s.start_time ?? "TBA";
 
-    let chipLabel = s.course_code;
-    if (s.status === "no_class") {
-      chipLabel = `งด ${s.course_code}`;
-    } else if (s.status === "exam") {
-      chipLabel = `สอบ ${s.course_code}`;
-    } else if (s.status === "self_study") {
-      chipLabel = `อ่าน ${s.course_code}`;
-    } else if (s.status === "makeup") {
-      chipLabel = `ชดเชย ${s.course_code}`;
-    }
+    // Keep chip text ultra-clean so course code + time never truncate awkwardly;
+    // chip color already distinguishes Exam (red), Class (blue), Off/No-class (muted).
+    const chipLabel = s.course_code;
 
     items.push({
       key: `s:${s.id}`,
@@ -166,7 +159,7 @@ function buildDayEvents(
       room: s.room,
       weightPct: null,
       notes: s.override_note,
-      done: false,
+      done: s.status === "no_class",
       isOverdue: false,
       sortOrder: category === "exam" ? 0 : category === "class" ? 1 : 3,
       session: s,
@@ -179,10 +172,28 @@ function buildDayEvents(
     const done = t.status === "done";
     const category: EventCategory = isExam ? "exam" : "task";
 
-    const chipLabel =
-      t.course_code && !t.title.includes(t.course_code)
-        ? `${t.course_code} ${t.title}`
-        : t.title;
+    // Deduplicate overlapping exam session + exam task for the same course on the same day,
+    // enriching the exam session with the task's weight & notes instead of showing 2 red chips.
+    if (isExam && t.course_code) {
+      const matchingExamSession = items.find(
+        (existing) =>
+          existing.kind === "session" &&
+          existing.category === "exam" &&
+          existing.courseCode === t.course_code,
+      );
+      if (matchingExamSession) {
+        if (t.weight_pct !== null) matchingExamSession.weightPct = t.weight_pct;
+        if (fullTask?.notes && !matchingExamSession.notes) {
+          matchingExamSession.notes = fullTask.notes;
+        }
+        if (t.title.length > matchingExamSession.title.length) {
+          matchingExamSession.title = t.title;
+        }
+        continue;
+      }
+    }
+
+    const chipLabel = t.course_code ?? t.title;
 
     items.push({
       key: `t:${t.id}`,
@@ -290,7 +301,9 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
   const [filter, setFilter] = useState<CalendarFilter>("all");
   const [popover, setPopover] = useState<PopoverState | null>(null);
   const [togglingTaskId, setTogglingTaskId] = useState<string | null>(null);
+  const [rowChipCap, setRowChipCap] = useState<number>(2);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const courseMap = useMemo(() => {
     const map = new Map<string, CourseListItem>();
@@ -412,6 +425,25 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
     setPopover(null);
   }, [calYear, calMonth]);
 
+  // Measure actual calendar row height so chips NEVER clip vertically at any viewport size
+  const weeksCount = Math.max(4, Math.ceil(calendarCells.length / 7));
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const h = el.clientHeight;
+      if (h <= 0) return;
+      const rowH = h / weeksCount;
+      // Exact cell budget: 8px padding + 18px header + 4px gap + N*19px chips + (N-1)*3px gaps
+      const next = rowH >= 96 ? 3 : rowH >= 70 ? 2 : 1;
+      setRowChipCap((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [weeksCount, expanded]);
+
   const handlePrevMonth = () => {
     if (calMonth === 0) onChangeMonth(calYear - 1, 11);
     else onChangeMonth(calYear, calMonth - 1);
@@ -491,8 +523,8 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
   const todayMonthShort = THAI_MONTHS_SHORT[(Number(todayParts[1]) || 1) - 1] ?? "";
   const todayDayNum = Number(todayParts[2]) || 1;
 
-  // Max chips before "+N อื่นๆ" (avoid silly "+1 อื่นๆ" taking the same space as 1 chip)
-  const softChipCap = expanded ? 3 : 2;
+  // Max chips dynamically measured from row height so no chip is ever sliced in half
+  const maxVisibleChips = expanded ? 3 : rowChipCap;
 
   const selectedDayEvents = useMemo(
     () => buildDayEvents(selectedDate, calendarDays[selectedDate], taskMap),
@@ -524,15 +556,15 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
           : "xl:col-span-8 xl:h-full xl:min-h-0 xl:p-3.5"
       }`}
     >
-      {/* Top Calendar Header (Mini Date Badge + Month Heading + Filters + Segmented Nav) */}
-      <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+      {/* Unified Single-Row Calendar Toolbar on PC (gives extra vertical space to week rows) */}
+      <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Mini Calendar Date Tile (click to jump to today) */}
           <button
             type="button"
             onClick={onJumpToToday}
             title="กลับไปวันนี้"
-            className="cal-mini-tile flex h-9 w-9 shrink-0 flex-col overflow-hidden rounded-xl text-center transition-transform active:scale-95"
+            className="cal-mini-tile flex h-8 w-8 shrink-0 flex-col overflow-hidden rounded-lg text-center transition-transform active:scale-95"
             style={{
               background: "var(--bg-card)",
               border: "1px solid var(--border-strong)",
@@ -540,44 +572,75 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             }}
           >
             <span
-              className="flex h-3.5 items-center justify-center text-[8.5px] font-bold tracking-wide text-white"
+              className="flex h-3 items-center justify-center text-[8px] font-bold tracking-wide text-white"
               style={{
                 background: "linear-gradient(180deg, #409cff 0%, #0a84ff 100%)",
               }}
             >
               {todayMonthShort}
             </span>
-            <span className="flex flex-1 items-center justify-center text-[13px] leading-none font-bold tabular-nums">
+            <span className="flex flex-1 items-center justify-center text-[12px] leading-none font-bold tabular-nums">
               {todayDayNum}
             </span>
           </button>
 
           <div>
-            <h2 className="text-[15px] leading-tight font-bold tracking-tight md:text-base">
-              {THAI_MONTHS_FULL[calMonth]} {calYear}
-            </h2>
-            <div
-              className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <span className="tabular-nums">{monthSummary.classes} คาบเรียน</span>
-              {monthSummary.exams > 0 ? (
-                <span
-                  className="font-semibold tabular-nums"
-                  style={{ color: "var(--danger)" }}
-                >
-                  · {monthSummary.exams} สอบ
-                </span>
-              ) : null}
-              {monthSummary.tasks > 0 ? (
-                <span
-                  className="font-medium tabular-nums"
-                  style={{ color: "var(--warning)" }}
-                >
-                  · {monthSummary.tasks} งานส่ง
-                </span>
-              ) : null}
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-[15px] leading-tight font-bold tracking-tight md:text-base">
+                {THAI_MONTHS_FULL[calMonth]} {calYear}
+              </h2>
+              <span
+                className="hidden text-[10.5px] sm:inline"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <span className="tabular-nums">{monthSummary.classes} คาบ</span>
+                {monthSummary.exams > 0 ? (
+                  <span
+                    className="font-semibold tabular-nums"
+                    style={{ color: "var(--danger)" }}
+                  >
+                    {" "}· {monthSummary.exams} สอบ
+                  </span>
+                ) : null}
+                {monthSummary.tasks > 0 ? (
+                  <span
+                    className="font-medium tabular-nums"
+                    style={{ color: "var(--warning)" }}
+                  >
+                    {" "}· {monthSummary.tasks} งาน
+                  </span>
+                ) : null}
+              </span>
             </div>
+          </div>
+
+          {/* Inline Filter Pills on Desktop */}
+          <div className="hidden items-center gap-0.5 xl:flex">
+            {(
+              [
+                { id: "all", label: "ทั้งหมด", dot: null },
+                { id: "class", label: "เรียน", dot: "#0a84ff" },
+                { id: "exam", label: "สอบ", dot: "#ff453a" },
+                { id: "task", label: "ส่งงาน", dot: "#f59e0b" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilter(f.id)}
+                className={`feed-filter-pill flex items-center gap-1 ${
+                  filter === f.id ? "active" : ""
+                }`}
+              >
+                {f.dot ? (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ background: f.dot }}
+                  />
+                ) : null}
+                <span>{f.label}</span>
+              </button>
+            ))}
           </div>
         </div>
 
@@ -594,7 +657,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             <button
               type="button"
               onClick={handlePrevMonth}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--bg-card)]"
+              className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--bg-card)]"
               aria-label="เดือนก่อนหน้า"
             >
               <HugeiconsIcon icon={ArrowLeft01Icon} className="h-3.5 w-3.5" />
@@ -602,14 +665,14 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             <button
               type="button"
               onClick={onJumpToToday}
-              className="h-7 cursor-pointer rounded-full px-2.5 text-xs font-semibold transition-colors hover:bg-[var(--bg-card)]"
+              className="h-6.5 cursor-pointer rounded-full px-2.5 text-[11.5px] font-semibold transition-colors hover:bg-[var(--bg-card)]"
             >
               วันนี้
             </button>
             <button
               type="button"
               onClick={handleNextMonth}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--bg-card)]"
+              className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--bg-card)]"
               aria-label="เดือนถัดไป"
             >
               <HugeiconsIcon icon={ArrowRight01Icon} className="h-3.5 w-3.5" />
@@ -620,11 +683,11 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
           <button
             type="button"
             onClick={onToggleExpanded}
-            className="mac-btn-glass hidden h-8 items-center gap-1.5 px-2.5 text-xs font-medium xl:inline-flex"
+            className="mac-btn-glass hidden h-7.5 items-center gap-1.5 px-2.5 text-[11.5px] font-medium xl:inline-flex"
             title={expanded ? "ย่อกลับคู่ตารางสอบ" : "ขยายปฏิทินเต็มความกว้าง"}
           >
             <svg
-              className="h-3.5 w-3.5"
+              className="h-3 w-3"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -655,7 +718,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
           <button
             type="button"
             onClick={() => onOpenAddSessionForDate(selectedDate)}
-            className="mac-btn-primary hidden h-8 items-center gap-1 px-3 text-xs font-semibold sm:inline-flex xl:hidden"
+            className="mac-btn-primary hidden h-7.5 items-center gap-1 px-3 text-xs font-semibold sm:inline-flex xl:hidden"
           >
             <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
             <span>เพิ่มคาบ</span>
@@ -663,8 +726,8 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
         </div>
       </div>
 
-      {/* Filter Pills + Color Legend Bar */}
-      <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
+      {/* Filter Pills Bar (Mobile & Tablet only — merged into top toolbar on PC xl:) */}
+      <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 xl:hidden">
         <div className="flex items-center gap-1">
           {(
             [
@@ -692,17 +755,6 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             </button>
           ))}
         </div>
-
-        <div
-          className="hidden items-center gap-3 text-[10.5px] sm:flex"
-          style={{ color: "var(--text-tertiary)" }}
-        >
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#8e8e93]" />
-            งด/อ่านเอง
-          </span>
-          <span>คลิกการ์ดเพื่อดูรายละเอียด</span>
-        </div>
       </div>
 
       {/* Board-style Hairline Month Grid (fills exact remaining PC viewport height) */}
@@ -723,7 +775,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
           {["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."].map((label, idx) => (
             <div
               key={label}
-              className="py-1.5"
+              className="py-1"
               style={idx >= 5 ? { opacity: 0.72 } : undefined}
             >
               {label}
@@ -733,6 +785,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
 
         {/* Month Grid Cells */}
         <div
+          ref={gridRef}
           className={`cal-board-grid grid grid-cols-7 ${
             expanded ? "" : "xl:min-h-0 xl:flex-1 xl:auto-rows-fr"
           }`}
@@ -742,9 +795,8 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             const isToday = iso === todayIso;
             const isSelected = iso === selectedDate;
 
-            const showAll = events.length <= softChipCap + 1;
-            const visibleEvents = showAll ? events : events.slice(0, softChipCap);
-            const overflowCount = showAll ? 0 : events.length - softChipCap;
+            const visibleEvents = events.slice(0, maxVisibleChips);
+            const overflowCount = Math.max(0, events.length - maxVisibleChips);
 
             return (
               <div
@@ -758,20 +810,20 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                     onSelectDate(iso);
                   }
                 }}
-                className={`cal-board-cell group relative flex flex-col overflow-hidden p-1 text-left outline-none md:p-1.5 ${
+                className={`cal-board-cell group relative flex flex-col overflow-hidden px-1.5 py-1 text-left outline-none ${
                   expanded
                     ? "md:min-h-[116px]"
-                    : "md:min-h-[96px] xl:min-h-0"
+                    : "md:min-h-[92px] xl:min-h-0"
                 } ${isOtherMonth ? "is-outside" : ""} ${
                   isWeekend ? "is-weekend" : ""
                 } ${isSelected ? "is-selected" : ""} ${
                   isToday ? "is-today" : ""
                 }`}
               >
-                {/* Cell Header: Date Number + Hover Quick Add */}
-                <div className="flex shrink-0 items-center justify-between gap-1">
+                {/* Cell Header: Date Number (left) + Overflow "+N" pill & Hover "+" (right) */}
+                <div className="flex h-[19px] shrink-0 items-center justify-between gap-1">
                   <span
-                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-semibold tabular-nums md:h-5.5 md:min-w-5.5 md:px-1.5 md:text-[11.5px] ${
+                    className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] leading-none font-semibold tabular-nums ${
                       isToday ? "cal-today-pill" : ""
                     }`}
                     style={
@@ -785,24 +837,43 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                       : day}
                   </span>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectDate(iso);
-                      onOpenAddSessionForDate(iso);
-                    }}
-                    title={`เพิ่มคาบวันที่ ${day} ${THAI_MONTHS_SHORT[monthIdx]}`}
-                    aria-label={`เพิ่มคาบวันที่ ${iso}`}
-                    className="hidden h-4 w-4 cursor-pointer items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-card-hover)] md:inline-flex"
-                    style={{ color: "var(--text-tertiary)" }}
-                  >
-                    <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
-                  </button>
+                  <div className="flex items-center gap-0.5">
+                    {overflowCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={(e) =>
+                          openDayOverflowPopover(iso, e.currentTarget, e)
+                        }
+                        title={`ดูทั้งหมด ${events.length} รายการ`}
+                        className="hidden h-[17px] cursor-pointer items-center rounded-full px-1.5 text-[9.5px] leading-none font-bold tabular-nums transition-colors hover:brightness-110 md:inline-flex"
+                        style={{
+                          background: "var(--accent-soft)",
+                          color: "var(--accent)",
+                        }}
+                      >
+                        +{overflowCount}
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectDate(iso);
+                        onOpenAddSessionForDate(iso);
+                      }}
+                      title={`เพิ่มคาบวันที่ ${day} ${THAI_MONTHS_SHORT[monthIdx]}`}
+                      aria-label={`เพิ่มคาบวันที่ ${iso}`}
+                      className="hidden h-4 w-4 cursor-pointer items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-card-hover)] md:inline-flex"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Desktop & iPad (>= 768px): Concise Readable Inline Event Chips */}
-                <div className="mt-0.5 hidden min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-hidden md:flex">
+                {/* Desktop & iPad (>= 768px): Exact-Height Un-Clipped Event Chips */}
+                <div className="mt-1 hidden min-h-0 min-w-0 flex-1 flex-col gap-[3px] overflow-hidden md:flex">
                   {visibleEvents.map((ev) => {
                     const style = CATEGORY_STYLE[ev.category];
                     const isPopoverTarget =
@@ -812,7 +883,8 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                         key={ev.key}
                         type="button"
                         onClick={(e) => openEventPopover(ev, e.currentTarget, e)}
-                        className={`cal-event-chip flex w-full min-w-0 items-center gap-1 rounded-[6px] px-1.5 py-[2px] text-left ${
+                        title={`${ev.statusLabel}: ${ev.title}${ev.timeLabel ? ` (${ev.timeLabel})` : ""}`}
+                        className={`cal-event-chip flex h-[19px] w-full shrink-0 min-w-0 items-center gap-1 rounded-[5px] px-1.5 text-left ${
                           ev.done ? "opacity-55" : ""
                         } ${isPopoverTarget ? "is-active" : ""}`}
                         style={{
@@ -826,33 +898,20 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                           style={{ background: style.dot }}
                         />
                         <span
-                          className={`min-w-0 flex-1 truncate text-[10.5px] leading-tight font-medium ${
+                          className={`min-w-0 flex-1 truncate text-[10px] leading-none font-semibold tabular-nums ${
                             ev.done ? "line-through" : ""
                           }`}
                         >
                           {ev.chipLabel}
                         </span>
                         {ev.timeLabel ? (
-                          <span className="hidden shrink-0 font-mono text-[9.5px] leading-none tabular-nums opacity-75 xl:inline">
+                          <span className="hidden shrink-0 font-mono text-[9px] leading-none tabular-nums opacity-75 xl:inline">
                             {ev.timeLabel}
                           </span>
                         ) : null}
                       </button>
                     );
                   })}
-
-                  {overflowCount > 0 ? (
-                    <button
-                      type="button"
-                      onClick={(e) =>
-                        openDayOverflowPopover(iso, e.currentTarget, e)
-                      }
-                      className="w-fit cursor-pointer rounded px-1 py-0.5 text-[9.5px] leading-none font-semibold transition-colors hover:bg-[var(--bg-card-hover)]"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      +{overflowCount} อื่นๆ
-                    </button>
-                  ) : null}
                 </div>
 
                 {/* Mobile (< 768px): Clean Compact Color Bars / Dots */}

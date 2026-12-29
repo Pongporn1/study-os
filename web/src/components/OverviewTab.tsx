@@ -146,9 +146,9 @@ export const OverviewTab = memo(function OverviewTab({
       }`}
     >
       {/* 3 KPI GlassCards (compact on PC so entire Overview fits 100vh without scrolling) */}
-      <div className="kpi-grid grid shrink-0 grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="kpi-grid grid shrink-0 grid-cols-1 gap-2.5 md:grid-cols-3">
         {/* KPI 1: Next Class */}
-        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-3">
+        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-2.5">
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
@@ -192,7 +192,7 @@ export const OverviewTab = memo(function OverviewTab({
         </div>
 
         {/* KPI 2: Urgent Tasks <= 72h */}
-        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-3">
+        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-2.5">
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
@@ -228,7 +228,7 @@ export const OverviewTab = memo(function OverviewTab({
         </div>
 
         {/* KPI 3: Task Progress */}
-        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-3">
+        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-2.5">
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
