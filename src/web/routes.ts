@@ -101,6 +101,11 @@ import {
   sanitizeNextPath,
 } from "./auth.js";
 import {
+  handleGoogleLoginCallback,
+  handleGoogleLoginStart,
+  isGoogleWebLoginConfigured,
+} from "./google-auth.js";
+import {
   renderCoursesHubPage,
   renderLoginPage,
   renderProposalsPage,
@@ -314,6 +319,7 @@ export interface WebRouterOptions {
   authToken: string;
   nowProvider?: () => Date;
   env?: Record<string, string | undefined>;
+  fetchFn?: typeof fetch;
   syncCalendarDeps?: Omit<SyncCalendarOptions, "dryRun" | "now">;
   driveCheckDeps?: Omit<CheckDriveUpdatesDeps, "now">;
 }
@@ -550,7 +556,33 @@ export async function handleWebRequest(
         authenticated: auth !== "none",
         today,
         timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
+        google_login_enabled: isGoogleWebLoginConfigured(options.env),
       });
+    }
+
+    if (pathname === "/api/auth/google/start") {
+      if (method !== "GET") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      return handleGoogleLoginStart(
+        request,
+        options.authToken,
+        options.env,
+        now,
+      );
+    }
+
+    if (pathname === "/api/auth/google/callback") {
+      if (method !== "GET") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      return handleGoogleLoginCallback(
+        request,
+        options.db,
+        options.authToken,
+        options.env,
+        { now, fetchFn: options.fetchFn },
+      );
     }
 
     if (pathname === "/api/auth/login") {

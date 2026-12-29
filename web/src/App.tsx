@@ -159,6 +159,7 @@ export function App() {
   );
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [googleLoginEnabled, setGoogleLoginEnabled] = useState(false);
   const [today, setToday] = useState("2026-12-28");
 
   const [activeTab, setActiveTab] = useState<DashboardTab>(() =>
@@ -393,6 +394,7 @@ export function App() {
           setModalDate(res.today);
         }
         setAuthenticated(res.authenticated);
+        setGoogleLoginEnabled(Boolean(res.google_login_enabled));
         setAuthChecked(true);
       })
       .catch(() => {
@@ -832,6 +834,7 @@ export function App() {
         <LoginScreen
           todayLabel={today}
           isDark={isDark}
+          googleLoginEnabled={googleLoginEnabled}
           onToggleTheme={toggleTheme}
           onAuthenticated={() => {
             setAuthenticated(true);

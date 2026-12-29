@@ -246,6 +246,7 @@ export interface AuthStatusResponse {
   authenticated: boolean;
   today: string;
   timezone: string;
+  google_login_enabled?: boolean;
 }
 
 export interface DashboardSyncTelemetry {

@@ -83,6 +83,9 @@ export interface WorkerEnv {
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_REFRESH_TOKEN?: string;
   GOOGLE_CALENDAR_ID?: string;
+  GOOGLE_WEB_CLIENT_ID?: string;
+  GOOGLE_WEB_CLIENT_SECRET?: string;
+  GOOGLE_ALLOWED_EMAILS?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
   DISCORD_WEBHOOK_URL?: string;
@@ -440,6 +443,7 @@ export function createWorkerHandler(deps: WorkerHandlerDeps = {}) {
           authToken,
           nowProvider: () => now,
           env: envRecord,
+          fetchFn: deps.fetchFn,
           syncCalendarDeps: deps.syncCalendarDeps,
           driveCheckDeps: deps.driveCheckDeps,
         });

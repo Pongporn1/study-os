@@ -6,27 +6,65 @@ import {
   Sun03Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { SocialButton } from "@/components/base/social-button/social-button";
 import { StudyOsLogo } from "@/components/StudyOsLogo";
 import { studyApi } from "@/lib/api";
 
 interface LoginScreenProps {
   todayLabel: string;
   isDark: boolean;
+  googleLoginEnabled?: boolean;
   onToggleTheme: () => void;
   onAuthenticated: () => void;
+}
+
+function resolveOAuthErrorMessage(params: URLSearchParams): string | null {
+  const err = params.get("error");
+  if (!err) return null;
+  const email = params.get("email");
+  switch (err) {
+    case "google_unauthorized":
+      return email
+        ? `บัญชี ${email} ยังไม่ได้รับสิทธิ์เข้าใช้ StudyOS (เพิ่มอีเมลในตั้งค่าทีมหรือ GOOGLE_ALLOWED_EMAILS)`
+        : "บัญชี Google นี้ยังไม่ได้รับสิทธิ์เข้าใช้ StudyOS";
+    case "google_denied":
+      return "ยกเลิกการเข้าสู่ระบบด้วย Google แล้ว";
+    case "google_state_invalid":
+      return "เซสชันการล็อกอิน Google หมดอายุ กรุณากดลองใหม่อีกครั้ง";
+    case "google_unverified_email":
+      return "อีเมล Google นี้ยังไม่ผ่านการยืนยัน";
+    case "google_not_configured":
+      return "ยังไม่ได้ตั้งค่า Google Web OAuth บนเซิร์ฟเวอร์";
+    default:
+      return "ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่หรือใช้ MCP_AUTH_TOKEN";
+  }
 }
 
 export function LoginScreen({
   todayLabel,
   isDark,
+  googleLoginEnabled = false,
   onToggleTheme,
   onAuthenticated,
 }: LoginScreenProps) {
   const [token, setToken] = useState("");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return resolveOAuthErrorMessage(new URLSearchParams(window.location.search));
+  });
   const [status, setStatus] = useState<"idle" | "saving" | "done">("idle");
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  // Clean ?error=... query params after reading so refreshing doesn't replay the banner
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("error")) {
+      window.history.replaceState({}, "", window.location.pathname || "/login");
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -49,6 +87,18 @@ export function LoginScreen({
         err instanceof Error ? err.message : "โทเค็นไม่ถูกต้อง กรุณาลองใหม่",
       );
     }
+  };
+
+  const handleGoogleSignIn = () => {
+    setErrorMsg(null);
+    setGoogleBusy(true);
+    const next =
+      window.location.pathname && window.location.pathname !== "/login"
+        ? window.location.pathname
+        : "/";
+    window.location.assign(
+      `/api/auth/google/start?next=${encodeURIComponent(next)}`,
+    );
   };
 
   return (
@@ -83,6 +133,49 @@ export function LoginScreen({
           </p>
         </div>
 
+        {errorMsg ? (
+          <p
+            className="mb-4 rounded-xl px-3.5 py-2.5 text-xs leading-relaxed font-medium"
+            style={{ background: "var(--danger-soft)", color: "var(--danger)" }}
+          >
+            {errorMsg}
+          </p>
+        ) : null}
+
+        {googleLoginEnabled ? (
+          <div className="mb-4 space-y-4">
+            <SocialButton
+              brand="google"
+              appearance="white"
+              size="medium"
+              fullWidth
+              disabled={googleBusy || status !== "idle"}
+              onClick={handleGoogleSignIn}
+            >
+              {googleBusy
+                ? "กำลังเชื่อมต่อไปยัง Google…"
+                : "เข้าสู่ระบบด้วย Google"}
+            </SocialButton>
+
+            <div className="flex items-center gap-3">
+              <span
+                className="h-px flex-1"
+                style={{ background: "var(--border-outer)" }}
+              />
+              <span
+                className="text-[11px] font-medium"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                หรือใช้ Token
+              </span>
+              <span
+                className="h-px flex-1"
+                style={{ background: "var(--border-outer)" }}
+              />
+            </div>
+          </div>
+        ) : null}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label
@@ -103,7 +196,7 @@ export function LoginScreen({
                 id="login-token"
                 type="password"
                 required
-                autoFocus
+                autoFocus={!googleLoginEnabled}
                 autoComplete="current-password"
                 value={token}
                 onChange={(e) => {
@@ -114,19 +207,11 @@ export function LoginScreen({
                 className="mac-input w-full py-2.5 pr-4 pl-10 text-sm"
               />
             </div>
-            {errorMsg ? (
-              <p
-                className="mt-2 rounded-xl px-3 py-2 text-xs font-medium"
-                style={{ background: "var(--danger-soft)", color: "var(--danger)" }}
-              >
-                {errorMsg}
-              </p>
-            ) : null}
           </div>
 
           <button
             type="submit"
-            disabled={status !== "idle"}
+            disabled={status !== "idle" || googleBusy}
             className={`mac-btn-primary glass-action-btn w-full py-2.5 text-sm font-semibold ${
               status === "saving" ? "is-saving" : status === "done" ? "is-done" : ""
             }`}
