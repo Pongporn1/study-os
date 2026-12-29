@@ -1,15 +1,25 @@
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  CloudIcon,
-  Delete02Icon,
-  LinkSquare01Icon,
-  PlusSignIcon,
-} from "@hugeicons/core-free-icons";
+import { Delete02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { useState } from "react";
 
+import { AttachmentCard } from "@/components/AttachmentCard";
 import { studyApi } from "@/lib/api";
 import { courseAccentColor, isSafeExternalUrl } from "@/lib/format";
-import type { CoursesResponse, ProjectStatus } from "@/lib/types";
+import type {
+  CoursesResponse,
+  ProjectStatus,
+  ResourceKind,
+} from "@/lib/types";
+
+const RESOURCE_KINDS: Array<{ id: ResourceKind; label: string }> = [
+  { id: "slides", label: "Slides (สไลด์เรียน / PPTX)" },
+  { id: "handout", label: "Handout (ชีทประกอบ / PDF)" },
+  { id: "syllabus", label: "Syllabus (ประมวลรายวิชา / PDF)" },
+  { id: "drive", label: "Google Drive" },
+  { id: "lms", label: "LMS / Mango" },
+  { id: "repo", label: "Repository (GitHub)" },
+  { id: "note", label: "Note / เอกสารโน้ต" },
+];
 
 interface CoursesTabProps {
   data: CoursesResponse | null;
@@ -39,11 +49,61 @@ export function CoursesTab({
   const [pNotes, setPNotes] = useState("");
   const [pRepo, setPRepo] = useState("");
 
+  const [resourceModal, setResourceModal] = useState<{
+    courseCode?: string;
+    projectId?: string;
+    targetLabel: string;
+  } | null>(null);
+  const [rTitle, setRTitle] = useState("");
+  const [rKind, setRKind] = useState<ResourceKind>("slides");
+  const [rUrl, setRUrl] = useState("");
+  const [savingResource, setSavingResource] = useState(false);
+
   if (!data) {
     return <div className="mac-card h-48 animate-pulse p-6" />;
   }
 
   const termLabel = data.courses[0]?.term ?? "2/2569";
+  const allResources = data.resources ?? [];
+  const generalResources = allResources.filter(
+    (r) => !r.course_code && !r.project_id,
+  );
+
+  const handleSaveResource = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!resourceModal || !rTitle.trim() || !rUrl.trim() || savingResource) return;
+    setSavingResource(true);
+    try {
+      await studyApi.upsertResource({
+        course_code: resourceModal.courseCode ?? null,
+        project_id: resourceModal.projectId ?? null,
+        title: rTitle.trim(),
+        kind: rKind,
+        url: rUrl.trim(),
+      });
+      setResourceModal(null);
+      setRTitle("");
+      setRUrl("");
+      setRKind("slides");
+      onToast("แนบไฟล์/ลิงก์เรียบร้อย");
+      await onRefresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "แนบเอกสารไม่สำเร็จ");
+    } finally {
+      setSavingResource(false);
+    }
+  };
+
+  const handleDeleteResource = async (id: string, title: string) => {
+    if (!window.confirm(`ลบเอกสารแนบ "${title}" หรือไม่?`)) return;
+    try {
+      await studyApi.deleteResource(id);
+      onToast(`ลบ "${title}" แล้ว`);
+      await onRefresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "ลบเอกสารไม่สำเร็จ");
+    }
+  };
 
   const handleSaveCourse = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -172,42 +232,81 @@ export function CoursesTab({
                   </div>
                 ) : null}
                 <div
-                  className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-[11px]"
-                  style={{
-                    borderColor: "var(--border-outer)",
-                    color: "var(--text-tertiary)",
-                  }}
+                  className="mt-3 border-t pt-2.5"
+                  style={{ borderColor: "var(--border-outer)" }}
                 >
-                  <span>{c.instructor ?? "CMU"}</span>
-                  <div className="flex items-center gap-3 font-semibold">
-                    {isSafeExternalUrl(c.lms_url) ? (
-                      <a
-                        href={c.lms_url!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 hover:underline"
-                        style={{ color: "var(--accent)" }}
-                      >
-                        <HugeiconsIcon
-                          icon={LinkSquare01Icon}
-                          className="h-3 w-3"
-                        />
-                        LMS
-                      </a>
-                    ) : null}
-                    {isSafeExternalUrl(c.drive_url) ? (
-                      <a
-                        href={c.drive_url!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 hover:underline"
-                        style={{ color: "var(--accent)" }}
-                      >
-                        <HugeiconsIcon icon={CloudIcon} className="h-3 w-3" />
-                        Drive
-                      </a>
-                    ) : null}
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span
+                      className="text-[11px]"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      {c.instructor ?? "CMU"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRTitle("");
+                        setRUrl("");
+                        setRKind("slides");
+                        setResourceModal({
+                          courseCode: c.code,
+                          targetLabel: `วิชา ${c.code}`,
+                        });
+                      }}
+                      className="mac-btn-glass flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium"
+                    >
+                      <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
+                      <span>แนบเอกสาร</span>
+                    </button>
                   </div>
+
+                  {/* Course Attachment Cards (LMS, Google Drive, Syllabuses, Slides, Handouts) */}
+                  {(() => {
+                    const courseRes = allResources.filter(
+                      (r) => r.course_code === c.code,
+                    );
+                    const hasAny =
+                      isSafeExternalUrl(c.lms_url) ||
+                      isSafeExternalUrl(c.drive_url) ||
+                      courseRes.length > 0;
+                    if (!hasAny) return null;
+
+                    return (
+                      <div className="flex flex-wrap gap-2">
+                        {isSafeExternalUrl(c.lms_url) ? (
+                          <AttachmentCard
+                            title={`${c.code}-lms`}
+                            subtitle="CMU LMS / Mango"
+                            href={c.lms_url}
+                            kind="lms"
+                            size="sm"
+                            className="w-[172px]"
+                          />
+                        ) : null}
+                        {isSafeExternalUrl(c.drive_url) ? (
+                          <AttachmentCard
+                            title={`${c.code}-drive`}
+                            subtitle="Google Drive"
+                            href={c.drive_url}
+                            kind="drive"
+                            size="sm"
+                            className="w-[172px]"
+                          />
+                        ) : null}
+                        {courseRes.map((r) => (
+                          <AttachmentCard
+                            key={r.id}
+                            title={r.title}
+                            href={r.url}
+                            kind={r.kind}
+                            size="sm"
+                            onRemove={() => void handleDeleteResource(r.id, r.title)}
+                            className="w-[196px]"
+                          />
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );
@@ -235,60 +334,121 @@ export function CoursesTab({
         </div>
 
         <div id="projectsGrid" className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {data.projects.map((p) => (
-            <div
-              key={p.id}
-              className="mac-card mac-card-interactive flex items-center justify-between gap-3 p-4"
-            >
-              <div className="min-w-0">
-                <div className="text-sm font-semibold">{p.name}</div>
-                <div
-                  className="mt-0.5 truncate text-xs"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {p.notes ?? p.next_milestone ?? "Personal Project"}
+          {data.projects.map((p) => {
+            const projRes = allResources.filter((r) => r.project_id === p.id);
+            return (
+              <div
+                key={p.id}
+                className="mac-card mac-card-interactive flex flex-col justify-between gap-3 p-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold">{p.name}</div>
+                    <div
+                      className="mt-0.5 truncate text-xs"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {p.notes ?? p.next_milestone ?? "Personal Project"}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span
+                      className="rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase"
+                      style={{
+                        background: "var(--accent-soft)",
+                        color: "var(--accent)",
+                      }}
+                    >
+                      {p.status}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`ลบโปรเจกต์ ${p.name}`}
+                      onClick={async () => {
+                        if (!window.confirm(`ลบโปรเจกต์ ${p.name} หรือไม่?`)) return;
+                        await studyApi.deleteProject(p.id);
+                        onToast(`ลบโปรเจกต์ ${p.name} แล้ว`);
+                        await onRefresh();
+                      }}
+                      className="mac-btn-glass flex h-7 w-7 items-center justify-center"
+                    >
+                      <HugeiconsIcon icon={Delete02Icon} className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-                {isSafeExternalUrl(p.repo_url) ? (
-                  <a
-                    href={p.repo_url!}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold hover:underline"
-                    style={{ color: "var(--accent)" }}
+
+                {/* Project Attachments */}
+                <div
+                  className="flex flex-wrap items-center gap-2 border-t pt-2.5"
+                  style={{ borderColor: "var(--border-outer)" }}
+                >
+                  {isSafeExternalUrl(p.repo_url) ? (
+                    <AttachmentCard
+                      title={`${p.name}.git`}
+                      subtitle="GitHub Repository"
+                      href={p.repo_url}
+                      kind="repo"
+                      size="sm"
+                      className="w-[186px]"
+                    />
+                  ) : null}
+                  {projRes.map((r) => (
+                    <AttachmentCard
+                      key={r.id}
+                      title={r.title}
+                      href={r.url}
+                      kind={r.kind}
+                      size="sm"
+                      onRemove={() => void handleDeleteResource(r.id, r.title)}
+                      className="w-[186px]"
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRTitle("");
+                      setRUrl("");
+                      setRKind("repo");
+                      setResourceModal({
+                        projectId: p.id,
+                        targetLabel: `โปรเจกต์ ${p.name}`,
+                      });
+                    }}
+                    className="mac-btn-glass flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium"
                   >
-                    <HugeiconsIcon icon={LinkSquare01Icon} className="h-3 w-3" />
-                    Repository
-                  </a>
-                ) : null}
+                    <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
+                    <span>แนบไฟล์/ลิงก์</span>
+                  </button>
+                </div>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span
-                  className="rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase"
-                  style={{
-                    background: "var(--accent-soft)",
-                    color: "var(--accent)",
-                  }}
-                >
-                  {p.status}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`ลบโปรเจกต์ ${p.name}`}
-                  onClick={async () => {
-                    if (!window.confirm(`ลบโปรเจกต์ ${p.name} หรือไม่?`)) return;
-                    await studyApi.deleteProject(p.id);
-                    onToast(`ลบโปรเจกต์ ${p.name} แล้ว`);
-                    await onRefresh();
-                  }}
-                  className="mac-btn-glass flex h-7 w-7 items-center justify-center"
-                >
-                  <HugeiconsIcon icon={Delete02Icon} className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
+
+      {/* Shared / General Attachments Section */}
+      {generalResources.length > 0 ? (
+        <div>
+          <h2
+            className="mb-3 text-sm font-semibold tracking-wider uppercase"
+            style={{ color: "var(--text-tertiary)" }}
+          >
+            ไฟล์และเอกสารแนบ ({generalResources.length})
+          </h2>
+          <div className="flex flex-wrap gap-2.5">
+            {generalResources.map((r) => (
+              <AttachmentCard
+                key={r.id}
+                title={r.title}
+                href={r.url}
+                kind={r.kind}
+                onRemove={() => void handleDeleteResource(r.id, r.title)}
+                className="w-[228px]"
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {/* Add Course Modal */}
       {courseModal ? (
@@ -423,6 +583,65 @@ export function CoursesTab({
                   className="mac-btn-primary px-5 py-2 text-xs font-semibold"
                 >
                   บันทึกโปรเจกต์
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+      {/* Add Resource / Attachment Modal */}
+      {resourceModal ? (
+        <div
+          className="mac-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setResourceModal(null);
+          }}
+        >
+          <div className="glass-dialog-panel w-full max-w-md p-5 md:p-6">
+            <h3 className="text-base font-bold">
+              แนบเอกสาร / ลิงก์ ({resourceModal.targetLabel})
+            </h3>
+            <form onSubmit={handleSaveResource} className="mt-4 space-y-3">
+              <input
+                required
+                value={rTitle}
+                onChange={(e) => setRTitle(e.target.value)}
+                placeholder="ชื่อไฟล์หรือเอกสาร (เช่น week05-slides.pptx, syllabus.pdf)"
+                className="mac-input w-full px-3 py-2 text-sm"
+              />
+              <select
+                value={rKind}
+                onChange={(e) => setRKind(e.target.value as ResourceKind)}
+                className="mac-input w-full px-3 py-2 text-sm"
+              >
+                {RESOURCE_KINDS.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                required
+                type="url"
+                value={rUrl}
+                onChange={(e) => setRUrl(e.target.value)}
+                placeholder="https://drive.google.com/..."
+                className="mac-input w-full px-3 py-2 text-sm"
+              />
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResourceModal(null)}
+                  className="mac-btn-glass px-4 py-2 text-xs font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingResource}
+                  className="mac-btn-primary px-5 py-2 text-xs font-semibold"
+                >
+                  {savingResource ? "กำลังบันทึก…" : "แนบเอกสาร"}
                 </button>
               </div>
             </form>

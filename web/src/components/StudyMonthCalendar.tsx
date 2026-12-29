@@ -15,6 +15,7 @@ import {
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { AttachmentCard } from "@/components/AttachmentCard";
 import { studyApi } from "@/lib/api";
 import {
   courseAccentColor,
@@ -1364,30 +1365,30 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                         </div>
                       ) : null}
 
-                      {/* Optional Course Resource Links */}
+                      {/* Course Resource Attachment Cards */}
                       {activeEventCourse &&
                       (isSafeExternalUrl(activeEventCourse.lms_url) ||
                         isSafeExternalUrl(activeEventCourse.drive_url)) ? (
                         <div className="mt-2.5 flex flex-wrap gap-1.5">
                           {isSafeExternalUrl(activeEventCourse.lms_url) ? (
-                            <a
-                              href={activeEventCourse.lms_url!}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mac-btn-glass px-2.5 py-1 text-[11px] font-medium"
-                            >
-                              เปิด LMS ↗
-                            </a>
+                            <AttachmentCard
+                              title={`${activeEventCourse.code}-lms`}
+                              subtitle="CMU LMS"
+                              href={activeEventCourse.lms_url}
+                              kind="lms"
+                              size="sm"
+                              className="w-[146px]"
+                            />
                           ) : null}
                           {isSafeExternalUrl(activeEventCourse.drive_url) ? (
-                            <a
-                              href={activeEventCourse.drive_url!}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mac-btn-glass px-2.5 py-1 text-[11px] font-medium"
-                            >
-                              เปิด Drive ↗
-                            </a>
+                            <AttachmentCard
+                              title={`${activeEventCourse.code}-drive`}
+                              subtitle="Google Drive"
+                              href={activeEventCourse.drive_url}
+                              kind="drive"
+                              size="sm"
+                              className="w-[146px]"
+                            />
                           ) : null}
                         </div>
                       ) : null}

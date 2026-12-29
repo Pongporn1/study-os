@@ -15,6 +15,7 @@ import {
   AgentBotAvatar,
   useBotRoster,
 } from "@/components/AgentBotAvatar";
+import { AttachmentCard } from "@/components/AttachmentCard";
 import {
   courseAccentColor,
   formatBangkokTimestamp,
@@ -482,6 +483,78 @@ export function MessageReaderModal({
           >
             {item.full_body}
           </div>
+
+          {/* Gmail-style File & Link Attachments (Drive files or external URLs in message) */}
+          {(() => {
+            const metaFiles: Array<{ title: string; href: string | null; subtitle?: string }> = [];
+            const rawFiles =
+              item.meta && Array.isArray((item.meta as Record<string, unknown>).new_files)
+                ? ((item.meta as Record<string, unknown>).new_files as Array<Record<string, unknown>>)
+                : [];
+            for (const f of rawFiles) {
+              const name = typeof f.name === "string" ? f.name : null;
+              const link =
+                typeof f.webViewLink === "string"
+                  ? f.webViewLink
+                  : typeof f.url === "string"
+                    ? f.url
+                    : null;
+              if (name) {
+                metaFiles.push({
+                  title: name,
+                  href: link,
+                  subtitle:
+                    typeof f.mimeType === "string" && f.mimeType.includes("pdf")
+                      ? "PDF · Google Drive"
+                      : "Google Drive",
+                });
+              }
+            }
+            const seenHref = new Set(metaFiles.map((x) => x.href).filter(Boolean));
+            for (const url of detectedUrls) {
+              if (seenHref.has(url)) continue;
+              let label = "External Link";
+              try {
+                const parsed = new URL(url);
+                const seg = parsed.pathname.split("/").filter(Boolean).pop();
+                label = seg && seg.includes(".")
+                  ? decodeURIComponent(seg)
+                  : parsed.hostname.replace(/^www\./, "");
+              } catch {
+                label = "ลิงก์แนบ";
+              }
+              metaFiles.push({
+                title: label,
+                href: url,
+                subtitle: url.includes("drive.google.com")
+                  ? "Google Drive"
+                  : undefined,
+              });
+            }
+            if (metaFiles.length === 0) return null;
+
+            return (
+              <div className="mt-5">
+                <div
+                  className="mb-2 text-[11px] font-semibold"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  ไฟล์และลิงก์แนบ ({metaFiles.length})
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {metaFiles.map((att, idx) => (
+                    <AttachmentCard
+                      key={`${att.title}-${idx}`}
+                      title={att.title}
+                      subtitle={att.subtitle}
+                      href={att.href}
+                      className="w-[228px]"
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Interactive Source & Quick-Jump Action Card */}
           <div
