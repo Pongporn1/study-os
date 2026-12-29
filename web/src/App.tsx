@@ -73,6 +73,11 @@ const StudySettingsModal = lazy(() =>
     default: m.StudySettingsModal,
   })),
 );
+const PublicCourseSharePage = lazy(() =>
+  import("@/components/course-hub/PublicCourseSharePage").then((m) => ({
+    default: m.PublicCourseSharePage,
+  })),
+);
 import { ApiError, studyApi } from "@/lib/api";
 import { formatThaiFullDate } from "@/lib/format";
 import {
@@ -93,6 +98,16 @@ import type {
   WorkspaceMode,
   WorkspaceSnapshot,
 } from "@/lib/types";
+
+function extractPublicShareToken(pathname: string): string | null {
+  const match = /^\/share\/course\/([^/]+)\/?$/.exec(pathname);
+  if (!match || !match[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
 
 function pathnameToTab(pathname: string): DashboardTab {
   if (pathname.startsWith("/tasks")) return "tasks";
@@ -156,6 +171,9 @@ export function App() {
     typeof document !== "undefined"
       ? document.documentElement.classList.contains("dark")
       : true,
+  );
+  const [publicShareToken, setPublicShareToken] = useState<string | null>(() =>
+    extractPublicShareToken(window.location.pathname),
   );
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -355,7 +373,10 @@ export function App() {
 
   // Global keyboard shortcuts (Cmd/Ctrl+D theme toggle, Cmd/Ctrl+\ sidebar collapse) & browser back/forward
   useEffect(() => {
-    const onPopState = () => setActiveTab(pathnameToTab(window.location.pathname));
+    const onPopState = () => {
+      setPublicShareToken(extractPublicShareToken(window.location.pathname));
+      setActiveTab(pathnameToTab(window.location.pathname));
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
         e.preventDefault();
@@ -377,8 +398,9 @@ export function App() {
     };
   }, [toggleTheme, toggleSidebarCollapsed]);
 
-  // Auth status boot check
+  // Auth status boot check (skipped for public unauthenticated course share routes)
   useEffect(() => {
+    if (publicShareToken) return;
     let mounted = true;
     studyApi
       .getAuthStatus()
@@ -405,7 +427,7 @@ export function App() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [publicShareToken]);
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -824,7 +846,24 @@ export function App() {
         aria-label="แจ้งเตือน StudyOS"
       />
 
-      {!authChecked ? (
+      {publicShareToken ? (
+        <Suspense
+          fallback={
+            <div className="relative z-10 flex min-h-screen items-center justify-center">
+              <div className="mac-card px-5 py-3 text-sm font-semibold">
+                กำลังเปิดคลังรายวิชา…
+              </div>
+            </div>
+          }
+        >
+          <PublicCourseSharePage
+            token={publicShareToken}
+            isDark={isDark}
+            onToggleTheme={toggleTheme}
+            onToast={showToast}
+          />
+        </Suspense>
+      ) : !authChecked ? (
         <div className="relative z-10 flex min-h-screen items-center justify-center">
           <div className="mac-card px-5 py-3 text-sm font-semibold">
             กำลังเชื่อมต่อ StudyOS…

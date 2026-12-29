@@ -425,6 +425,24 @@ export const studyAgents = sqliteTable(
   ],
 );
 
+export const courseShares = sqliteTable(
+  "course_shares",
+  {
+    course_code: text("course_code")
+      .primaryKey()
+      .references(() => courses.code, { onDelete: "cascade" }),
+    share_token: text("share_token").notNull().unique(),
+    enabled: integer("enabled").notNull().default(1),
+    show_resources: integer("show_resources").notNull().default(1),
+    show_sessions: integer("show_sessions").notNull().default(1),
+    show_tasks: integer("show_tasks").notNull().default(1),
+    custom_note: text("custom_note"),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [index("idx_course_shares_token").on(table.share_token)],
+);
+
 export type CourseRow = typeof courses.$inferSelect;
 export type NewCourseRow = typeof courses.$inferInsert;
 
@@ -464,3 +482,4 @@ export type NewAgentFeedItemRow = typeof agentFeedItems.$inferInsert;
 export type WorkspaceProfileRow = typeof workspaceProfiles.$inferSelect;
 export type WorkspaceMemberRow = typeof workspaceMembers.$inferSelect;
 export type StudyAgentRow = typeof studyAgents.$inferSelect;
+export type CourseShareRow = typeof courseShares.$inferSelect;

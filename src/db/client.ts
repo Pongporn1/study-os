@@ -256,6 +256,18 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_study_agents_enabled_scope ON study_agents(enabled, scope, created_at)`,
+  `CREATE TABLE IF NOT EXISTS course_shares (
+    course_code TEXT PRIMARY KEY NOT NULL REFERENCES courses(code) ON DELETE CASCADE,
+    share_token TEXT NOT NULL UNIQUE,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    show_resources INTEGER NOT NULL DEFAULT 1,
+    show_sessions INTEGER NOT NULL DEFAULT 1,
+    show_tasks INTEGER NOT NULL DEFAULT 1,
+    custom_note TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_course_shares_token ON course_shares(share_token)`,
 ];
 
 export async function ensureSchema(client: Client): Promise<void> {

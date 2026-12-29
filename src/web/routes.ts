@@ -27,6 +27,11 @@ import {
   listCourses,
   upsertCourse,
 } from "../core/courses.js";
+import {
+  getPublicSharedCourse,
+  listCourseShares,
+  upsertCourseShare,
+} from "../core/course-shares.js";
 import { getDashboardOverview } from "../core/dashboard.js";
 import {
   deleteProject,
@@ -585,6 +590,23 @@ export async function handleWebRequest(
       );
     }
 
+    // Public read-only shared course endpoint (no authentication required; strictly token-gated)
+    const publicCourseMatch = /^\/api\/public\/courses\/([^/]+)$/.exec(pathname);
+    if (publicCourseMatch && publicCourseMatch[1]) {
+      if (method !== "GET") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      try {
+        const shareToken = decodeURIComponent(publicCourseMatch[1]);
+        const payload = await getPublicSharedCourse(options.db, shareToken, {
+          now,
+        });
+        return createJsonResponse(200, payload);
+      } catch (error) {
+        return createApiErrorResponse(error);
+      }
+    }
+
     if (pathname === "/api/auth/login") {
       if (method !== "POST") {
         return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
@@ -739,6 +761,7 @@ export async function handleWebRequest(
             watchRes,
             allSessions,
             allTasksRes,
+            shares,
           ] = await Promise.all([
             listCourses(options.db, rawTerm ? { term: rawTerm } : {}),
             listProjects(options.db),
@@ -749,6 +772,7 @@ export async function handleWebRequest(
               .from(sessions)
               .orderBy(asc(sessions.date), asc(sessions.start_time)),
             listAllTasks(options.db, {}, { now }),
+            listCourseShares(options.db),
           ]);
 
           return createJsonResponse(200, {
@@ -762,6 +786,7 @@ export async function handleWebRequest(
             drive_watches: watchRes.action === "list" ? watchRes.folders : [],
             sessions: allSessions,
             tasks: allTasksRes,
+            course_shares: shares,
           });
         }
 
@@ -984,6 +1009,20 @@ export async function handleWebRequest(
         const code = decodeURIComponent(deleteCourseMatch[1]);
         const result = await deleteCourse(options.db, { code });
         return createJsonResponse(200, result);
+      }
+
+      const shareCourseMatch = /^\/api\/courses\/([^/]+)\/share$/.exec(
+        pathname,
+      );
+      if (shareCourseMatch && shareCourseMatch[1]) {
+        const code = decodeURIComponent(shareCourseMatch[1]);
+        const share = await upsertCourseShare(
+          options.db,
+          code,
+          await parseJsonBody(request),
+          { now },
+        );
+        return createJsonResponse(200, { share });
       }
 
       if (pathname === "/api/projects") {

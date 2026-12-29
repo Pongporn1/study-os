@@ -2,10 +2,12 @@ import type {
   AgentFeedItem,
   AgentFeedResponse,
   AuthStatusResponse,
+  CourseShareDto,
   CoursesResponse,
   IngestDiffReport,
   OverviewResponse,
   ProposalsResponse,
+  PublicSharedCourseResponse,
   StudyAgent,
   TasksResponse,
   WorkspaceMember,
@@ -290,4 +292,25 @@ export const studyApi = {
       };
       diff_summary: IngestDiffReport;
     }>("/api/ingest/upload", payload),
+
+  updateCourseShare: (
+    courseCode: string,
+    payload: {
+      enabled?: boolean;
+      show_resources?: boolean;
+      show_sessions?: boolean;
+      show_tasks?: boolean;
+      custom_note?: string | null;
+      regenerate_token?: boolean;
+    },
+  ) =>
+    apiPost<{ share: CourseShareDto }>(
+      `/api/courses/${encodeURIComponent(courseCode)}/share`,
+      payload,
+    ),
+
+  getPublicCourse: (shareToken: string) =>
+    apiGet<PublicSharedCourseResponse>(
+      `/api/public/courses/${encodeURIComponent(shareToken)}`,
+    ),
 };

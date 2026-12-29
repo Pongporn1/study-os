@@ -345,6 +345,51 @@ export interface TasksResponse {
   projects: ProjectWithOpenTasks[];
 }
 
+export interface CourseSessionRow {
+  id: string;
+  course_code: string;
+  session_no: number | null;
+  date: string;
+  start_time: string | null;
+  end_time: string | null;
+  title: string;
+  readings: string | null;
+  status: SessionStatus;
+  override_note: string | null;
+}
+
+export interface CourseShareDto {
+  course_code: string;
+  share_token: string;
+  enabled: boolean;
+  show_resources: boolean;
+  show_sessions: boolean;
+  show_tasks: boolean;
+  custom_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublicSharedCourseResponse {
+  timezone: string;
+  as_of: string;
+  today: string;
+  workspace_name: string;
+  owner_display_name: string;
+  share: {
+    share_token: string;
+    show_resources: boolean;
+    show_sessions: boolean;
+    show_tasks: boolean;
+    custom_note: string | null;
+    updated_at: string;
+  };
+  course: CourseListItem;
+  resources: ResourceRow[];
+  sessions: CourseSessionRow[];
+  tasks: TaskOverviewItem[];
+}
+
 export interface CoursesResponse {
   timezone: string;
   as_of: string;
@@ -353,19 +398,9 @@ export interface CoursesResponse {
   projects: ProjectWithOpenTasks[];
   resources: ResourceRow[];
   drive_watches: DriveWatchedFolderRow[];
-  sessions?: Array<{
-    id: string;
-    course_code: string;
-    session_no: number | null;
-    date: string;
-    start_time: string | null;
-    end_time: string | null;
-    title: string;
-    readings: string | null;
-    status: SessionStatus;
-    override_note: string | null;
-  }>;
+  sessions?: CourseSessionRow[];
   tasks?: TaskOverviewItem[];
+  course_shares?: CourseShareDto[];
 }
 
 export interface ProposalsResponse {
