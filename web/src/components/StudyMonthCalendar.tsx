@@ -12,7 +12,7 @@ import {
   PlusSignIcon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { AttachmentCard } from "@/components/AttachmentCard";
@@ -238,12 +238,19 @@ function computePopoverCoords(
 ): { top: number; left: number; origin: string } {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const pad = 12;
+  const pad = 16;
+  const clampedHeight = Math.min(popoverHeight, Math.max(160, vh - pad * 2));
 
   if (vw < 640) {
     return {
       left: Math.max(pad, Math.round((vw - popoverWidth) / 2)),
-      top: Math.max(pad, Math.min(vh - popoverHeight - pad, Math.round((vh - popoverHeight) / 2))),
+      top: Math.max(
+        pad,
+        Math.min(
+          vh - clampedHeight - pad,
+          Math.round((vh - clampedHeight) / 2),
+        ),
+      ),
       origin: "center center",
     };
   }
@@ -253,10 +260,10 @@ function computePopoverCoords(
 
   let left: number;
   let originX: string;
-  if (spaceRight >= popoverWidth) {
+  if (spaceRight >= popoverWidth + 10) {
     left = rect.right + 10;
     originX = "left";
-  } else if (spaceLeft >= popoverWidth) {
+  } else if (spaceLeft >= popoverWidth + 10) {
     left = rect.left - popoverWidth - 10;
     originX = "right";
   } else {
@@ -264,16 +271,17 @@ function computePopoverCoords(
     originX = "center";
   }
 
-  let top = rect.top - 12;
-  let originY = "top";
-  if (top + popoverHeight > vh - pad) {
-    top = Math.max(pad, vh - popoverHeight - pad);
+  // Anchor upward when clicking bottom rows so the full card + buttons stay cleanly in view
+  let top: number;
+  let originY: string;
+  if (rect.top + clampedHeight > vh - pad) {
+    top = Math.min(vh - clampedHeight - pad, rect.bottom - clampedHeight + 8);
     originY = "bottom";
-  }
-  if (top < pad) {
-    top = pad;
+  } else {
+    top = rect.top - 12;
     originY = "top";
   }
+  top = Math.max(pad, Math.min(vh - clampedHeight - pad, top));
 
   return { top, left, origin: `${originX} ${originY}` };
 }
@@ -300,6 +308,9 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
 }: StudyMonthCalendarProps) {
   const [filter, setFilter] = useState<CalendarFilter>("all");
   const [popover, setPopover] = useState<PopoverState | null>(null);
+  const [measuredPopoverHeight, setMeasuredPopoverHeight] = useState<
+    number | null
+  >(null);
   const [togglingTaskId, setTogglingTaskId] = useState<string | null>(null);
   const [rowChipCap, setRowChipCap] = useState<number>(2);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -420,6 +431,20 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
     };
   }, [popover]);
 
+  // Measure actual rendered popover height synchronously before paint so bottom-row events NEVER clip off-screen
+  useLayoutEffect(() => {
+    if (!popover) {
+      setMeasuredPopoverHeight(null);
+      return;
+    }
+    const el = popoverRef.current;
+    if (!el) return;
+    const h = Math.ceil(el.getBoundingClientRect().height);
+    if (h > 0 && h !== measuredPopoverHeight) {
+      setMeasuredPopoverHeight(h);
+    }
+  }, [popover, measuredPopoverHeight]);
+
   // Close popover when month changes
   useEffect(() => {
     setPopover(null);
@@ -537,8 +562,9 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
     : [];
 
   const popoverWidth =
-    typeof window !== "undefined" ? Math.min(336, window.innerWidth - 24) : 336;
-  const popoverEstHeight = popover?.mode === "day" ? 310 : 290;
+    typeof window !== "undefined" ? Math.min(344, window.innerWidth - 24) : 344;
+  const popoverEstHeight =
+    measuredPopoverHeight ?? (popover?.mode === "day" ? 360 : 460);
   const popoverPos =
     popover && typeof window !== "undefined"
       ? computePopoverCoords(popover.rect, popoverWidth, popoverEstHeight)
@@ -1199,7 +1225,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                   ? popover.event?.title ?? "รายละเอียดกิจกรรม"
                   : `รายการวันที่ ${popover.date}`
               }
-              className="cal-popover fixed z-[70] rounded-2xl p-4"
+              className="cal-popover fixed z-[70] max-h-[calc(100dvh-32px)] overflow-y-auto rounded-2xl p-4"
               style={{
                 width: `${popoverWidth}px`,
                 top: `${popoverPos.top}px`,

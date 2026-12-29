@@ -1216,17 +1216,15 @@ html.dark .cal-board-cell.is-selected {
 }
 
 .cal-popover {
-  background: rgba(250, 252, 255, 0.96);
+  background: rgba(252, 253, 255, 0.99);
   border: 1px solid var(--border-strong);
   box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.28), var(--specular);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  animation: calPopoverIn 160ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: calPopoverIn 150ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
 html.dark .cal-popover {
-  background: rgba(20, 25, 38, 0.96);
-  box-shadow: 0 28px 68px -12px rgba(0, 0, 0, 0.72), var(--specular);
+  background: rgba(18, 23, 35, 0.99);
+  box-shadow: 0 28px 68px -12px rgba(0, 0, 0, 0.78), var(--specular);
 }
 
 @keyframes calPopoverIn {
