@@ -889,6 +889,21 @@ html.dark .glass-dialog-panel {
   transition: background-color 140ms ease-out, box-shadow 140ms ease-out;
 }
 
+@media (min-width: 768px) and (max-width: 1279px) {
+  .cal-board-cell {
+    min-height: 92px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .cal-board-cell {
+    min-height: 0;
+  }
+  .cal-board--expanded .cal-board-cell {
+    min-height: 112px;
+  }
+}
+
 html.dark .cal-board-cell {
   background: rgba(18, 22, 34, 0.72);
 }

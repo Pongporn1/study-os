@@ -137,18 +137,25 @@ export const OverviewTab = memo(function OverviewTab({
   };
 
   return (
-    <section id="view-overview" className="flex flex-col gap-5">
-      {/* 3 KPI GlassCards */}
-      <div className="kpi-grid grid grid-cols-1 gap-4 md:grid-cols-3">
+    <section
+      id="view-overview"
+      className={`flex flex-col gap-4 ${
+        calendarExpanded
+          ? "xl:gap-3.5"
+          : "xl:h-full xl:min-h-[580px] xl:flex-1 xl:gap-3"
+      }`}
+    >
+      {/* 3 KPI GlassCards (compact on PC so entire Overview fits 100vh without scrolling) */}
+      <div className="kpi-grid grid shrink-0 grid-cols-1 gap-3 md:grid-cols-3">
         {/* KPI 1: Next Class */}
-        <div className="mac-card mac-card-interactive p-4 md:p-5">
+        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-3">
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
           >
             <span>คาบเรียนถัดไป</span>
             <span
-              className="flex h-7 w-7 items-center justify-center rounded-full"
+              className="flex h-6 w-6 items-center justify-center rounded-full"
               style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
             >
               <HugeiconsIcon icon={Calendar03Icon} className="h-3.5 w-3.5" />
@@ -156,11 +163,11 @@ export const OverviewTab = memo(function OverviewTab({
           </div>
           {nextSession ? (
             <>
-              <div className="mt-2 text-xl font-bold tracking-tight tabular-nums">
+              <div className="mt-1 text-lg font-bold tracking-tight tabular-nums xl:text-[19px]">
                 {nextSession.course_code} · {nextSession.start_time ?? "TBA"}
               </div>
               <div
-                className="mt-1.5 truncate text-xs"
+                className="mt-0.5 truncate text-[11.5px]"
                 style={{ color: "var(--text-secondary)" }}
               >
                 {formatThaiWeekdayShort(nextSession.date)}{" "}
@@ -171,11 +178,11 @@ export const OverviewTab = memo(function OverviewTab({
             </>
           ) : (
             <>
-              <div className="mt-2 text-xl font-bold tracking-tight">
+              <div className="mt-1 text-lg font-bold tracking-tight xl:text-[19px]">
                 ไม่มีคาบถัดไป
               </div>
               <div
-                className="mt-1.5 text-xs"
+                className="mt-0.5 text-[11.5px]"
                 style={{ color: "var(--text-secondary)" }}
               >
                 สัปดาห์นี้ {data.kpi.week_class_count} คาบ
@@ -185,14 +192,14 @@ export const OverviewTab = memo(function OverviewTab({
         </div>
 
         {/* KPI 2: Urgent Tasks <= 72h */}
-        <div className="mac-card mac-card-interactive p-4 md:p-5">
+        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-3">
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
           >
             <span>งานด่วน ≤ 72 ชม.</span>
             <span
-              className="flex h-7 w-7 items-center justify-center rounded-full"
+              className="flex h-6 w-6 items-center justify-center rounded-full"
               style={{
                 background:
                   stats.urgent > 0 ? "var(--warning-soft)" : "var(--success-soft)",
@@ -203,7 +210,7 @@ export const OverviewTab = memo(function OverviewTab({
             </span>
           </div>
           <div
-            className="mt-2 text-xl font-bold tracking-tight tabular-nums"
+            className="mt-1 text-lg font-bold tracking-tight tabular-nums xl:text-[19px]"
             style={{
               color: stats.urgent > 0 ? "var(--warning)" : "var(--success)",
             }}
@@ -211,7 +218,7 @@ export const OverviewTab = memo(function OverviewTab({
             {stats.urgent} รายการ
           </div>
           <div
-            className="mt-1.5 text-xs"
+            className="mt-0.5 text-[11.5px]"
             style={{ color: "var(--text-secondary)" }}
           >
             {stats.urgent > 0
@@ -221,24 +228,24 @@ export const OverviewTab = memo(function OverviewTab({
         </div>
 
         {/* KPI 3: Task Progress */}
-        <div className="mac-card mac-card-interactive p-4 md:p-5">
+        <div className="mac-card mac-card-interactive p-3.5 xl:px-4 xl:py-3">
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
           >
             <span>ความคืบหน้างาน</span>
             <span
-              className="rounded-full px-2 py-0.5 text-xs font-bold tabular-nums"
+              className="rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums"
               style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
             >
               {stats.completion_pct}%
             </span>
           </div>
-          <div className="mt-2 text-xl font-bold tracking-tight tabular-nums">
+          <div className="mt-1 text-lg font-bold tracking-tight tabular-nums xl:text-[19px]">
             {stats.done} / {stats.total} เสร็จแล้ว
           </div>
           <div
-            className="mt-3 h-2 w-full overflow-hidden rounded-full"
+            className="mt-2 h-1.5 w-full overflow-hidden rounded-full"
             style={{
               background: "var(--bg-inset)",
               border: "1px solid var(--border-outer)",
@@ -256,8 +263,14 @@ export const OverviewTab = memo(function OverviewTab({
         </div>
       </div>
 
-      {/* Monthly Calendar (8 cols or 12 cols expanded) + Exams Schedule (4 cols or 12 cols below) */}
-      <div className="overview-split grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+      {/* Monthly Calendar (8 cols or 12 cols expanded) + Exams Schedule (4 cols stretched to exact viewport height) */}
+      <div
+        className={`overview-split grid grid-cols-1 gap-4 xl:grid-cols-12 xl:gap-3.5 ${
+          calendarExpanded
+            ? "items-start"
+            : "items-start xl:min-h-0 xl:flex-1 xl:items-stretch"
+        }`}
+      >
         <StudyMonthCalendar
           todayIso={todayIso}
           calYear={calYear}
@@ -285,24 +298,26 @@ export const OverviewTab = memo(function OverviewTab({
 
         {/* Exams Schedule GlassCard */}
         <div
-          className={`mac-card p-4 md:p-5 ${
-            calendarExpanded ? "xl:col-span-12" : "xl:col-span-4"
+          className={`mac-card flex flex-col p-3.5 md:p-4 ${
+            calendarExpanded
+              ? "xl:col-span-12"
+              : "xl:col-span-4 xl:h-full xl:min-h-0"
           }`}
         >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <HugeiconsIcon
                 icon={Alert02Icon}
                 className="h-4 w-4"
                 style={{ color: "var(--danger)" }}
               />
-              <h2 className="text-base font-semibold">
+              <h2 className="text-[15px] font-semibold">
                 ตารางสอบ ({exams.length})
               </h2>
             </div>
             {nearestExam ? (
               <span
-                className="rounded-full px-2.5 py-1 text-[11px] font-medium tabular-nums"
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
                 style={{ background: "var(--danger-soft)", color: "var(--danger)" }}
               >
                 ใกล้สุด: {nearestExam.course_code ?? "สอบ"} อีก{" "}
@@ -322,7 +337,13 @@ export const OverviewTab = memo(function OverviewTab({
               ยังไม่มีตารางสอบที่กำลังจะถึง
             </div>
           ) : (
-            <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
+            <div
+              className={
+                calendarExpanded
+                  ? "grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3"
+                  : "agent-feed-scroll min-h-0 flex-1 space-y-2 overflow-y-auto pb-4"
+              }
+            >
               {exams.map((ex) => {
                 const examDate = ex.due_at ? extractDatePart(ex.due_at) : null;
                 return (
@@ -336,7 +357,7 @@ export const OverviewTab = memo(function OverviewTab({
                         `เปิดปฏิทินไปยัง ${formatThaiFullDate(examDate)}`,
                       );
                     }}
-                    className="w-full cursor-pointer rounded-2xl p-3.5 text-left transition-transform hover:scale-[1.01]"
+                    className="w-full cursor-pointer rounded-2xl p-3 text-left transition-transform hover:scale-[1.01]"
                     style={{
                       background: "var(--bg-inset)",
                       border: "1px solid var(--border-subtle)",

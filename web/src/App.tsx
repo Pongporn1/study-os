@@ -1129,8 +1129,8 @@ export function App() {
               </div>
             </aside>
 
-            {/* Main Workspace */}
-            <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-24 md:p-7">
+            {/* Main Workspace (locks to 100vh flex column on PC xl: for zero-scroll Overview) */}
+            <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-24 md:p-6 xl:flex xl:flex-col xl:p-4 xl:pb-4">
               {/* iPad & Mobile Always-Visible Horizontal Gemini Feed Strip (only mounts on < 1024px) */}
               {!isDesktop ? (
                 <AgentFeed
@@ -1149,19 +1149,19 @@ export function App() {
 
               {/* Page Header (on mobile Overview, omit duplicate title so Calendar sits immediately below Gemini Feed) */}
               <div
-                className={`mb-4 flex-col justify-between gap-3 sm:flex-row sm:items-center md:mb-6 md:gap-4 ${
+                className={`mb-4 shrink-0 flex-col justify-between gap-2.5 sm:flex-row sm:items-center md:mb-5 xl:mb-3 ${
                   activeTab === "overview" ? "hidden md:flex" : "flex"
                 }`}
               >
                 <div>
                   <h1
                     id="pageTitle"
-                    className="text-2xl font-bold tracking-tight md:text-[28px]"
+                    className="text-2xl leading-tight font-bold tracking-tight md:text-[26px] xl:text-2xl"
                   >
                     {TAB_TITLES[activeTab]}
                   </h1>
                   <p
-                    className="mt-1 text-[13px]"
+                    className="mt-0.5 text-xs md:text-[13px]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     วันนี้ {formatThaiFullDate(today)}
@@ -1169,21 +1169,21 @@ export function App() {
                     · ภาคเรียน {termLabel}
                   </p>
                 </div>
-                <div className="desktop-page-actions flex items-center gap-2.5">
+                <div className="desktop-page-actions flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => openModal("task")}
-                    className="mac-btn-primary flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold"
+                    className="mac-btn-primary flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-semibold"
                   >
-                    <HugeiconsIcon icon={PlusSignIcon} className="h-4 w-4" />
+                    <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
                     <span>เพิ่มงาน</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openModal("session")}
-                    className="mac-btn-glass flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium"
+                    className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-medium"
                   >
-                    <HugeiconsIcon icon={Calendar03Icon} className="h-4 w-4" />
+                    <HugeiconsIcon icon={Calendar03Icon} className="h-3.5 w-3.5" />
                     <span>เพิ่มคาบ</span>
                   </button>
                 </div>
