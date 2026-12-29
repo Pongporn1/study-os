@@ -12,13 +12,11 @@ import type {
 } from "@/lib/types";
 
 const RESOURCE_KINDS: Array<{ id: ResourceKind; label: string }> = [
-  { id: "slides", label: "Slides (สไลด์เรียน / PPTX)" },
-  { id: "handout", label: "Handout (ชีทประกอบ / PDF)" },
-  { id: "syllabus", label: "Syllabus (ประมวลรายวิชา / PDF)" },
-  { id: "drive", label: "Google Drive" },
-  { id: "lms", label: "LMS / Mango" },
+  { id: "handout", label: "Handout / Slides (ชีทประกอบ, สไลด์, PDF)" },
+  { id: "syllabus", label: "Syllabus / LMS (ประมวลรายวิชา)" },
+  { id: "drive_folder", label: "Google Drive Folder" },
   { id: "repo", label: "Repository (GitHub)" },
-  { id: "note", label: "Note / เอกสารโน้ต" },
+  { id: "mine_note", label: "MINE Book / โน้ตในเครื่อง" },
 ];
 
 interface CoursesTabProps {
@@ -55,7 +53,7 @@ export function CoursesTab({
     targetLabel: string;
   } | null>(null);
   const [rTitle, setRTitle] = useState("");
-  const [rKind, setRKind] = useState<ResourceKind>("slides");
+  const [rKind, setRKind] = useState<ResourceKind>("handout");
   const [rUrl, setRUrl] = useState("");
   const [savingResource, setSavingResource] = useState(false);
 
@@ -84,7 +82,7 @@ export function CoursesTab({
       setResourceModal(null);
       setRTitle("");
       setRUrl("");
-      setRKind("slides");
+      setRKind("handout");
       onToast("แนบไฟล์/ลิงก์เรียบร้อย");
       await onRefresh();
     } catch (err) {
@@ -247,7 +245,7 @@ export function CoursesTab({
                       onClick={() => {
                         setRTitle("");
                         setRUrl("");
-                        setRKind("slides");
+                        setRKind("handout");
                         setResourceModal({
                           courseCode: c.code,
                           targetLabel: `วิชา ${c.code}`,
@@ -260,37 +258,43 @@ export function CoursesTab({
                     </button>
                   </div>
 
-                  {/* Course Attachment Cards (LMS, Google Drive, Syllabuses, Slides, Handouts) */}
+                  {/* Course Attachment Cards (deduplicated LMS, Google Drive, Syllabuses, Slides, Handouts, MINE Book) */}
                   {(() => {
                     const courseRes = allResources.filter(
                       (r) => r.course_code === c.code,
                     );
+                    const resUrls = new Set(courseRes.map((r) => r.url));
+                    const showFallbackLms =
+                      isSafeExternalUrl(c.lms_url) && !resUrls.has(c.lms_url!);
+                    const showFallbackDrive =
+                      isSafeExternalUrl(c.drive_url) &&
+                      !resUrls.has(c.drive_url!);
                     const hasAny =
-                      isSafeExternalUrl(c.lms_url) ||
-                      isSafeExternalUrl(c.drive_url) ||
+                      showFallbackLms ||
+                      showFallbackDrive ||
                       courseRes.length > 0;
                     if (!hasAny) return null;
 
                     return (
                       <div className="flex flex-wrap gap-2">
-                        {isSafeExternalUrl(c.lms_url) ? (
+                        {showFallbackLms ? (
                           <AttachmentCard
                             title={`${c.code}-lms`}
                             subtitle="CMU LMS / Mango"
                             href={c.lms_url}
                             kind="lms"
                             size="sm"
-                            className="w-[172px]"
+                            className="w-[178px]"
                           />
                         ) : null}
-                        {isSafeExternalUrl(c.drive_url) ? (
+                        {showFallbackDrive ? (
                           <AttachmentCard
                             title={`${c.code}-drive`}
                             subtitle="Google Drive"
                             href={c.drive_url}
-                            kind="drive"
+                            kind="drive_folder"
                             size="sm"
-                            className="w-[172px]"
+                            className="w-[178px]"
                           />
                         ) : null}
                         {courseRes.map((r) => (
@@ -300,8 +304,20 @@ export function CoursesTab({
                             href={r.url}
                             kind={r.kind}
                             size="sm"
+                            onClick={
+                              !isSafeExternalUrl(r.url)
+                                ? async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(r.url);
+                                      onToast(`คัดลอกพาธ "${r.url}" แล้ว`);
+                                    } catch {
+                                      onToast(`พาธไฟล์: ${r.url}`);
+                                    }
+                                  }
+                                : undefined
+                            }
                             onRemove={() => void handleDeleteResource(r.id, r.title)}
-                            className="w-[196px]"
+                            className="w-[204px]"
                           />
                         ))}
                       </div>
@@ -622,10 +638,10 @@ export function CoursesTab({
               </select>
               <input
                 required
-                type="url"
+                type="text"
                 value={rUrl}
                 onChange={(e) => setRUrl(e.target.value)}
-                placeholder="https://drive.google.com/..."
+                placeholder="URL (https://...) หรือพาธโฟลเดอร์ในเครื่อง (เช่น prob-stat-261306/)"
                 className="mac-input w-full px-3 py-2 text-sm"
               />
               <div className="flex justify-end gap-2 pt-2">

@@ -1337,6 +1337,8 @@ export function App() {
               items={readerItems.length > 0 ? readerItems : feedItems}
               activeId={activeMessageId}
               busy={readerBusy}
+              resources={coursesData?.resources ?? []}
+              courses={coursesList}
               onSelectId={handleSelectReaderId}
               onClose={() => setActiveMessageId(null)}
               onMarkUnread={handleReaderMarkUnread}

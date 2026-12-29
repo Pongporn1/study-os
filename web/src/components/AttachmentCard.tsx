@@ -21,7 +21,7 @@ export interface AttachmentCardProps {
   title: string;
   subtitle?: string;
   href?: string | null;
-  kind?: ResourceKind | AttachmentType;
+  kind?: ResourceKind | AttachmentType | string;
   previewImageUrl?: string | null;
   size?: "md" | "sm";
   onClick?: () => void;
@@ -52,15 +52,31 @@ const TYPE_META: Record<
 export function detectAttachmentType(
   title: string,
   href?: string | null,
-  kind?: ResourceKind | AttachmentType,
+  kind?: ResourceKind | AttachmentType | string,
 ): AttachmentType {
   const lower = `${title} ${href ?? ""}`.toLowerCase();
 
   if (/\.(png|jpe?g|webp|gif|avif|svg)(\?|#|$)/i.test(lower)) return "image";
   if (/\.pdf(\?|#|$)/i.test(lower)) return "pdf";
-  if (/\.(pptx?|key)(\?|#|$)/i.test(lower)) return "pptx";
+  if (/\.(pptx?|key)(\?|#|$)/i.test(lower) || /\bslides?\b/i.test(title)) {
+    return "pptx";
+  }
   if (/\.(docx?|rtf)(\?|#|$)/i.test(lower)) return "docx";
-  if (/\.(xlsx?|csv|numbers)(\?|#|$)/i.test(lower)) return "xlsx";
+  if (
+    /\.(xlsx?|csv|numbers)(\?|#|$)/i.test(lower) ||
+    lower.includes("docs.google.com/spreadsheets") ||
+    /\bsheet\b/i.test(title)
+  ) {
+    return "xlsx";
+  }
+
+  if (lower.includes("docs.google.com/presentation")) return "pptx";
+  if (lower.includes("docs.google.com/document")) return "docx";
+  if (lower.includes("github.com") || lower.includes("gitlab.com")) return "repo";
+  if (lower.includes("mango") || lower.includes("canvas") || lower.includes("instructure.com")) {
+    return "lms";
+  }
+  if (lower.includes("drive.google.com/drive/folders")) return "drive";
 
   if (kind) {
     if (
@@ -77,28 +93,30 @@ export function detectAttachmentType(
     ) {
       return kind;
     }
+    if (kind === "drive_folder") return "drive";
+    if (kind === "mine_note") return "note";
     if (kind === "syllabus" || kind === "handout") return "pdf";
-    if (kind === "slides") return "pptx";
   }
 
-  if (lower.includes("docs.google.com/presentation")) return "pptx";
-  if (lower.includes("docs.google.com/document")) return "docx";
-  if (lower.includes("docs.google.com/spreadsheets")) return "xlsx";
   if (lower.includes("drive.google.com")) return "drive";
-  if (lower.includes("github.com") || lower.includes("gitlab.com")) return "repo";
-  if (lower.includes("mango") || lower.includes("canvas") || lower.includes("lms")) {
-    return "lms";
-  }
   return "link";
 }
 
 export function attachmentDefaultSubtitle(
   type: AttachmentType,
-  kind?: ResourceKind | AttachmentType,
+  kind?: ResourceKind | AttachmentType | string,
 ): string {
-  if (kind === "syllabus") return "PDF · Syllabus";
-  if (kind === "handout") return "PDF · Handout";
-  if (kind === "slides") return "Slides · สไลด์เรียน";
+  if (kind === "mine_note") return "MINE Book · โน้ตในเครื่อง";
+  if (kind === "drive_folder") return "Google Drive Folder";
+  if (kind === "syllabus") {
+    return type === "lms" ? "CMU LMS · Syllabus" : "PDF · Syllabus";
+  }
+  if (kind === "handout") {
+    if (type === "pptx") return "Slides · สไลด์เรียน";
+    if (type === "xlsx") return "Sheet · ตารางกิจกรรม";
+    if (type === "lms") return "CMU LMS · เอกสาร";
+    return "PDF · Handout";
+  }
   if (type === "image") return "Image";
   return TYPE_META[type].label;
 }

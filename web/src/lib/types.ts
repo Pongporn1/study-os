@@ -13,11 +13,9 @@ export type ProjectStatus = "active" | "paused" | "done";
 export type ResourceKind =
   | "syllabus"
   | "handout"
-  | "slides"
+  | "drive_folder"
   | "repo"
-  | "drive"
-  | "lms"
-  | "note";
+  | "mine_note";
 export type ProposalStatus = "pending" | "applied" | "rejected";
 
 export interface BangkokWeekRange {

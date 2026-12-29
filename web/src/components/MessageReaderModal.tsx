@@ -5,11 +5,10 @@ import {
   BookOpen01Icon,
   Calendar03Icon,
   Cancel01Icon,
-  LinkSquare01Icon,
   PencilEdit02Icon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   AgentBotAvatar,
@@ -27,7 +26,9 @@ import {
 import type {
   AgentAlertSource,
   AgentFeedItem,
+  CourseListItem,
   DashboardTab,
+  ResourceRow,
 } from "@/lib/types";
 
 function extractCourseCodes(item: AgentFeedItem): string[] {
@@ -138,10 +139,270 @@ const TAB_ACTION_LABELS: Record<DashboardTab, string> = {
   settings: "ไปหน้าตั้งค่า",
 };
 
+interface ResolvedReference {
+  key: string;
+  title: string;
+  subtitle?: string;
+  href: string | null;
+  localPath?: string | null;
+  kind?: string;
+  isDirect: boolean;
+}
+
+function resolveMessageReferences(
+  item: AgentFeedItem,
+  resources: ResourceRow[],
+  courses: CourseListItem[],
+  detectedCourses: string[],
+  detectedUrls: string[],
+): ResolvedReference[] {
+  const results: ResolvedReference[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushUnique = (ref: ResolvedReference) => {
+    const dedupe = (ref.href || ref.localPath || ref.title).toLowerCase().trim();
+    if (!dedupe || seenKeys.has(dedupe)) return;
+    seenKeys.add(dedupe);
+    results.push(ref);
+  };
+
+  const meta = (item.meta ?? {}) as Record<string, unknown>;
+
+  // 1. Explicit file citations attached by Gemini MCP (`meta.references`)
+  if (Array.isArray(meta.references)) {
+    for (let i = 0; i < meta.references.length; i += 1) {
+      const r = meta.references[i] as Record<string, unknown>;
+      const title = typeof r?.title === "string" ? r.title.trim() : "";
+      if (!title) continue;
+      const rawUrl = typeof r.url === "string" ? r.url.trim() : null;
+      const isWeb = isSafeExternalUrl(rawUrl);
+      pushUnique({
+        key: `meta-ref-${i}`,
+        title,
+        subtitle:
+          typeof r.note === "string" && r.note.trim()
+            ? r.note.trim()
+            : isWeb
+              ? "อ้างอิงโดยตรง"
+              : rawUrl
+                ? `อ้างอิงโดยตรง · ${rawUrl}`
+                : "อ้างอิงโดยตรง",
+        href: isWeb ? rawUrl : null,
+        localPath: !isWeb && rawUrl ? rawUrl : null,
+        kind: typeof r.kind === "string" ? r.kind : undefined,
+        isDirect: true,
+      });
+    }
+  }
+
+  // 2. Drive Sync new files (`meta.new_files`)
+  if (Array.isArray(meta.new_files)) {
+    for (let i = 0; i < meta.new_files.length; i += 1) {
+      const f = meta.new_files[i] as Record<string, unknown>;
+      const name = typeof f?.name === "string" ? f.name.trim() : "";
+      if (!name) continue;
+      const link =
+        typeof f.webViewLink === "string"
+          ? f.webViewLink
+          : typeof f.url === "string"
+            ? f.url
+            : null;
+      pushUnique({
+        key: `drive-file-${i}`,
+        title: name,
+        subtitle:
+          typeof f.mimeType === "string" && f.mimeType.includes("pdf")
+            ? "PDF · ไฟล์ใหม่จาก Google Drive"
+            : "ไฟล์ใหม่จาก Google Drive",
+        href: isSafeExternalUrl(link) ? link : null,
+        isDirect: true,
+      });
+    }
+  }
+
+  // 3. Proposal source file (`meta.source_ref`)
+  if (typeof meta.source_ref === "string" && meta.source_ref.trim()) {
+    const rawRef = meta.source_ref.trim();
+    const isWeb = isSafeExternalUrl(rawRef);
+    const basename = rawRef.split(/[\\/]/).filter(Boolean).pop() ?? rawRef;
+    pushUnique({
+      key: "proposal-source-ref",
+      title: basename,
+      subtitle: "ไฟล์ต้นทาง Proposal",
+      href: isWeb ? rawRef : null,
+      localPath: !isWeb ? rawRef : null,
+      kind:
+        typeof meta.source_kind === "string" &&
+        meta.source_kind.includes("pdf")
+          ? "pdf"
+          : undefined,
+      isDirect: true,
+    });
+  }
+
+  // 4. Explicit URLs detected inside message body
+  for (let i = 0; i < detectedUrls.length; i += 1) {
+    const url = detectedUrls[i]!;
+    const matchedRes = resources.find((r) => r.url === url);
+    if (matchedRes) {
+      pushUnique({
+        key: `url-res-${matchedRes.id}`,
+        title: matchedRes.title,
+        subtitle: matchedRes.course_code
+          ? `อ้างอิงในข้อความ · วิชา ${matchedRes.course_code}`
+          : "อ้างอิงในข้อความ",
+        href: url,
+        kind: matchedRes.kind,
+        isDirect: true,
+      });
+    } else {
+      let label = "External Link";
+      try {
+        const parsed = new URL(url);
+        const seg = parsed.pathname.split("/").filter(Boolean).pop();
+        label =
+          seg && seg.includes(".")
+            ? decodeURIComponent(seg)
+            : parsed.hostname.replace(/^www\./, "");
+      } catch {
+        label = "ลิงก์แนบ";
+      }
+      pushUnique({
+        key: `url-${i}`,
+        title: label,
+        subtitle: url.includes("drive.google.com")
+          ? "Google Drive · อ้างอิงในข้อความ"
+          : "ลิงก์อ้างอิงในข้อความ",
+        href: url,
+        isDirect: true,
+      });
+    }
+  }
+
+  // 5. Explicit filenames mentioned in text (e.g. Exercises-206162.pdf, Handout 10, L13-14)
+  const fullTextLower = `${item.title}\n${item.full_body}`.toLowerCase();
+  const fileTokenMatches =
+    `${item.title}\n${item.full_body}`.match(
+      /[\w.-]+\.(?:pdf|pptx?|docx?|xlsx?|csv|json|md|png|jpe?g)/gi,
+    ) ?? [];
+  for (let i = 0; i < fileTokenMatches.length; i += 1) {
+    const token = fileTokenMatches[i]!;
+    const matchedRes = resources.find(
+      (r) =>
+        r.title.toLowerCase().includes(token.toLowerCase()) ||
+        r.url.toLowerCase().includes(token.toLowerCase()),
+    );
+    if (matchedRes) {
+      const isWeb = isSafeExternalUrl(matchedRes.url);
+      pushUnique({
+        key: `token-res-${matchedRes.id}`,
+        title: matchedRes.title,
+        subtitle: matchedRes.course_code
+          ? `อ้างอิงไฟล์ · วิชา ${matchedRes.course_code}`
+          : "อ้างอิงไฟล์ในข้อความ",
+        href: isWeb ? matchedRes.url : null,
+        localPath: !isWeb ? matchedRes.url : null,
+        kind: matchedRes.kind,
+        isDirect: true,
+      });
+    } else {
+      pushUnique({
+        key: `token-${i}`,
+        title: token,
+        subtitle: "ชื่อไฟล์ที่อ้างถึงในข้อความ",
+        href: null,
+        localPath: token,
+        isDirect: true,
+      });
+    }
+  }
+
+  // 6. Course reference files from StudyOS D1 `resources` for every course mentioned in this message
+  if (detectedCourses.length > 0) {
+    const isExamContext = /สอบ|midterm|final|exam|quiz|syllabus/i.test(
+      fullTextLower,
+    );
+    const isSlideContext = /slide|handout|lecture|session|บท|อ่าน/i.test(
+      fullTextLower,
+    );
+
+    const courseResources = resources
+      .filter((r) => r.course_code && detectedCourses.includes(r.course_code))
+      .map((r) => {
+        let score = 0;
+        const t = r.title.toLowerCase();
+        if (isExamContext && (r.kind === "syllabus" || /midterm|quiz|exam|intro|exercise/i.test(t))) {
+          score += 3;
+        }
+        if (isSlideContext && (r.kind === "handout" || r.kind === "drive_folder" || /slide|handout/i.test(t))) {
+          score += 3;
+        }
+        if (r.kind === "handout" || r.kind === "syllabus") score += 2;
+        if (r.kind === "drive_folder") score += 1;
+        return { r, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    for (const { r } of courseResources) {
+      const isWeb = isSafeExternalUrl(r.url);
+      pushUnique({
+        key: `course-res-${r.id}`,
+        title: r.title,
+        subtitle: `ไฟล์อ้างอิงวิชา ${r.course_code}`,
+        href: isWeb ? r.url : null,
+        localPath: !isWeb ? r.url : null,
+        kind: r.kind,
+        isDirect: false,
+      });
+    }
+
+    // Fallback to course LMS / Drive / MINE book if course has no rows in `resources`
+    for (const code of detectedCourses) {
+      const c = courses.find((x) => x.code === code);
+      if (!c) continue;
+      if (isSafeExternalUrl(c.drive_url)) {
+        pushUnique({
+          key: `course-drive-${code}`,
+          title: `Google Drive — ${code}`,
+          subtitle: `ไฟล์อ้างอิงวิชา ${code}`,
+          href: c.drive_url,
+          kind: "drive_folder",
+          isDirect: false,
+        });
+      }
+      if (isSafeExternalUrl(c.lms_url)) {
+        pushUnique({
+          key: `course-lms-${code}`,
+          title: `Mango LMS — ${code}`,
+          subtitle: `หน้าวิชา ${code}`,
+          href: c.lms_url,
+          kind: "lms",
+          isDirect: false,
+        });
+      }
+      if (c.mine_book_path) {
+        pushUnique({
+          key: `course-mine-${code}`,
+          title: `MINE Book — ${c.mine_book_path}`,
+          subtitle: `โน้ตวิชา ${code} (คลิกเพื่อคัดลอกพาธ)`,
+          href: null,
+          localPath: c.mine_book_path,
+          kind: "mine_note",
+          isDirect: false,
+        });
+      }
+    }
+  }
+
+  return results;
+}
+
 interface MessageReaderModalProps {
   items: AgentFeedItem[];
   activeId: string | null;
   busy: boolean;
+  resources: ResourceRow[];
+  courses: CourseListItem[];
   onSelectId: (id: string) => void;
   onClose: () => void;
   onMarkUnread: (item: AgentFeedItem) => Promise<void> | void;
@@ -158,6 +419,8 @@ export function MessageReaderModal({
   items,
   activeId,
   busy,
+  resources,
+  courses,
   onSelectId,
   onClose,
   onMarkUnread,
@@ -170,6 +433,11 @@ export function MessageReaderModal({
   onToast,
 }: MessageReaderModalProps) {
   const { roster } = useBotRoster();
+  const [showAllRefs, setShowAllRefs] = useState(false);
+
+  useEffect(() => {
+    setShowAllRefs(false);
+  }, [activeId]);
   const currentIndex = activeId
     ? items.findIndex((i) => i.id === activeId)
     : -1;
@@ -484,71 +752,88 @@ export function MessageReaderModal({
             {item.full_body}
           </div>
 
-          {/* Gmail-style File & Link Attachments (Drive files or external URLs in message) */}
+          {/* Gmail-style Source File References & Attachments */}
           {(() => {
-            const metaFiles: Array<{ title: string; href: string | null; subtitle?: string }> = [];
-            const rawFiles =
-              item.meta && Array.isArray((item.meta as Record<string, unknown>).new_files)
-                ? ((item.meta as Record<string, unknown>).new_files as Array<Record<string, unknown>>)
-                : [];
-            for (const f of rawFiles) {
-              const name = typeof f.name === "string" ? f.name : null;
-              const link =
-                typeof f.webViewLink === "string"
-                  ? f.webViewLink
-                  : typeof f.url === "string"
-                    ? f.url
-                    : null;
-              if (name) {
-                metaFiles.push({
-                  title: name,
-                  href: link,
-                  subtitle:
-                    typeof f.mimeType === "string" && f.mimeType.includes("pdf")
-                      ? "PDF · Google Drive"
-                      : "Google Drive",
-                });
-              }
-            }
-            const seenHref = new Set(metaFiles.map((x) => x.href).filter(Boolean));
-            for (const url of detectedUrls) {
-              if (seenHref.has(url)) continue;
-              let label = "External Link";
-              try {
-                const parsed = new URL(url);
-                const seg = parsed.pathname.split("/").filter(Boolean).pop();
-                label = seg && seg.includes(".")
-                  ? decodeURIComponent(seg)
-                  : parsed.hostname.replace(/^www\./, "");
-              } catch {
-                label = "ลิงก์แนบ";
-              }
-              metaFiles.push({
-                title: label,
-                href: url,
-                subtitle: url.includes("drive.google.com")
-                  ? "Google Drive"
-                  : undefined,
-              });
-            }
-            if (metaFiles.length === 0) return null;
+            const refs = resolveMessageReferences(
+              item,
+              resources,
+              courses,
+              detectedCourses,
+              detectedUrls,
+            );
+            if (refs.length === 0) return null;
+
+            const hasDirect = refs.some((r) => r.isDirect);
+            const visibleRefs = showAllRefs ? refs : refs.slice(0, 4);
+            const hiddenCount = refs.length - visibleRefs.length;
 
             return (
               <div className="mt-5">
-                <div
-                  className="mb-2 text-[11px] font-semibold"
-                  style={{ color: "var(--text-tertiary)" }}
-                >
-                  ไฟล์และลิงก์แนบ ({metaFiles.length})
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="text-[11px] font-semibold"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      อ้างอิงจากไฟล์ / เอกสาร ({refs.length})
+                    </span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                      style={{
+                        background: hasDirect
+                          ? "var(--success-soft)"
+                          : "var(--accent-soft)",
+                        color: hasDirect ? "var(--success)" : "var(--accent)",
+                      }}
+                    >
+                      {hasDirect
+                        ? "อ้างอิงตรงจากไฟล์"
+                        : detectedCourses.length > 0
+                          ? `เอกสารวิชา ${detectedCourses.join(", ")}`
+                          : "เอกสารที่เกี่ยวข้อง"}
+                    </span>
+                  </div>
+                  {hiddenCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllRefs(true)}
+                      className="cursor-pointer text-[11px] font-semibold hover:underline"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      ดูทั้งหมด (+{hiddenCount})
+                    </button>
+                  ) : showAllRefs && refs.length > 4 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllRefs(false)}
+                      className="cursor-pointer text-[11px] font-semibold hover:underline"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      ย่อรายการ
+                    </button>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {metaFiles.map((att, idx) => (
+                  {visibleRefs.map((ref) => (
                     <AttachmentCard
-                      key={`${att.title}-${idx}`}
-                      title={att.title}
-                      subtitle={att.subtitle}
-                      href={att.href}
-                      className="w-[228px]"
+                      key={ref.key}
+                      title={ref.title}
+                      subtitle={ref.subtitle}
+                      href={ref.href}
+                      kind={ref.kind}
+                      onClick={
+                        !ref.href && ref.localPath
+                          ? async () => {
+                              try {
+                                await navigator.clipboard.writeText(ref.localPath!);
+                                onToast(`คัดลอกพาธ "${ref.localPath}" แล้ว`);
+                              } catch {
+                                onToast(`ไฟล์อ้างอิง: ${ref.localPath}`);
+                              }
+                            }
+                          : undefined
+                      }
+                      className="w-full sm:w-[242px]"
                     />
                   ))}
                 </div>
@@ -636,25 +921,6 @@ export function MessageReaderModal({
                   <HugeiconsIcon icon={Calendar03Icon} className="h-3 w-3" />
                   <span>ปฏิทิน {formatThaiDateShort(iso)}</span>
                 </button>
-              ))}
-
-              {/* External Drive / URL Chips */}
-              {detectedUrls.map((url) => (
-                <a
-                  key={url}
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mac-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold"
-                  style={{ color: "var(--success)" }}
-                >
-                  <HugeiconsIcon icon={LinkSquare01Icon} className="h-3 w-3" />
-                  <span>
-                    {url.includes("drive.google.com")
-                      ? "เปิดไฟล์ใน Google Drive"
-                      : "เปิดลิงก์ภายนอก"}
-                  </span>
-                </a>
               ))}
             </div>
           </div>

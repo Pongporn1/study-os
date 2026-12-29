@@ -987,6 +987,18 @@ export function createStudyOsMcpServer(
           .boolean()
           .optional()
           .describe("When true, previews message without sending HTTP requests (default false)."),
+        references: z
+          .array(
+            z.object({
+              title: z.string().describe("File or document name being cited (e.g. '261449 Syllabus 2/2569 PDF')."),
+              url: z.string().optional().describe("Optional URL or local path of the cited file."),
+              kind: z.string().optional().describe("Optional kind: syllabus, handout, drive_folder, repo, mine_note, pdf, pptx, docx, xlsx."),
+              note: z.string().optional().describe("Optional short citation note (e.g. 'อ้างอิงหน้า 3 · ตารางสอบ')."),
+            }),
+          )
+          .max(10)
+          .optional()
+          .describe("Optional list of source files/documents cited by this alert so they render as clickable attachments in the StudyOS Message Reader."),
       },
       annotations: {
         readOnlyHint: false,

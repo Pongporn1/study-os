@@ -487,6 +487,9 @@ export async function sendCustomNotification(
           tool: "send_notification",
           channel: input.channel,
           dedupe_key: dedupeKey,
+          ...(input.references && input.references.length > 0
+            ? { references: input.references }
+            : {}),
         },
       },
       { now: realNow },

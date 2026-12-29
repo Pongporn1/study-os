@@ -49,7 +49,7 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
   }
 
   it("populates agent_feed_items from MCP send_notification, Cron run_notifications, Drive watch, and propose_ingest", async () => {
-    // 1. MCP send_notification
+    // 1. MCP send_notification with explicit file citations
     await sendCustomNotification(
       handle.db,
       {
@@ -57,6 +57,14 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
         message: "อย่าลืมทวน Stub vs Mock ก่อนสอบวันที่ 2027-01-25\nเนื้อหา S01-S16",
         channel: "all",
         dry_run: false,
+        references: [
+          {
+            title: "261449 Syllabus 2/2569 PDF",
+            url: "https://drive.google.com/file/d/1FYvEIKl_VAVl5N90kzrmMRoXJwB6A8vQ/view",
+            kind: "syllabus",
+            note: "อ้างอิงหน้า 3 · ตารางสอบ",
+          },
+        ],
       },
       { now: new Date("2026-12-29T07:31:00+07:00"), env: {} },
     );
@@ -142,6 +150,14 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
     expect(mcpItem.read).toBe(false);
     expect(mcpItem.starred).toBe(false);
     expect(mcpItem.archived).toBe(false);
+    expect(mcpItem.meta?.references).toEqual([
+      {
+        title: "261449 Syllabus 2/2569 PDF",
+        url: "https://drive.google.com/file/d/1FYvEIKl_VAVl5N90kzrmMRoXJwB6A8vQ/view",
+        kind: "syllabus",
+        note: "อ้างอิงหน้า 3 · ตารางสอบ",
+      },
+    ]);
 
     const driveItem = listJson.items.find((i) => i.source === "drive")!;
     expect(driveItem.target_tab).toBe("courses");
