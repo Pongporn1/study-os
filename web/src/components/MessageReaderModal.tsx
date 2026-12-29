@@ -8,10 +8,13 @@ import {
   PencilEdit02Icon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
+import { RiStopCircleLine, RiVolumeUpLine } from "@remixicon/react";
 import { useEffect, useMemo, useState } from "react";
 
 import {
   AgentBotAvatar,
+  speakWithAgentVoice,
+  stopAgentSpeech,
   useBotRoster,
 } from "@/components/AgentBotAvatar";
 import { AttachmentCard } from "@/components/AttachmentCard";
@@ -434,10 +437,15 @@ export function MessageReaderModal({
 }: MessageReaderModalProps) {
   const { roster } = useBotRoster();
   const [showAllRefs, setShowAllRefs] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
   useEffect(() => {
     setShowAllRefs(false);
+    stopAgentSpeech();
+    setSpeaking(false);
   }, [activeId]);
+
+  useEffect(() => () => stopAgentSpeech(), []);
   const currentIndex = activeId
     ? items.findIndex((i) => i.id === activeId)
     : -1;
@@ -469,7 +477,30 @@ export function MessageReaderModal({
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    const handleToggleSpeak = () => {
+    if (speaking) {
+      stopAgentSpeech();
+      setSpeaking(false);
+      return;
+    }
+    if (botProfile.voiceName === "off") {
+      onToast("เสียงอ่านของ Agent ตัวนี้ถูกปิดไว้ — เปิดได้ใน แต่งบอท");
+      return;
+    }
+    setSpeaking(true);
+    const ok = speakWithAgentVoice(`${item.title}. ${item.full_body}`, {
+      voiceName: botProfile.voiceName,
+      language: botProfile.language,
+      playbackRate: botProfile.playbackRate,
+      onEnd: () => setSpeaking(false),
+    });
+    if (!ok) {
+      setSpeaking(false);
+      onToast("เบราว์เซอร์นี้ไม่รองรับเสียงอ่านข้อความ");
+    }
+  };
+
+  return () => window.removeEventListener("keydown", onKeyDown);
   }, [item, hasPrev, hasNext, currentIndex, items, onClose, onSelectId]);
 
   const detectedCourses = useMemo(
@@ -498,6 +529,29 @@ export function MessageReaderModal({
       onToast("คัดลอกข้อความแล้ว");
     } catch {
       onToast("ไม่สามารถคัดลอกข้อความได้");
+    }
+  };
+
+  const handleToggleSpeak = () => {
+    if (speaking) {
+      stopAgentSpeech();
+      setSpeaking(false);
+      return;
+    }
+    if (botProfile.voiceName === "off") {
+      onToast("เสียงอ่านของ Agent ตัวนี้ถูกปิดไว้ — เปิดได้ใน แต่งบอท");
+      return;
+    }
+    setSpeaking(true);
+    const ok = speakWithAgentVoice(`${item.title}. ${item.full_body}`, {
+      voiceName: botProfile.voiceName,
+      language: botProfile.language,
+      playbackRate: botProfile.playbackRate,
+      onEnd: () => setSpeaking(false),
+    });
+    if (!ok) {
+      setSpeaking(false);
+      onToast("เบราว์เซอร์นี้ไม่รองรับเสียงอ่านข้อความ");
     }
   };
 
@@ -698,22 +752,38 @@ export function MessageReaderModal({
                   profileOverride={botProfile}
                   size={48}
                   interactive={true}
-                  state={busy ? "working" : "default"}
+                  state={busy || speaking ? "working" : "default"}
                   whirl={busy ? 1 : 0}
                   seedKey={`reader-${item.id}`}
                 />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="truncate text-[14px] font-semibold">
                     {botProfile.senderName}
                   </span>
                   <button
                     type="button"
+                    onClick={handleToggleSpeak}
+                    className="mac-btn-glass flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium"
+                    style={{
+                      color: speaking ? "var(--accent)" : "var(--text-secondary)",
+                    }}
+                    title="ให้น้องอ่านข้อความนี้ให้ฟัง"
+                  >
+                    {speaking ? (
+                      <RiStopCircleLine className="h-3 w-3" />
+                    ) : (
+                      <RiVolumeUpLine className="h-3 w-3" />
+                    )}
+                    <span>{speaking ? "หยุดอ่าน" : "ฟังเสียง"}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => onCustomizeBot(item.source)}
                     className="mac-btn-glass flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium"
                     style={{ color: "var(--text-secondary)" }}
-                    title="ปรับแต่งบอทตัวนี้"
+                    title="ปรับแต่งน้อง Agent ตัวนี้"
                   >
                     <HugeiconsIcon icon={PencilEdit02Icon} className="h-2.5 w-2.5" />
                     <span>แต่งบอท</span>
@@ -767,7 +837,30 @@ export function MessageReaderModal({
             const visibleRefs = showAllRefs ? refs : refs.slice(0, 4);
             const hiddenCount = refs.length - visibleRefs.length;
 
-            return (
+            const handleToggleSpeak = () => {
+    if (speaking) {
+      stopAgentSpeech();
+      setSpeaking(false);
+      return;
+    }
+    if (botProfile.voiceName === "off") {
+      onToast("เสียงอ่านของ Agent ตัวนี้ถูกปิดไว้ — เปิดได้ใน แต่งบอท");
+      return;
+    }
+    setSpeaking(true);
+    const ok = speakWithAgentVoice(`${item.title}. ${item.full_body}`, {
+      voiceName: botProfile.voiceName,
+      language: botProfile.language,
+      playbackRate: botProfile.playbackRate,
+      onEnd: () => setSpeaking(false),
+    });
+    if (!ok) {
+      setSpeaking(false);
+      onToast("เบราว์เซอร์นี้ไม่รองรับเสียงอ่านข้อความ");
+    }
+  };
+
+  return (
               <div className="mt-5">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">

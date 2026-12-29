@@ -1411,3 +1411,135 @@ body::-webkit-scrollbar,
     border-radius: 22px;
   }
 }
+
+/* Cute Animated Paper Avatar micro-motion (GPU transform only, zero canvas loop) */
+.paper-avatar-body {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.paper-avatar-interactive:hover .paper-avatar-body {
+  transform: translateY(-2px) scale(1.06) rotate(-2deg);
+}
+
+.paper-avatar-idle .paper-avatar-body {
+  animation: paperFloat 4.2s ease-in-out var(--paper-delay, 0s) infinite;
+}
+
+.paper-avatar-working .paper-avatar-body {
+  animation: paperBounce 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+.paper-avatar-sleeping .paper-avatar-body {
+  animation: paperSleepBreath 3.6s ease-in-out var(--paper-delay, 0s) infinite;
+}
+
+.paper-avatar-hop .paper-avatar-body {
+  animation: paperSquishHop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+.paper-avatar-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: paperBlink 4.8s ease-in-out var(--paper-delay, 0s) infinite;
+}
+
+.paper-avatar-sparkles {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: paperSparkle 1.3s ease-in-out infinite;
+}
+
+.paper-avatar-zzz {
+  animation: paperZzz 2.4s ease-in-out infinite;
+}
+
+@keyframes paperFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-2.4px) rotate(1.4deg);
+  }
+}
+
+@keyframes paperBounce {
+  0%, 100% {
+    transform: translateY(0px) scale(1, 1);
+  }
+  30% {
+    transform: translateY(2px) scale(1.08, 0.92);
+  }
+  65% {
+    transform: translateY(-6px) scale(0.95, 1.07) rotate(-3deg);
+  }
+}
+
+@keyframes paperSleepBreath {
+  0%, 100% {
+    transform: translateY(1px) scale(1, 0.98);
+  }
+  50% {
+    transform: translateY(-1px) scale(1.03, 1.02);
+  }
+}
+
+@keyframes paperSquishHop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  25% {
+    transform: translateY(4px) scale(1.14, 0.86);
+  }
+  58% {
+    transform: translateY(-10px) scale(0.94, 1.08) rotate(-5deg);
+  }
+  82% {
+    transform: translateY(1px) scale(1.04, 0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes paperBlink {
+  0%, 44%, 50%, 100% {
+    transform: scaleY(1);
+  }
+  47% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes paperSparkle {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.9) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12) rotate(12deg);
+  }
+}
+
+@keyframes paperZzz {
+  0%, 100% {
+    opacity: 0.25;
+    transform: translate(0, 2px);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translate(2px, -3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-avatar-body,
+  .paper-avatar-eyes,
+  .paper-avatar-sparkles,
+  .paper-avatar-zzz {
+    animation: none !important;
+    transition: none !important;
+  }
+}

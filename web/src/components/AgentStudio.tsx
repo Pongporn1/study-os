@@ -1,41 +1,46 @@
 import {
-  botAvatarPalette,
-  botAvatarTypes,
-  type BotAvatarFace,
-  type BotAvatarGlasses,
-  type BotAvatarHat,
-  type BotAvatarShading,
-  type BotAvatarState,
-  type BotAvatarType,
-} from "bot-avatars";
-import {
   RiAddLine,
+  RiArrowDownSLine,
+  RiArrowUpSLine,
   RiDeleteBinLine,
   RiDownload2Line,
+  RiGlobalLine,
+  RiNotification3Line,
   RiPlayLine,
   RiRobot2Line,
   RiSaveLine,
+  RiShuffleLine,
+  RiSparkling2Line,
+  RiStopCircleLine,
   RiUploadCloud2Line,
+  RiVolumeUpLine,
 } from "@remixicon/react";
 import { useEffect, useMemo, useState } from "react";
 
 import {
-  AgentBotAvatar,
+  agentToBotProfile,
   DEFAULT_BOT_ROSTER,
+  speakWithAgentVoice,
+  stopAgentSpeech,
   syncBotRosterFromAgents,
-  type AgentBotProfile,
 } from "@/components/AgentBotAvatar";
+import {
+  PAPER_COLORS,
+  PAPER_EXPRESSIONS,
+  PAPER_SHAPES,
+  PaperAvatar,
+  PaperShapeIcon,
+  type PaperAvatarState,
+  type PaperExpression,
+  type PaperShape,
+} from "@/components/PaperAvatar";
 import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/buttons/button-group";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { ComboBox, ComboBoxItem } from "@/components/base/combobox/combobox";
 import { FileUpload } from "@/components/base/file-upload/file-upload";
-import {
-  Modal,
-  ModalBody,
-  ModalHeader,
-} from "@/components/base/modal/modal";
+import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { SearchField } from "@/components/base/search-field/search-field";
 import { Switch } from "@/components/base/switch/switch";
 import { studyApi } from "@/lib/api";
@@ -46,99 +51,44 @@ import type {
   WorkspaceMode,
 } from "@/lib/types";
 
-const SCOPE_OPTIONS: Array<{ id: WorkspaceMode; label: string }> = [
-  { id: "personal", label: "ส่วนบุคคล" },
-  { id: "team", label: "ทีม" },
-  { id: "organization", label: "องค์กร" },
+const AI_MODELS = [
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro · วางแผนและวิเคราะห์เชิงลึก" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash · เร็ว ประหยัด เตือนไว" },
+  { id: "claude-sonnet-4", label: "Claude Sonnet · สรุปเอกสารและโค้ด" },
+  { id: "gpt-4.1-mini", label: "GPT-4.1 Mini · ตรวจเช็กตารางอัตโนมัติ" },
+  { id: "studyos-cron", label: "StudyOS Deterministic Cron Engine" },
 ];
 
-const SOURCE_OPTIONS: Array<{ id: AgentAlertSource; label: string }> = [
-  { id: "mcp", label: "Gemini MCP" },
-  { id: "drive", label: "Drive Sync" },
-  { id: "cron", label: "Cron อัตโนมัติ" },
-  { id: "proposal", label: "Proposal Gate" },
+const AGENT_TOOLS = [
+  { id: "get_agenda", label: "ดูตารางเรียน", desc: "อ่านคาบเรียนประจำวัน/สัปดาห์" },
+  { id: "list_deadlines", label: "เช็กเดดไลน์", desc: "ตรวจสอบงานใกล้ครบกำหนด" },
+  { id: "upsert_task", label: "สร้าง/แก้งาน", desc: "บันทึกงานและการบ้านลง D1" },
+  { id: "send_notification", label: "ส่งแจ้งเตือน", desc: "โพสต์ลง Gemini Feed + มือถือ" },
+  { id: "check_drive_updates", label: "สแกน Google Drive", desc: "ตรวจจับสไลด์และชีทใหม่" },
+  { id: "propose_ingest", label: "สร้าง Proposal", desc: "เสนออัปเดตให้เจ้าของอนุมัติ" },
+  { id: "sync_calendar", label: "ซิงก์ปฏิทิน", desc: "ส่งออก Google Calendar" },
+  { id: "list_courses", label: "ดูรายวิชา", desc: "เข้าถึงรายวิชาและโปรเจกต์" },
 ];
 
-const MODEL_OPTIONS = [
-  { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro · คิดวิเคราะห์ลึก" },
-  { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash · เร็วและประหยัด" },
-  { id: "claude-sonnet-4", name: "Claude Sonnet · โค้ดและเอกสาร" },
-  { id: "gpt-4.1", name: "GPT-4.1 · วางแผนทีม/องค์กร" },
-  { id: "deterministic-cron", name: "Deterministic Cron Engine" },
-  { id: "custom-mcp", name: "Custom External MCP Agent" },
+const LANGUAGE_OPTIONS = [
+  { id: "auto", label: "Auto-detect (อัตโนมัติ)" },
+  { id: "th", label: "ไทย (Thai)" },
+  { id: "en", label: "English" },
+  { id: "ja", label: "日本語 (Japanese)" },
+  { id: "zh", label: "中文 (Chinese)" },
+  { id: "es", label: "Español" },
+  { id: "fr", label: "Français" },
+  { id: "de", label: "Deutsch" },
 ];
 
-const SCHEDULE_OPTIONS: Array<{ id: AgentScheduleMode; label: string }> = [
-  { id: "manual", label: "เรียกใช้เอง / ผ่าน MCP" },
-  { id: "morning_digest", label: "สรุปเช้า 07:30 (+07)" },
-  { id: "deadline_watch", label: "เฝ้าเดดไลน์ 24 ชม. / 3 ชม." },
-  { id: "drive_watch", label: "เมื่อมีไฟล์ใหม่ใน Drive" },
-];
+const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5] as const;
 
-const CAPABILITY_TOOLS = [
-  { id: "calendar", label: "ปฏิทินและตารางเรียน" },
-  { id: "tasks", label: "งาน การบ้าน และเดดไลน์" },
-  { id: "courses", label: "รายวิชาและไฟล์เอกสาร" },
-  { id: "drive", label: "Google Drive Sync" },
-  { id: "notifications", label: "แจ้งเตือน Feed + มือถือ" },
-  { id: "proposals", label: "อนุมัติ Proposal (HITL)" },
-];
-
-const SHAPE_LABELS: Record<BotAvatarType, string> = {
-  star: "ดาว",
-  clover: "โคลเวอร์",
-  flower: "ดอกไม้",
-  cat: "แมว",
-  cloud: "เมฆ",
-  droid: "ดรอยด์",
-  mech: "หุ่นยนต์",
-  alien: "เอเลี่ยน",
-  ghost: "ผีน้อย",
-  blob: "สไลม์",
-  circle: "กลม",
-  square: "เหลี่ยม",
-  triangle: "สามเหลี่ยม",
-  drop: "หยดน้ำ",
-  hexagon: "หกเหลี่ยม",
-  pill: "แคปซูล",
-  pebble: "หินมน",
-  puddle: "แอ่งน้ำ",
+const SCHEDULE_LABELS: Record<AgentScheduleMode, string> = {
+  manual: "กดสั่งเอง",
+  morning_digest: "สรุปเช้า 07:30",
+  deadline_watch: "เตือนเดดไลน์ทุก 3 ชม.",
+  drive_watch: "เฝ้าไฟล์ Google Drive",
 };
-
-const SHADING_OPTIONS: Array<{ id: BotAvatarShading; label: string }> = [
-  { id: "crisp", label: "คมชัด (เร็วสุด)" },
-  { id: "smooth", label: "นุ่มนวล" },
-  { id: "plastic", label: "มันวาว 3D" },
-  { id: "fabric", label: "ตุ๊กตาขนฟู" },
-  { id: "flat", label: "Flat" },
-];
-
-const HAT_OPTIONS: Array<{ id: BotAvatarHat; label: string }> = [
-  { id: "none", label: "ไม่ใส่" },
-  { id: "beret", label: "เบเร่ต์" },
-  { id: "beanie", label: "บีนนี่" },
-  { id: "crown", label: "มงกุฎ" },
-  { id: "party", label: "ปาร์ตี้" },
-];
-
-const GLASSES_OPTIONS: Array<{ id: BotAvatarGlasses; label: string }> = [
-  { id: "none", label: "ไม่ใส่" },
-  { id: "round", label: "กลม" },
-  { id: "square", label: "เหลี่ยม" },
-  { id: "shades", label: "กันแดด" },
-];
-
-const COLOR_SWATCHES = [
-  "#5b8cff",
-  "#22c55e",
-  "#fbbf24",
-  "#fb7185",
-  "#a855f7",
-  "#14b8a6",
-  "#f97316",
-  "#38bdf8",
-  "#ec4899",
-];
 
 interface DraftAgent {
   id?: string;
@@ -153,22 +103,18 @@ interface DraftAgent {
   schedule_mode: AgentScheduleMode;
   enabled: boolean;
   is_builtin: boolean;
-  avatar: {
-    type: BotAvatarType;
-    color: string;
-    face: BotAvatarFace;
-    shading: BotAvatarShading;
-    hat: BotAvatarHat;
-    glasses: BotAvatarGlasses;
-    headphones: boolean;
-    bowTie: boolean;
-    accessoryColor: string;
-  };
+  // Cute Paper Avatar + Preferences stored in avatar_config
+  shape: PaperShape;
+  expression: PaperExpression;
+  color: string;
+  language: string;
+  notifyEnabled: boolean;
+  voiceName: string;
+  playbackRate: number;
 }
 
 function agentToDraft(agent: StudyAgent): DraftAgent {
-  const def = DEFAULT_BOT_ROSTER[agent.source_key] ?? DEFAULT_BOT_ROSTER.mcp;
-  const cfg = (agent.avatar_config ?? {}) as Partial<AgentBotProfile>;
+  const profile = agentToBotProfile(agent);
   return {
     id: agent.id,
     name: agent.name,
@@ -177,73 +123,68 @@ function agentToDraft(agent: StudyAgent): DraftAgent {
     scope: agent.scope,
     role_description: agent.role_description,
     system_prompt: agent.system_prompt,
-    model: agent.model || "gemini-2.5-pro",
-    tools: Array.isArray(agent.tools) ? agent.tools : [],
-    schedule_mode: agent.schedule_mode ?? "manual",
+    model: agent.model || "gemini-2.5-flash",
+    tools: [...agent.tools],
+    schedule_mode: agent.schedule_mode,
     enabled: agent.enabled,
     is_builtin: agent.is_builtin,
-    avatar: {
-      type: (cfg.type as BotAvatarType) ?? def.type,
-      color: typeof cfg.color === "string" ? cfg.color : def.color,
-      face: (cfg.face as BotAvatarFace) ?? def.face,
-      shading: (cfg.shading as BotAvatarShading) ?? "crisp",
-      hat: (cfg.hat as BotAvatarHat) ?? def.hat,
-      glasses: (cfg.glasses as BotAvatarGlasses) ?? def.glasses,
-      headphones: Boolean(cfg.headphones ?? def.headphones),
-      bowTie: Boolean(cfg.bowTie ?? def.bowTie),
-      accessoryColor:
-        typeof cfg.accessoryColor === "string"
-          ? cfg.accessoryColor
-          : def.accessoryColor,
-    },
+    shape: profile.shape,
+    expression: profile.expression,
+    color: profile.color,
+    language: profile.language,
+    notifyEnabled: profile.notifyEnabled,
+    voiceName: profile.voiceName,
+    playbackRate: profile.playbackRate,
   };
 }
 
 function newBlankDraft(defaultScope: WorkspaceMode = "personal"): DraftAgent {
+  const randomShape =
+    PAPER_SHAPES[Math.floor(Math.random() * PAPER_SHAPES.length)]?.id ?? "cloud";
+  const randomColor =
+    PAPER_COLORS[Math.floor(Math.random() * PAPER_COLORS.length)]?.hex ?? "#7DA6FF";
   return {
-    name: "New Team Agent",
-    short_name: "Team Bot",
+    name: "น้องผู้ช่วย StudyOS",
+    short_name: "Helper",
     source_key: "mcp",
     scope: defaultScope,
-    role_description: "ช่วยสรุปงาน ประสานงานทีม และเตือนกำหนดส่งสำคัญ",
+    role_description:
+      "ช่วยสรุปงานสำคัญ วางแผนอ่านหนังสือ และเตือนก่อนถึงกำหนดส่งอย่างเป็นมิตร",
     system_prompt:
-      "You are a focused StudyOS & Workspace AI agent. Summarize deadlines, cite source files, and alert teammates clearly.",
-    model: "gemini-2.5-pro",
-    tools: ["calendar", "tasks", "notifications"],
+      "สรุปงานสำคัญที่ใกล้ถึงกำหนดเป็นภาษาไทยสั้นกระชับ เรียงตามลำดับความเร่งด่วน พร้อมแนะนำขั้นตอนถัดไป",
+    model: "gemini-2.5-flash",
+    tools: ["get_agenda", "list_deadlines", "send_notification"],
     schedule_mode: "manual",
     enabled: true,
     is_builtin: false,
-    avatar: {
-      type: "mech",
-      color: "#a855f7",
-      face: "mouth",
-      shading: "crisp",
-      hat: "none",
-      glasses: "none",
-      headphones: false,
-      bowTie: false,
-      accessoryColor: "#1e293b",
-    },
+    shape: randomShape,
+    expression: "happy",
+    color: randomColor,
+    language: "auto",
+    notifyEnabled: true,
+    voiceName: "system",
+    playbackRate: 1,
   };
 }
 
-function draftToProfile(draft: DraftAgent): AgentBotProfile {
-  return {
-    source: draft.source_key,
-    type: draft.avatar.type,
-    face: draft.avatar.face,
-    color: draft.avatar.color,
-    shading: draft.avatar.shading,
-    hat: draft.avatar.hat,
-    glasses: draft.avatar.glasses,
-    headphones: draft.avatar.headphones,
-    bowTie: draft.avatar.bowTie,
-    accessoryColor: draft.avatar.accessoryColor,
-    baseSeed: 0.25,
-    shortName: draft.short_name || draft.name,
-    senderName: draft.name,
-    senderSub: draft.role_description || "StudyOS Agent",
-  };
+function useBrowserVoices(): SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
+    return window.speechSynthesis.getVoices();
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const synth = window.speechSynthesis;
+    const update = () => setVoices(synth.getVoices());
+    update();
+    synth.addEventListener?.("voiceschanged", update);
+    return () => {
+      synth.removeEventListener?.("voiceschanged", update);
+    };
+  }, []);
+
+  return voices;
 }
 
 interface AgentStudioPanelProps {
@@ -271,91 +212,170 @@ export function AgentStudioPanel({
     return agents[0]?.id ?? "new";
   });
   const [draft, setDraft] = useState<DraftAgent>(() => {
-    const match = initialSource
-      ? agents.find((a) => a.source_key === initialSource)
-      : agents[0];
-    return match ? agentToDraft(match) : newBlankDraft(defaultScope);
+    const initial =
+      (initialSource
+        ? agents.find((a) => a.source_key === initialSource)
+        : agents[0]) ?? null;
+    return initial ? agentToDraft(initial) : newBlankDraft(defaultScope);
   });
-  const [previewState, setPreviewState] = useState<BotAvatarState>("default");
+  const [previewState, setPreviewState] = useState<PaperAvatarState>("default");
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
-  const [showAppearance, setShowAppearance] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
-  // Sync draft when initialSource changes or agents first hydrate
+  const browserVoices = useBrowserVoices();
+
+  // Stop any preview speech on unmount
+  useEffect(() => () => stopAgentSpeech(), []);
+
+  useEffect(() => {
+    if (initialSource && agents.length > 0) {
+      const match = agents.find((a) => a.source_key === initialSource);
+      if (match) {
+        setSelectedId(match.id);
+        setDraft(agentToDraft(match));
+      }
+    }
+  }, [initialSource, agents]);
+
   useEffect(() => {
     if (selectedId === "new") return;
-    const found =
-      agents.find((a) => a.id === selectedId) ??
-      (initialSource ? agents.find((a) => a.source_key === initialSource) : null) ??
-      agents[0];
+    const found = agents.find((a) => a.id === selectedId);
     if (found) {
-      setSelectedId(found.id);
       setDraft(agentToDraft(found));
+    } else if (agents.length > 0) {
+      setSelectedId(agents[0].id);
+      setDraft(agentToDraft(agents[0]));
     }
-  }, [agents, selectedId, initialSource]);
+  }, [agents, selectedId]);
 
   const filteredAgents = useMemo(() => {
     const q = search.trim().toLowerCase();
     return agents.filter((a) => {
       if (scopeFilter !== "all" && a.scope !== scopeFilter) return false;
       if (!q) return true;
-      return `${a.name} ${a.short_name} ${a.role_description} ${a.model}`
-        .toLowerCase()
-        .includes(q);
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.short_name.toLowerCase().includes(q) ||
+        a.role_description.toLowerCase().includes(q) ||
+        a.model.toLowerCase().includes(q)
+      );
     });
   }, [agents, search, scopeFilter]);
 
-  const handleSelectAgent = (agent: StudyAgent) => {
+  const sortedVoices = useMemo(() => {
+    const thai = browserVoices.filter((v) => v.lang.toLowerCase().startsWith("th"));
+    const english = browserVoices.filter((v) => v.lang.toLowerCase().startsWith("en"));
+    const others = browserVoices.filter(
+      (v) =>
+        !v.lang.toLowerCase().startsWith("th") &&
+        !v.lang.toLowerCase().startsWith("en"),
+    );
+    return [...thai, ...english, ...others].slice(0, 24);
+  }, [browserVoices]);
+
+  const selectAgent = (agent: StudyAgent) => {
+    stopAgentSpeech();
+    setSpeaking(false);
     setSelectedId(agent.id);
     setDraft(agentToDraft(agent));
   };
 
   const handleCreateNew = () => {
+    stopAgentSpeech();
+    setSpeaking(false);
     setSelectedId("new");
     setDraft(newBlankDraft(defaultScope));
   };
 
+  const handleShuffleAppearance = () => {
+    const nextShape =
+      PAPER_SHAPES[Math.floor(Math.random() * PAPER_SHAPES.length)]?.id ?? "star";
+    const nextExpression =
+      PAPER_EXPRESSIONS[Math.floor(Math.random() * PAPER_EXPRESSIONS.length)]?.id ??
+      "happy";
+    const nextColor =
+      PAPER_COLORS[Math.floor(Math.random() * PAPER_COLORS.length)]?.hex ?? "#7DA6FF";
+    setDraft((prev) => ({
+      ...prev,
+      shape: nextShape,
+      expression: nextExpression,
+      color: nextColor,
+    }));
+  };
+
   const toggleTool = (toolId: string, checked: boolean) => {
     setDraft((prev) => {
-      const next = checked
-        ? Array.from(new Set([...prev.tools, toolId]))
-        : prev.tools.filter((t) => t !== toolId);
-      return { ...prev, tools: next };
+      const next = new Set(prev.tools);
+      if (checked) next.add(toolId);
+      else next.delete(toolId);
+      return { ...prev, tools: Array.from(next) };
     });
   };
 
+  const handlePreviewVoice = () => {
+    if (speaking) {
+      stopAgentSpeech();
+      setSpeaking(false);
+      return;
+    }
+    if (draft.voiceName === "off") {
+      onToast("ปิดเสียงอ่านอยู่ — เลือกเสียงระบบก่อนลองฟังครับ", "info");
+      return;
+    }
+    const sampleText =
+      draft.language === "en"
+        ? `Hi! I'm ${draft.name}. ${draft.role_description || "I'm ready to help you stay on top of your schedule."}`
+        : `สวัสดีครับ ผมคือ ${draft.name} พร้อมช่วยดูแลตารางเรียนและเตือนงานสำคัญให้คุณแล้วครับ`;
+    setSpeaking(true);
+    const ok = speakWithAgentVoice(sampleText, {
+      voiceName: draft.voiceName,
+      language: draft.language,
+      playbackRate: draft.playbackRate,
+      onEnd: () => setSpeaking(false),
+    });
+    if (!ok) {
+      setSpeaking(false);
+      onToast("เบราว์เซอร์นี้ไม่รองรับเสียงอ่าน Web Speech", "info");
+    }
+  };
+
   const handleSave = async () => {
-    if (!draft.name.trim() || saving) return;
+    if (!draft.name.trim()) {
+      onToast("กรุณากรอกชื่อ Agent ก่อนบันทึก", "error");
+      return;
+    }
     setSaving(true);
     try {
       const res = await studyApi.upsertAgent({
-        ...(draft.id ? { id: draft.id } : {}),
+        id: draft.id,
         name: draft.name.trim(),
-        short_name: draft.short_name.trim() || draft.name.trim().slice(0, 22),
+        short_name: draft.short_name.trim() || draft.name.trim().slice(0, 14),
         source_key: draft.source_key,
         scope: draft.scope,
         role_description: draft.role_description.trim(),
         system_prompt: draft.system_prompt.trim(),
-        model: draft.model.trim() || "gemini-2.5-pro",
+        model: draft.model || "gemini-2.5-flash",
         tools: draft.tools,
         schedule_mode: draft.schedule_mode,
-        avatar_config: draft.avatar,
         enabled: draft.enabled,
+        avatar_config: {
+          shape: draft.shape,
+          expression: draft.expression,
+          color: draft.color,
+          language: draft.language,
+          notifyEnabled: draft.notifyEnabled,
+          voiceName: draft.voiceName,
+          playbackRate: draft.playbackRate,
+        },
       });
+      syncBotRosterFromAgents([res.agent]);
       setSelectedId(res.agent.id);
       setDraft(agentToDraft(res.agent));
-      const updatedList = agents.some((a) => a.id === res.agent.id)
-        ? agents.map((a) => (a.id === res.agent.id ? res.agent : a))
-        : [...agents, res.agent];
-      syncBotRosterFromAgents(updatedList);
       await onAgentsChanged();
-      onToast(
-        res.action === "created"
-          ? `สร้าง Agent "${res.agent.name}" แล้ว`
-          : `บันทึก Agent "${res.agent.name}" แล้ว`,
-        "success",
-      );
+      onToast(`บันทึกน้อง ${res.agent.name} เรียบร้อยแล้ว`, "success");
     } catch (err) {
       onToast(
         err instanceof Error ? err.message : "บันทึก Agent ไม่สำเร็จ",
@@ -366,38 +386,54 @@ export function AgentStudioPanel({
     }
   };
 
-  const handleRunNow = async () => {
-    if (!draft.id || running) {
-      onToast("กรุณากดบันทึก Agent ก่อนทดสอบรันครับ", "info");
-      return;
-    }
-    setRunning(true);
+  const handleDelete = async () => {
+    if (!draft.id || draft.is_builtin) return;
+    setSaving(true);
     try {
-      await studyApi.runAgent(draft.id);
+      await studyApi.deleteAgent(draft.id);
       await onAgentsChanged();
-      onToast(`ส่งรายงานทดสอบจาก "${draft.name}" เข้า Gemini Feed + มือถือแล้ว`, "success");
+      setSelectedId(agents[0]?.id ?? "new");
+      onToast(`ลบ ${draft.name} แล้ว`, "info");
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "รัน Agent ไม่สำเร็จ", "error");
+      onToast(
+        err instanceof Error ? err.message : "ลบ Agent ไม่สำเร็จ",
+        "error",
+      );
     } finally {
-      setRunning(false);
+      setSaving(false);
     }
   };
 
-  const handleDelete = async () => {
-    if (!draft.id || draft.is_builtin) return;
-    if (!window.confirm(`ลบ Agent "${draft.name}" หรือไม่?`)) return;
+  const handleRunNow = async () => {
+    if (!draft.id) {
+      onToast("บันทึก Agent ก่อนทดสอบรันเข้าฟีด", "info");
+      return;
+    }
+    setRunning(true);
+    setPreviewState("working");
     try {
-      await studyApi.deleteAgent(draft.id);
-      setSelectedId(agents[0]?.id ?? "new");
+      await studyApi.runAgent(draft.id, {
+        title: `${draft.name} · รายงานสถานะด่วน`,
+        message:
+          draft.role_description ||
+          `${draft.name} ทำงานตามคำสั่งพร้อมตรวจสอบตารางเรียนและงานที่เปิดอยู่เรียบร้อย`,
+      });
       await onAgentsChanged();
-      onToast(`ลบ Agent "${draft.name}" แล้ว`, "success");
+      onToast(`ส่งข้อความจาก ${draft.name} เข้า Gemini Feed แล้ว`, "success");
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "ลบ Agent ไม่สำเร็จ", "error");
+      onToast(
+        err instanceof Error ? err.message : "ทดสอบรัน Agent ไม่สำเร็จ",
+        "error",
+      );
+    } finally {
+      setRunning(false);
+      window.setTimeout(() => setPreviewState("default"), 1400);
     }
   };
 
   const handleExportJson = () => {
     const payload = {
+      schema: "studyos-paper-agent/v2",
       name: draft.name,
       short_name: draft.short_name,
       source_key: draft.source_key,
@@ -407,7 +443,15 @@ export function AgentStudioPanel({
       model: draft.model,
       tools: draft.tools,
       schedule_mode: draft.schedule_mode,
-      avatar_config: draft.avatar,
+      avatar_config: {
+        shape: draft.shape,
+        expression: draft.expression,
+        color: draft.color,
+        language: draft.language,
+        notifyEnabled: draft.notifyEnabled,
+        voiceName: draft.voiceName,
+        playbackRate: draft.playbackRate,
+      },
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
@@ -415,26 +459,28 @@ export function AgentStudioPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(draft.short_name || "agent").toLowerCase().replace(/[^a-z0-9ก-๙_-]+/gi, "-")}.agent.json`;
+    a.download = `studyos-agent-${(draft.short_name || "agent").toLowerCase().replace(/[^a-z0-9ก-๙_-]+/g, "-")}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    onToast("ส่งออกไฟล์ Agent JSON สำหรับแชร์ให้ทีมแล้ว", "success");
+    onToast("ดาวน์โหลดไฟล์แชร์ Agent (.json) แล้ว", "success");
   };
 
-  const handleImportAgentFile = async (file: File) => {
+  const handleImportFile = async (file: File) => {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as Record<string, unknown>;
-      if (typeof parsed.name !== "string" || !parsed.name.trim()) {
+      const name = typeof parsed.name === "string" ? parsed.name.trim() : "";
+      if (!name) {
         onToast("ไฟล์ JSON ไม่มีฟิลด์ name ของ Agent", "error");
         return;
       }
-      const res = await studyApi.upsertAgent({
-        name: parsed.name,
+      const cfg = (parsed.avatar_config ?? {}) as Record<string, unknown>;
+      const def = DEFAULT_BOT_ROSTER.mcp;
+      setSelectedId("new");
+      setDraft({
+        name,
         short_name:
-          typeof parsed.short_name === "string"
-            ? parsed.short_name
-            : parsed.name.slice(0, 22),
+          typeof parsed.short_name === "string" ? parsed.short_name : name.slice(0, 14),
         source_key:
           parsed.source_key === "drive" ||
           parsed.source_key === "cron" ||
@@ -444,80 +490,72 @@ export function AgentStudioPanel({
         scope:
           parsed.scope === "team" || parsed.scope === "organization"
             ? parsed.scope
-            : "team",
+            : defaultScope,
         role_description:
-          typeof parsed.role_description === "string"
-            ? parsed.role_description
-            : "",
+          typeof parsed.role_description === "string" ? parsed.role_description : "",
         system_prompt:
           typeof parsed.system_prompt === "string" ? parsed.system_prompt : "",
-        model:
-          typeof parsed.model === "string" ? parsed.model : "gemini-2.5-pro",
+        model: typeof parsed.model === "string" ? parsed.model : "gemini-2.5-flash",
         tools: Array.isArray(parsed.tools)
           ? parsed.tools.filter((x): x is string => typeof x === "string")
-          : ["calendar", "tasks"],
-        schedule_mode: "manual",
-        avatar_config:
-          parsed.avatar_config && typeof parsed.avatar_config === "object"
-            ? (parsed.avatar_config as Record<string, unknown>)
-            : undefined,
+          : ["get_agenda", "list_deadlines"],
+        schedule_mode:
+          parsed.schedule_mode === "morning_digest" ||
+          parsed.schedule_mode === "deadline_watch" ||
+          parsed.schedule_mode === "drive_watch"
+            ? parsed.schedule_mode
+            : "manual",
         enabled: true,
+        is_builtin: false,
+        shape: (typeof cfg.shape === "string"
+          ? cfg.shape
+          : def.shape) as PaperShape,
+        expression: (typeof cfg.expression === "string"
+          ? cfg.expression
+          : def.expression) as PaperExpression,
+        color: typeof cfg.color === "string" ? cfg.color : def.color,
+        language: typeof cfg.language === "string" ? cfg.language : "auto",
+        notifyEnabled:
+          typeof cfg.notifyEnabled === "boolean" ? cfg.notifyEnabled : true,
+        voiceName: typeof cfg.voiceName === "string" ? cfg.voiceName : "system",
+        playbackRate:
+          typeof cfg.playbackRate === "number" ? cfg.playbackRate : 1,
       });
-      setSelectedId(res.agent.id);
-      setDraft(agentToDraft(res.agent));
       setShowImport(false);
-      await onAgentsChanged();
-      onToast(`นำเข้า Agent "${res.agent.name}" สำเร็จ`, "success");
+      onToast(`นำเข้า ${name} แล้ว กดบันทึกเพื่อเพิ่มเข้าพื้นที่ทำงาน`, "info");
     } catch {
       onToast("อ่านไฟล์ Agent JSON ไม่สำเร็จ", "error");
     }
   };
 
-  const liveProfile = draftToProfile(draft);
-
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      {/* Left Sidebar Roster (Agent List + Search + Scope Filter + Create/Import) */}
-      <div className="flex flex-col gap-3 lg:col-span-4">
-        <div className="flex items-center gap-2">
+      {/* LEFT RAIL: Compact Agent Roster */}
+      <div className="flex flex-col gap-3 lg:col-span-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold">
+            <RiRobot2Line className="h-4 w-4 text-text-brand" />
+            <span>ทีมน้อง Agent ({agents.length})</span>
+          </div>
           <Button
             variant="primary"
-            size="small"
+            size="xs"
             leadingIcon={RiAddLine}
             onClick={handleCreateNew}
-            className="flex-1"
           >
-            สร้าง Agent ใหม่
+            สร้างใหม่
           </Button>
-          <Button
-            variant="secondary"
-            size="small"
-            iconOnly
-            leadingIcon={RiUploadCloud2Line}
-            aria-label="นำเข้า Agent JSON"
-            onClick={() => setShowImport((v) => !v)}
-          />
         </div>
-
-        {showImport ? (
-          <div className="rounded-2xl p-2" style={{ background: "var(--bg-inset)" }}>
-            <FileUpload
-              allowedExtensions={["json"]}
-              maxBytes={2 * 1024 * 1024}
-              onUploadComplete={(file) => void handleImportAgentFile(file)}
-            />
-          </div>
-        ) : null}
 
         <SearchField
           aria-label="ค้นหา Agent"
-          placeholder="ค้นหา Agent หรือโมเดล..."
-          size="small"
+          placeholder="ค้นหาชื่อ หรือบทบาท…"
           value={search}
           onChange={setSearch}
+          size="small"
         />
 
-        <ButtonGroup size="small" aria-label="กรองขอบเขต Agent" className="w-full">
+        <ButtonGroup size="small" aria-label="กรองตามระดับการใช้งาน">
           {(
             [
               { id: "all", label: "ทั้งหมด" },
@@ -525,653 +563,743 @@ export function AgentStudioPanel({
               { id: "team", label: "ทีม" },
               { id: "organization", label: "องค์กร" },
             ] as const
-          ).map((s) => (
+          ).map((item) => (
             <ButtonGroupItem
-              key={s.id}
-              size="small"
-              selected={scopeFilter === s.id}
-              onClick={() => setScopeFilter(s.id)}
-              className="flex-1 text-xs"
+              key={item.id}
+              selected={scopeFilter === item.id}
+              onClick={() => setScopeFilter(item.id)}
             >
-              {s.label}
+              {item.label}
             </ButtonGroupItem>
           ))}
         </ButtonGroup>
 
-        <div className="max-h-[430px] space-y-1.5 overflow-y-auto pr-0.5">
-          {filteredAgents.map((a) => {
-            const active = selectedId === a.id;
-            const profile = draftToProfile(agentToDraft(a));
+        <div className="max-h-[470px] space-y-1.5 overflow-y-auto pr-0.5">
+          {filteredAgents.map((agent) => {
+            const active = selectedId === agent.id;
+            const p = agentToBotProfile(agent);
             return (
               <button
-                key={a.id}
+                key={agent.id}
                 type="button"
-                onClick={() => handleSelectAgent(a)}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl p-2.5 text-left transition-colors"
+                onClick={() => selectAgent(agent)}
+                className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition-all"
                 style={{
-                  background: active ? "var(--lens-bg)" : "var(--bg-inset)",
-                  border: `1px solid ${
-                    active ? "var(--accent)" : "var(--border-outer)"
-                  }`,
+                  background: active
+                    ? "var(--bg-card-hover)"
+                    : "var(--bg-inset)",
+                  border: active
+                    ? "1.5px solid var(--accent)"
+                    : "1px solid var(--border-outer)",
                 }}
               >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-visible">
-                  <AgentBotAvatar
-                    source={a.source_key}
-                    profileOverride={profile}
-                    size={32}
-                    interactive={false}
+                <div className="relative shrink-0">
+                  <PaperAvatar
+                    shape={p.shape}
+                    expression={p.expression}
+                    color={p.color}
+                    size={38}
                     paused={!active}
-                    state={a.enabled ? "default" : "sleeping"}
-                    seedKey={a.id}
+                    seed={p.baseSeed}
+                    label={agent.name}
+                  />
+                  <span
+                    className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2"
+                    style={{
+                      borderColor: "var(--bg-card)",
+                      background: agent.enabled
+                        ? "var(--success)"
+                        : "var(--text-tertiary)",
+                    }}
                   />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="truncate text-xs font-semibold">
-                      {a.name}
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-[13px] font-semibold">
+                      {agent.name}
                     </span>
                     <span
-                      className="h-2 w-2 shrink-0 rounded-full"
+                      className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
                       style={{
-                        background: a.enabled
-                          ? "var(--success)"
-                          : "var(--text-tertiary)",
+                        background: "var(--accent-soft)",
+                        color: "var(--accent)",
                       }}
-                    />
+                    >
+                      {agent.short_name}
+                    </span>
                   </div>
                   <div
-                    className="mt-0.5 flex items-center gap-1.5 text-[10.5px]"
+                    className="mt-0.5 truncate text-[11px]"
                     style={{ color: "var(--text-tertiary)" }}
                   >
-                    <span className="truncate font-mono">{a.model}</span>
-                    <span>·</span>
-                    <span>
-                      {a.scope === "organization"
-                        ? "องค์กร"
-                        : a.scope === "team"
-                          ? "ทีม"
-                          : "ส่วนตัว"}
-                    </span>
+                    {agent.role_description || SCHEDULE_LABELS[agent.schedule_mode]}
                   </div>
                 </div>
               </button>
             );
           })}
-          {filteredAgents.length === 0 ? (
-            <div
-              className="rounded-xl p-4 text-center text-xs"
-              style={{
-                background: "var(--bg-inset)",
-                color: "var(--text-tertiary)",
-              }}
-            >
-              ไม่พบ Agent ในหมวดนี้
-            </div>
-          ) : null}
         </div>
       </div>
 
-      {/* Right Agent Creator / Editor Workbench */}
+      {/* RIGHT SIDEBAR BLOCK: Cute Paper Agent Creator */}
       <div
-        className="space-y-4 rounded-2xl p-4 lg:col-span-8"
+        className="flex flex-col gap-4 rounded-3xl p-4 lg:col-span-7"
         style={{
           background: "var(--bg-inset)",
           border: "1px solid var(--border-subtle)",
         }}
       >
-        {/* Top Agent Identity & Live Bot Stage */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-visible">
-              <AgentBotAvatar
-                source={draft.source_key}
-                profileOverride={liveProfile}
-                size={60}
-                interactive={true}
-                state={previewState}
-                whirl={previewState === "working" ? 1 : 0}
-                seedKey={`studio-${draft.id ?? "new"}`}
-              />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-bold">
-                  {draft.name || "Untitled Agent"}
-                </h3>
-                <Chip
-                  variant="caption"
-                  color={
-                    draft.scope === "organization"
-                      ? "purple"
-                      : draft.scope === "team"
-                        ? "blue"
-                        : "gray"
-                  }
-                >
-                  {draft.scope === "organization"
+        {/* 1. Hero Animated Paper Avatar Stage */}
+        <div
+          className="relative overflow-hidden rounded-2xl p-4"
+          style={{
+            background: `radial-gradient(circle at 50% 24%, ${draft.color}33 0%, transparent 72%), var(--bg-card)`,
+            border: "1px solid var(--border-outer)",
+          }}
+        >
+          {/* Stage Top Bar */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-sm font-bold">
+                {draft.name || "น้อง Agent ใหม่"}
+              </span>
+              <Chip
+                variant="caption"
+                color={
+                  draft.scope === "organization"
+                    ? "purple"
+                    : draft.scope === "team"
+                      ? "blue"
+                      : "gray"
+                }
+              >
+                {draft.short_name ||
+                  (draft.scope === "organization"
                     ? "องค์กร"
                     : draft.scope === "team"
                       ? "ทีม"
-                      : "ส่วนบุคคล"}
-                </Chip>
-                {draft.is_builtin ? (
-                  <Chip variant="caption" color="lime">
-                    System
-                  </Chip>
-                ) : null}
-              </div>
-              <p
-                className="mt-0.5 text-xs"
-                style={{ color: "var(--text-secondary)" }}
+                      : "ส่วนตัว")}
+              </Chip>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewState((s) =>
+                    s === "default"
+                      ? "working"
+                      : s === "working"
+                        ? "sleeping"
+                        : "default",
+                  )
+                }
+                className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[11px] font-medium"
+                title="เปลี่ยนท่าทางพรีวิว"
               >
-                {draft.role_description || "กำหนดบทบาท เครื่องมือ และ Prompt ด้านล่าง"}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <ButtonGroup size="small" aria-label="ท่าทางพรีวิว">
-                  {(
-                    [
-                      { id: "default", label: "ปกติ" },
-                      { id: "working", label: "กำลังทำงาน" },
-                      { id: "sleeping", label: "หลับ" },
-                    ] as const
-                  ).map((st) => (
-                    <ButtonGroupItem
-                      key={st.id}
-                      size="small"
-                      selected={previewState === st.id}
-                      onClick={() => setPreviewState(st.id)}
-                      className="text-[11px]"
-                    >
-                      {st.label}
-                    </ButtonGroupItem>
-                  ))}
-                </ButtonGroup>
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  leadingIcon={RiRobot2Line}
-                  onClick={() => setShowAppearance((v) => !v)}
-                >
-                  {showAppearance ? "ซ่อนแต่งหน้าตา" : "แต่งตัวละคร Bot"}
-                </Button>
-              </div>
+                <RiSparkling2Line className="h-3.5 w-3.5" />
+                <span>
+                  {previewState === "default"
+                    ? "ปกติ"
+                    : previewState === "working"
+                      ? "ตื่นเต้น"
+                      : "งีบหลับ"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleShuffleAppearance}
+                className="mac-btn-glass flex items-center gap-1 px-2 py-1 text-[11px] font-medium"
+                title="สุ่มทรง สีหน้า และสีกระดาษ"
+              >
+                <RiShuffleLine className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">สุ่มน้อง</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Switch
-              isSelected={draft.enabled}
-              onChange={(checked) =>
-                setDraft((prev) => ({ ...prev, enabled: checked }))
-              }
+          {/* Centered Big Interactive Paper Mascot */}
+          <div className="my-4 flex flex-col items-center justify-center">
+            <div title="คลิกเพื่อให้น้องกระโดดดึ๋ง!">
+              <PaperAvatar
+                shape={draft.shape}
+                expression={draft.expression}
+                color={draft.color}
+                size={104}
+                state={speaking ? "working" : previewState}
+                interactive={true}
+                seed={0.22}
+                label={draft.name}
+              />
+            </div>
+            <span
+              className="mt-1.5 text-[10.5px]"
+              style={{ color: "var(--text-tertiary)" }}
             >
-              {draft.enabled ? "เปิดใช้งาน" : "ปิดชั่วคราว"}
-            </Switch>
+              คลิกที่น้องเพื่อทดสอบแอนิเมชัน
+            </span>
           </div>
-        </div>
 
-        {/* Collapsible Bot Appearance Studio */}
-        {showAppearance ? (
-          <div
-            className="space-y-3 rounded-xl p-3"
-            style={{
-              background: "var(--bg-card)",
-              border: "1px solid var(--border-outer)",
-            }}
-          >
+          {/* Inline 9-Shape Selector */}
+          <div className="space-y-3 border-t pt-3" style={{ borderColor: "var(--border-outer)" }}>
             <div>
               <div
                 className="mb-1.5 text-[11px] font-semibold"
                 style={{ color: "var(--text-secondary)" }}
               >
-                รูปร่างตัวละคร (18 แบบ)
+                ทรงกระดาษ (9 แบบ)
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {botAvatarTypes.map((t) => {
-                  const active = draft.avatar.type === t;
+              <div className="grid grid-cols-9 gap-1">
+                {PAPER_SHAPES.map((s) => {
+                  const active = draft.shape === s.id;
                   return (
                     <button
-                      key={t}
+                      key={s.id}
                       type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          avatar: {
-                            ...prev.avatar,
-                            type: t,
-                            color: botAvatarPalette[t] ?? prev.avatar.color,
-                          },
-                        }))
-                      }
-                      className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium"
+                      onClick={() => setDraft((p) => ({ ...p, shape: s.id }))}
+                      title={`${s.label} (${s.en})`}
+                      aria-label={s.label}
+                      className="flex h-9 items-center justify-center rounded-xl transition-all"
                       style={{
-                        background: active ? "var(--accent-soft)" : "var(--bg-inset)",
-                        color: active ? "var(--accent)" : "var(--text-secondary)",
-                        border: `1px solid ${
-                          active ? "var(--accent)" : "var(--border-outer)"
-                        }`,
+                        background: active
+                          ? `${draft.color}28`
+                          : "var(--bg-inset)",
+                        color: active ? draft.color : "var(--text-secondary)",
+                        border: active
+                          ? `1.5px solid ${draft.color}`
+                          : "1px solid var(--border-outer)",
+                        transform: active ? "scale(1.06)" : undefined,
                       }}
                     >
-                      {SHAPE_LABELS[t] ?? t}
+                      <PaperShapeIcon shape={s.id} className="h-5 w-5" />
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <div
-                  className="mb-1.5 text-[11px] font-semibold"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  สีตัวบอท
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {COLOR_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          avatar: { ...prev.avatar, color: hex },
-                        }))
-                      }
-                      className="h-6 w-6 cursor-pointer rounded-full border-2"
-                      style={{
-                        background: hex,
-                        borderColor:
-                          draft.avatar.color === hex ? "#fff" : "transparent",
-                      }}
-                      aria-label={`เลือกสี ${hex}`}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    value={draft.avatar.color}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        avatar: { ...prev.avatar, color: e.target.value },
-                      }))
-                    }
-                    className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
-                  />
-                </div>
+            {/* Inline 6-Face Expression Selector */}
+            <div>
+              <div
+                className="mb-1.5 text-[11px] font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                สีหน้า (6 อารมณ์)
               </div>
-
-              <div>
-                <div
-                  className="mb-1.5 text-[11px] font-semibold"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  พื้นผิว & ใบหน้า
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {SHADING_OPTIONS.map((sh) => (
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                {PAPER_EXPRESSIONS.map((exp) => {
+                  const active = draft.expression === exp.id;
+                  return (
                     <button
-                      key={sh.id}
+                      key={exp.id}
                       type="button"
                       onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          avatar: { ...prev.avatar, shading: sh.id },
-                        }))
+                        setDraft((p) => ({ ...p, expression: exp.id }))
                       }
-                      className="cursor-pointer rounded-lg px-2 py-1 text-[10.5px] font-medium"
+                      className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10.5px] font-medium transition-all"
                       style={{
-                        background:
-                          draft.avatar.shading === sh.id
-                            ? "var(--accent-soft)"
-                            : "var(--bg-inset)",
-                        color:
-                          draft.avatar.shading === sh.id
-                            ? "var(--accent)"
-                            : "var(--text-secondary)",
+                        background: active
+                          ? "var(--accent-soft)"
+                          : "var(--bg-inset)",
+                        color: active ? "var(--accent)" : "var(--text-secondary)",
+                        border: active
+                          ? "1.5px solid var(--accent)"
+                          : "1px solid var(--border-outer)",
                       }}
                     >
-                      {sh.label}
+                      <PaperAvatar
+                        shape={draft.shape}
+                        expression={exp.id}
+                        color={draft.color}
+                        size={26}
+                        paused={true}
+                      />
+                      <span>{exp.label}</span>
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        avatar: {
-                          ...prev.avatar,
-                          face: prev.avatar.face === "eyes" ? "mouth" : "eyes",
-                        },
-                      }))
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Inline Paper Color Swatches + Custom Color Picker */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className="text-[11px] font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                สีกระดาษ
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {PAPER_COLORS.map((swatch) => {
+                  const active =
+                    draft.color.toLowerCase() === swatch.hex.toLowerCase();
+                  return (
+                    <button
+                      key={swatch.hex}
+                      type="button"
+                      onClick={() =>
+                        setDraft((p) => ({ ...p, color: swatch.hex }))
+                      }
+                      title={swatch.name}
+                      aria-label={swatch.name}
+                      className="h-6 w-6 rounded-full transition-transform"
+                      style={{
+                        background: swatch.hex,
+                        border: active
+                          ? "2.5px solid var(--text-primary)"
+                          : "2px solid rgba(255,255,255,0.75)",
+                        transform: active ? "scale(1.18)" : undefined,
+                      }}
+                    />
+                  );
+                })}
+                <label
+                  className="flex h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-[10px] font-semibold"
+                  style={{
+                    background: "var(--bg-inset)",
+                    border: "1px solid var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                  title="เลือกสีเอง"
+                >
+                  <input
+                    type="color"
+                    value={draft.color}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, color: e.target.value }))
                     }
-                    className="cursor-pointer rounded-lg px-2 py-1 text-[10.5px] font-medium"
-                    style={{
-                      background: "var(--bg-inset)",
-                      color: "var(--text-primary)",
-                    }}
-                  >
-                    หน้า: {draft.avatar.face === "mouth" ? "ตา+ปาก" : "ตาอย่างเดียว"}
-                  </button>
+                    className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
+                  />
+                  <span>สีอื่น</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Profile Fields (Name / Label / Description) */}
+        <div
+          className="space-y-3 rounded-2xl p-3.5"
+          style={{
+            background: "var(--bg-card)",
+            border: "1px solid var(--border-outer)",
+          }}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label
+                className="mb-1 block text-[11px] font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                ชื่อ (Name)
+              </label>
+              <input
+                value={draft.name}
+                onChange={(e) =>
+                  setDraft((p) => ({ ...p, name: e.target.value }))
+                }
+                placeholder="เช่น โบ · Gemini หรือ ผู้ช่วยวางแผนสอบ"
+                className="glass-input w-full px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                ป้าย (Label)
+              </label>
+              <input
+                value={draft.short_name}
+                onChange={(e) =>
+                  setDraft((p) => ({ ...p, short_name: e.target.value }))
+                }
+                placeholder="MCP / Team"
+                className="glass-input w-full px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              className="mb-1 block text-[11px] font-semibold"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              คำอธิบาย (Description)
+            </label>
+            <textarea
+              rows={2}
+              value={draft.role_description}
+              onChange={(e) =>
+                setDraft((p) => ({ ...p, role_description: e.target.value }))
+              }
+              placeholder="อธิบายว่าน้อง Agent ตัวนี้ช่วยงานอะไรบ้าง…"
+              className="glass-input w-full resize-none px-3 py-2 text-xs leading-relaxed"
+            />
+          </div>
+        </div>
+
+        {/* 3. Language, Notifications & Voice Preferences */}
+        <div
+          className="space-y-3 rounded-2xl p-3.5"
+          style={{
+            background: "var(--bg-card)",
+            border: "1px solid var(--border-outer)",
+          }}
+        >
+          {/* Language */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <RiGlobalLine className="h-4 w-4 text-text-secondary" />
+              <span>ภาษา (Language)</span>
+            </div>
+            <select
+              value={draft.language}
+              onChange={(e) =>
+                setDraft((p) => ({ ...p, language: e.target.value }))
+              }
+              className="glass-input min-w-[180px] px-2.5 py-1.5 text-xs"
+            >
+              {LANGUAGE_OPTIONS.map((lang) => (
+                <option key={lang.id} value={lang.id}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Notifications */}
+          <div
+            className="flex items-center justify-between gap-3 border-t pt-3"
+            style={{ borderColor: "var(--border-outer)" }}
+          >
+            <div className="flex items-start gap-2">
+              <RiNotification3Line className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" />
+              <div>
+                <div className="text-xs font-semibold">การแจ้งเตือน</div>
+                <div
+                  className="text-[11px]"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  แสดงแจ้งเตือนเมื่อ Agent ส่งข้อความเข้าฟีด
                 </div>
               </div>
             </div>
+            <Switch
+              isSelected={draft.notifyEnabled}
+              onChange={(checked) =>
+                setDraft((p) => ({ ...p, notifyEnabled: checked }))
+              }
+              aria-label="เปิดการแจ้งเตือนของ Agent"
+            />
+          </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <div className="flex items-center gap-1">
-                <span style={{ color: "var(--text-tertiary)" }}>หมวก:</span>
-                {HAT_OPTIONS.map((h) => (
-                  <button
-                    key={h.id}
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        avatar: { ...prev.avatar, hat: h.id },
-                      }))
-                    }
-                    className="cursor-pointer rounded-md px-2 py-0.5 text-[10.5px]"
-                    style={{
-                      background:
-                        draft.avatar.hat === h.id
-                          ? "var(--accent-soft)"
-                          : "var(--bg-inset)",
-                      color:
-                        draft.avatar.hat === h.id
-                          ? "var(--accent)"
-                          : "var(--text-secondary)",
-                    }}
-                  >
-                    {h.label}
-                  </button>
-                ))}
+          {/* Voice + Preview */}
+          <div
+            className="space-y-2.5 border-t pt-3"
+            style={{ borderColor: "var(--border-outer)" }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <RiVolumeUpLine className="h-4 w-4 text-text-secondary" />
+                <span>เสียงอ่าน (Voice)</span>
               </div>
-              <div className="flex items-center gap-1">
-                <span style={{ color: "var(--text-tertiary)" }}>แว่น:</span>
-                {GLASSES_OPTIONS.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        avatar: { ...prev.avatar, glasses: g.id },
-                      }))
-                    }
-                    className="cursor-pointer rounded-md px-2 py-0.5 text-[10.5px]"
-                    style={{
-                      background:
-                        draft.avatar.glasses === g.id
-                          ? "var(--accent-soft)"
-                          : "var(--bg-inset)",
-                      color:
-                        draft.avatar.glasses === g.id
-                          ? "var(--accent)"
-                          : "var(--text-secondary)",
-                    }}
-                  >
-                    {g.label}
-                  </button>
-                ))}
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={draft.voiceName}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, voiceName: e.target.value }))
+                  }
+                  className="glass-input max-w-[205px] px-2.5 py-1.5 text-xs"
+                >
+                  <option value="off">ปิดเสียง (Off)</option>
+                  <option value="system">เสียงระบบอัตโนมัติ (System)</option>
+                  {sortedVoices.map((v) => (
+                    <option key={`${v.name}-${v.lang}`} value={v.name}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  leadingIcon={speaking ? RiStopCircleLine : RiPlayLine}
+                  onClick={handlePreviewVoice}
+                  aria-label="ลองฟังเสียง"
+                >
+                  {speaking ? "หยุด" : "ลองฟัง"}
+                </Button>
               </div>
-              <Checkbox
-                size="sm"
-                isSelected={draft.avatar.headphones}
-                onChange={(v) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    avatar: { ...prev.avatar, headphones: v },
-                  }))
-                }
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className="text-[11px] font-medium"
+                style={{ color: "var(--text-secondary)" }}
               >
-                หูฟัง
-              </Checkbox>
-              <Checkbox
-                size="sm"
-                isSelected={draft.avatar.bowTie}
-                onChange={(v) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    avatar: { ...prev.avatar, bowTie: v },
-                  }))
-                }
-              >
-                หูกระต่าย
-              </Checkbox>
+                ความเร็วเสียง (Playback speed)
+              </span>
+              <ButtonGroup size="small" aria-label="ความเร็วเสียงอ่าน">
+                {PLAYBACK_SPEEDS.map((rate) => (
+                  <ButtonGroupItem
+                    key={rate}
+                    selected={draft.playbackRate === rate}
+                    onClick={() =>
+                      setDraft((p) => ({ ...p, playbackRate: rate }))
+                    }
+                  >
+                    {rate}×
+                  </ButtonGroupItem>
+                ))}
+              </ButtonGroup>
             </div>
           </div>
-        ) : null}
-
-        {/* Core Agent Configuration Form */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label
-              className="mb-1 block text-xs font-semibold"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              ชื่อ Agent
-            </label>
-            <input
-              type="text"
-              value={draft.name}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, name: e.target.value }))
-              }
-              placeholder="เช่น โบ (Gemini MCP) หรือ QA Sprint Bot"
-              className="mac-input w-full px-3 py-2 text-xs"
-            />
-          </div>
-          <div>
-            <label
-              className="mb-1 block text-xs font-semibold"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              ชื่อย่อในการ์ดแจ้งเตือน
-            </label>
-            <input
-              type="text"
-              value={draft.short_name}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, short_name: e.target.value }))
-              }
-              placeholder="เช่น โบ · Gemini"
-              className="mac-input w-full px-3 py-2 text-xs"
-            />
-          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label
-              className="mb-1 block text-xs font-semibold"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              ระดับการใช้งาน (Personal / Team / Org)
-            </label>
-            <ButtonGroup size="small" aria-label="ระดับการใช้งาน" className="w-full">
-              {SCOPE_OPTIONS.map((sc) => (
-                <ButtonGroupItem
-                  key={sc.id}
-                  size="small"
-                  selected={draft.scope === sc.id}
-                  onClick={() => setDraft((prev) => ({ ...prev, scope: sc.id }))}
-                  className="flex-1 text-xs"
-                >
-                  {sc.label}
-                </ButtonGroupItem>
-              ))}
-            </ButtonGroup>
-          </div>
-
-          <div>
-            <ComboBox
-              label="โมเดล AI"
-              size="small"
-              placeholder="เลือกหรือพิมพ์ชื่อโมเดล..."
-              allowsCustomValue
-              defaultItems={MODEL_OPTIONS}
-              inputValue={draft.model}
-              onInputChange={(val) =>
-                setDraft((prev) => ({ ...prev, model: val }))
-              }
-              onSelectionChange={(key) => {
-                if (typeof key === "string") {
-                  setDraft((prev) => ({ ...prev, model: key }));
-                }
-              }}
-            >
-              {(item) => (
-                <ComboBoxItem id={item.id} textValue={item.id}>
-                  {item.name}
-                </ComboBoxItem>
-              )}
-            </ComboBox>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label
-              className="mb-1 block text-xs font-semibold"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              ช่องทางใน Gemini Feed
-            </label>
-            <select
-              value={draft.source_key}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  source_key: e.target.value as AgentAlertSource,
-                }))
-              }
-              className="mac-input w-full px-3 py-2 text-xs"
-            >
-              {SOURCE_OPTIONS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label
-              className="mb-1 block text-xs font-semibold"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              จังหวะการทำงาน (Trigger)
-            </label>
-            <select
-              value={draft.schedule_mode}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  schedule_mode: e.target.value as AgentScheduleMode,
-                }))
-              }
-              className="mac-input w-full px-3 py-2 text-xs"
-            >
-              {SCHEDULE_OPTIONS.map((sc) => (
-                <option key={sc.id} value={sc.id}>
-                  {sc.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label
-            className="mb-1 block text-xs font-semibold"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            บทบาทหน้าที่โดยย่อ
-          </label>
-          <input
-            type="text"
-            value={draft.role_description}
-            onChange={(e) =>
-              setDraft((prev) => ({ ...prev, role_description: e.target.value }))
-            }
-            placeholder="เช่น สรุปงานค้างและเตือนสอบให้ทั้งกลุ่ม"
-            className="mac-input w-full px-3 py-2 text-xs"
-          />
-        </div>
-
-        {/* Capabilities Checkboxes (BoardUI Checkbox) */}
-        <div>
-          <div
-            className="mb-2 text-xs font-semibold"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            สิทธิ์และเครื่องมือที่อนุญาต (MCP Tools & Scopes)
-          </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {CAPABILITY_TOOLS.map((tool) => (
-              <Checkbox
-                key={tool.id}
-                size="sm"
-                isSelected={draft.tools.includes(tool.id)}
-                onChange={(checked) => toggleTool(tool.id, checked)}
-              >
-                {tool.label}
-              </Checkbox>
-            ))}
-          </div>
-        </div>
-
-        {/* System Prompt */}
-        <div>
-          <label
-            className="mb-1 block text-xs font-semibold"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            คำสั่งระบบ (System Prompt / Instructions)
-          </label>
-          <textarea
-            rows={3}
-            value={draft.system_prompt}
-            onChange={(e) =>
-              setDraft((prev) => ({ ...prev, system_prompt: e.target.value }))
-            }
-            placeholder="ระบุแนวทางการสรุปงาน โทนภาษา เงื่อนไขการแจ้งเตือนทีม..."
-            className="mac-input w-full resize-none px-3 py-2 text-xs leading-relaxed"
-          />
-        </div>
-
-        {/* Action Footer */}
+        {/* 4. Collapsible Advanced Team / Model / MCP Tools / JSON Share */}
         <div
-          className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
-          style={{ borderColor: "var(--border-outer)" }}
+          className="rounded-2xl"
+          style={{
+            background: "var(--bg-card)",
+            border: "1px solid var(--border-outer)",
+          }}
         >
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold"
+          >
+            <span>
+              ตั้งค่าขั้นสูง (ระดับทีม/องค์กร · โมเดล · Prompt · MCP Tools · แชร์ไฟล์)
+            </span>
+            {showAdvanced ? (
+              <RiArrowUpSLine className="h-4 w-4 text-text-secondary" />
+            ) : (
+              <RiArrowDownSLine className="h-4 w-4 text-text-secondary" />
+            )}
+          </button>
+
+          {showAdvanced ? (
+            <div
+              className="space-y-3 border-t p-3.5"
+              style={{ borderColor: "var(--border-outer)" }}
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label
+                    className="mb-1 block text-[11px] font-semibold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    ระดับการใช้งาน
+                  </label>
+                  <select
+                    value={draft.scope}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        scope: e.target.value as WorkspaceMode,
+                      }))
+                    }
+                    className="glass-input w-full px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="personal">ส่วนตัว (Personal)</option>
+                    <option value="team">ทีม / กลุ่มเรียน (Team)</option>
+                    <option value="organization">องค์กร (Organization)</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    className="mb-1 block text-[11px] font-semibold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    ช่องทางฟีด
+                  </label>
+                  <select
+                    value={draft.source_key}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        source_key: e.target.value as AgentAlertSource,
+                      }))
+                    }
+                    disabled={draft.is_builtin}
+                    className="glass-input w-full px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="mcp">Gemini MCP</option>
+                    <option value="drive">Google Drive</option>
+                    <option value="cron">StudyOS Cron</option>
+                    <option value="proposal">Proposal Gate</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    className="mb-1 block text-[11px] font-semibold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    รอบการทำงาน
+                  </label>
+                  <select
+                    value={draft.schedule_mode}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        schedule_mode: e.target.value as AgentScheduleMode,
+                      }))
+                    }
+                    className="glass-input w-full px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="manual">กดสั่งเอง</option>
+                    <option value="morning_digest">สรุปเช้า 07:30</option>
+                    <option value="deadline_watch">เตือนเดดไลน์ทุก 3 ชม.</option>
+                    <option value="drive_watch">เฝ้าไฟล์ Google Drive</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-end justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <ComboBox
+                    label="AI Model"
+                    size="small"
+                    allowsCustomValue
+                    inputValue={draft.model}
+                    onInputChange={(val) =>
+                      setDraft((p) => ({ ...p, model: val }))
+                    }
+                    onSelectionChange={(key) => {
+                      if (key !== null) {
+                        setDraft((p) => ({ ...p, model: String(key) }));
+                      }
+                    }}
+                  >
+                    {AI_MODELS.map((m) => (
+                      <ComboBoxItem key={m.id} id={m.id} textValue={m.id}>
+                        <span className="truncate text-xs">{m.label}</span>
+                      </ComboBoxItem>
+                    ))}
+                  </ComboBox>
+                </div>
+                <Switch
+                  isSelected={draft.enabled}
+                  onChange={(checked) =>
+                    setDraft((p) => ({ ...p, enabled: checked }))
+                  }
+                  className="pb-1.5"
+                >
+                  เปิดใช้งาน
+                </Switch>
+              </div>
+
+              <div>
+                <label
+                  className="mb-1 block text-[11px] font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  System Prompt / คำสั่งประจำตัว
+                </label>
+                <textarea
+                  rows={3}
+                  value={draft.system_prompt}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, system_prompt: e.target.value }))
+                  }
+                  placeholder="กำหนดน้ำเสียง กฎการสรุป หรือสิ่งที่ต้องแจ้งเตือน…"
+                  className="glass-input w-full resize-none px-3 py-2 text-xs leading-relaxed"
+                />
+              </div>
+
+              <div>
+                <div
+                  className="mb-1.5 text-[11px] font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  สิทธิ์เครื่องมือ MCP ({draft.tools.length})
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {AGENT_TOOLS.map((tool) => (
+                    <div
+                      key={tool.id}
+                      className="rounded-xl px-2.5 py-2"
+                      style={{
+                        background: "var(--bg-inset)",
+                        border: "1px solid var(--border-outer)",
+                      }}
+                    >
+                      <Checkbox
+                        size="sm"
+                        isSelected={draft.tools.includes(tool.id)}
+                        onChange={(checked) => toggleTool(tool.id, checked)}
+                      >
+                        <span className="flex flex-col">
+                          <span className="text-xs font-semibold">
+                            {tool.label}
+                          </span>
+                          <span
+                            className="text-[10.5px]"
+                            style={{ color: "var(--text-tertiary)" }}
+                          >
+                            {tool.desc}
+                          </span>
+                        </span>
+                      </Checkbox>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  leadingIcon={RiDownload2Line}
+                  onClick={handleExportJson}
+                >
+                  Export แชร์ทีม (.json)
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  leadingIcon={RiUploadCloud2Line}
+                  onClick={() => setShowImport((v) => !v)}
+                >
+                  นำเข้า Agent JSON
+                </Button>
+              </div>
+
+              {showImport ? (
+                <FileUpload
+                  allowedExtensions={["json"]}
+                  onUploadComplete={(file) => {
+                    void handleImportFile(file);
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {/* 5. Footer Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="primary"
               size="small"
+              loading={saving}
               leadingIcon={RiSaveLine}
-              disabled={saving || !draft.name.trim()}
               onClick={() => void handleSave()}
             >
-              {saving ? "กำลังบันทึก…" : "บันทึก Agent"}
+              บันทึกน้อง Agent
             </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              leadingIcon={RiPlayLine}
-              disabled={running || !draft.id}
-              onClick={() => void handleRunNow()}
-            >
-              {running ? "กำลังส่ง…" : "ทดสอบรันเข้า Feed"}
-            </Button>
-            <Button
-              variant="ghost"
-              size="small"
-              leadingIcon={RiDownload2Line}
-              onClick={handleExportJson}
-            >
-              Export แชร์ทีม
-            </Button>
+            {draft.id ? (
+              <Button
+                variant="secondary"
+                size="small"
+                loading={running}
+                leadingIcon={RiPlayLine}
+                onClick={() => void handleRunNow()}
+              >
+                ทดสอบส่งเข้าฟีด
+              </Button>
+            ) : null}
           </div>
 
           {!draft.is_builtin && draft.id ? (
@@ -1181,7 +1309,7 @@ export function AgentStudioPanel({
               leadingIcon={RiDeleteBinLine}
               onClick={() => void handleDelete()}
             >
-              ลบ Agent
+              ลบ
             </Button>
           ) : null}
         </div>
@@ -1213,13 +1341,16 @@ export function AgentStudioModal({
     <Modal
       isOpen={open}
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next) {
+          stopAgentSpeech();
+          onClose();
+        }
       }}
       size="xl"
     >
       <ModalHeader
-        title="Agent Creator Studio"
-        description="สร้าง ปรับแต่ง และแชร์ AI Agent สำหรับใช้งานส่วนตัว ทีม หรือองค์กร (ซิงก์จริงลง D1)"
+        title="Agent Creator"
+        description="ปั้นตัวตนให้น้อง Agent — เลือกทรงกระดาษ 9 แบบ สีหน้า 6 อารมณ์ สี ภาษา และเสียงอ่านได้เอง"
       />
       <ModalBody>
         <AgentStudioPanel

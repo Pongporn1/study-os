@@ -1,45 +1,78 @@
-import {
-  BotAvatar,
-  type BotAvatarFace,
-  type BotAvatarGlasses,
-  type BotAvatarHat,
-  type BotAvatarShading,
-  type BotAvatarState,
-  type BotAvatarType,
-} from "bot-avatars";
 import { memo, useCallback, useSyncExternalStore } from "react";
 
+import {
+  PAPER_EXPRESSIONS,
+  PAPER_SHAPES,
+  PaperAvatar,
+  type PaperAvatarState,
+  type PaperExpression,
+  type PaperShape,
+} from "@/components/PaperAvatar";
 import type { AgentAlertSource, StudyAgent } from "@/lib/types";
 
 export interface AgentBotProfile {
   source: AgentAlertSource;
-  type: BotAvatarType;
-  face: BotAvatarFace;
+  shape: PaperShape;
+  expression: PaperExpression;
   color: string;
-  shading: BotAvatarShading;
-  hat: BotAvatarHat;
-  glasses: BotAvatarGlasses;
-  headphones: boolean;
-  bowTie: boolean;
-  accessoryColor: string;
+  language: string;
+  notifyEnabled: boolean;
+  voiceName: string;
+  playbackRate: number;
   baseSeed: number;
   shortName: string;
   senderName: string;
   senderSub: string;
 }
 
+const VALID_SHAPES = new Set<string>(PAPER_SHAPES.map((s) => s.id));
+const VALID_EXPRESSIONS = new Set<string>(PAPER_EXPRESSIONS.map((e) => e.id));
+
+/** Maps both new PaperShape names and legacy bot-avatars `type` values cleanly. */
+export function resolvePaperShape(
+  raw: unknown,
+  fallback: PaperShape = "star",
+): PaperShape {
+  if (typeof raw !== "string") return fallback;
+  if (VALID_SHAPES.has(raw)) return raw as PaperShape;
+  const legacyMap: Record<string, PaperShape> = {
+    droid: "squircle",
+    mech: "squircle",
+    square: "squircle",
+    pill: "blob",
+    pebble: "blob",
+    puddle: "blob",
+    ghost: "cloud",
+    circle: "ticket",
+    hexagon: "ticket",
+    triangle: "drop",
+    alien: "cat",
+  };
+  return legacyMap[raw] ?? fallback;
+}
+
+/** Maps both new PaperExpression names and legacy `face` values cleanly. */
+export function resolvePaperExpression(
+  raw: unknown,
+  fallback: PaperExpression = "happy",
+): PaperExpression {
+  if (typeof raw !== "string") return fallback;
+  if (VALID_EXPRESSIONS.has(raw)) return raw as PaperExpression;
+  if (raw === "mouth") return "happy";
+  if (raw === "eyes") return "smile";
+  return fallback;
+}
+
 export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   mcp: {
     source: "mcp",
-    type: "star",
-    face: "mouth",
-    color: "#5b8cff",
-    shading: "crisp",
-    hat: "none",
-    glasses: "none",
-    headphones: false,
-    bowTie: false,
-    accessoryColor: "#1e293b",
+    shape: "star",
+    expression: "happy",
+    color: "#7DA6FF",
+    language: "auto",
+    notifyEnabled: true,
+    voiceName: "system",
+    playbackRate: 1,
     baseSeed: 0.13,
     shortName: "โบ · Gemini",
     senderName: "โบ (Gemini MCP)",
@@ -47,15 +80,13 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   },
   drive: {
     source: "drive",
-    type: "cloud",
-    face: "eyes",
-    color: "#22c55e",
-    shading: "crisp",
-    hat: "none",
-    glasses: "round",
-    headphones: false,
-    bowTie: false,
-    accessoryColor: "#0f172a",
+    shape: "cloud",
+    expression: "curious",
+    color: "#5EEAD4",
+    language: "auto",
+    notifyEnabled: true,
+    voiceName: "system",
+    playbackRate: 1,
     baseSeed: 0.37,
     shortName: "Drive Sync",
     senderName: "Google Drive Sync",
@@ -63,15 +94,13 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   },
   cron: {
     source: "cron",
-    type: "droid",
-    face: "eyes",
-    color: "#fbbf24",
-    shading: "crisp",
-    hat: "none",
-    glasses: "none",
-    headphones: true,
-    bowTie: false,
-    accessoryColor: "#1f2937",
+    shape: "cat",
+    expression: "smile",
+    color: "#FFD166",
+    language: "th",
+    notifyEnabled: true,
+    voiceName: "system",
+    playbackRate: 1,
     baseSeed: 0.63,
     shortName: "StudyOS Cron",
     senderName: "StudyOS Cron",
@@ -79,15 +108,13 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   },
   proposal: {
     source: "proposal",
-    type: "clover",
-    face: "mouth",
-    color: "#fb7185",
-    shading: "crisp",
-    hat: "beret",
-    glasses: "none",
-    headphones: false,
-    bowTie: false,
-    accessoryColor: "#1e1b4b",
+    shape: "clover",
+    expression: "wink",
+    color: "#FF8FA3",
+    language: "th",
+    notifyEnabled: true,
+    voiceName: "system",
+    playbackRate: 1,
     baseSeed: 0.87,
     shortName: "Proposal Bot",
     senderName: "StudyOS Proposal Gate",
@@ -95,7 +122,7 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   },
 };
 
-const STORAGE_KEY = "study-os-bot-roster-v1";
+const STORAGE_KEY = "study-os-paper-roster-v2";
 
 type BotRosterMap = Record<AgentAlertSource, AgentBotProfile>;
 
@@ -103,23 +130,56 @@ const listeners = new Set<() => void>();
 let cachedRoster: BotRosterMap | null = null;
 let storageBound = false;
 
+function normalizeProfile(
+  source: AgentAlertSource,
+  raw?: Partial<AgentBotProfile> & Record<string, unknown>,
+): AgentBotProfile {
+  const def = DEFAULT_BOT_ROSTER[source];
+  if (!raw) return { ...def };
+  return {
+    source,
+    shape: resolvePaperShape(raw.shape ?? raw.type, def.shape),
+    expression: resolvePaperExpression(raw.expression ?? raw.face, def.expression),
+    color: typeof raw.color === "string" && raw.color.startsWith("#") ? raw.color : def.color,
+    language: typeof raw.language === "string" ? raw.language : def.language,
+    notifyEnabled:
+      typeof raw.notifyEnabled === "boolean" ? raw.notifyEnabled : def.notifyEnabled,
+    voiceName: typeof raw.voiceName === "string" ? raw.voiceName : def.voiceName,
+    playbackRate:
+      typeof raw.playbackRate === "number" &&
+      raw.playbackRate >= 0.5 &&
+      raw.playbackRate <= 2
+        ? raw.playbackRate
+        : def.playbackRate,
+    baseSeed: typeof raw.baseSeed === "number" ? raw.baseSeed : def.baseSeed,
+    shortName:
+      typeof raw.shortName === "string" && raw.shortName.trim()
+        ? raw.shortName
+        : def.shortName,
+    senderName:
+      typeof raw.senderName === "string" && raw.senderName.trim()
+        ? raw.senderName
+        : def.senderName,
+    senderSub:
+      typeof raw.senderSub === "string" && raw.senderSub.trim()
+        ? raw.senderSub
+        : def.senderSub,
+  };
+}
+
 export function loadBotRoster(): BotRosterMap {
   if (typeof window === "undefined") return DEFAULT_BOT_ROSTER;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_BOT_ROSTER;
     const parsed = JSON.parse(raw) as Partial<
-      Record<AgentAlertSource, Partial<AgentBotProfile>>
+      Record<AgentAlertSource, Partial<AgentBotProfile> & Record<string, unknown>>
     >;
     return {
-      mcp: { ...DEFAULT_BOT_ROSTER.mcp, ...parsed.mcp, source: "mcp" },
-      drive: { ...DEFAULT_BOT_ROSTER.drive, ...parsed.drive, source: "drive" },
-      cron: { ...DEFAULT_BOT_ROSTER.cron, ...parsed.cron, source: "cron" },
-      proposal: {
-        ...DEFAULT_BOT_ROSTER.proposal,
-        ...parsed.proposal,
-        source: "proposal",
-      },
+      mcp: normalizeProfile("mcp", parsed.mcp),
+      drive: normalizeProfile("drive", parsed.drive),
+      cron: normalizeProfile("cron", parsed.cron),
+      proposal: normalizeProfile("proposal", parsed.proposal),
     };
   } catch {
     return DEFAULT_BOT_ROSTER;
@@ -164,8 +224,24 @@ function saveBotRoster(roster: BotRosterMap): void {
 }
 
 /**
- * Syncs D1 `study_agents` records into the live BotAvatar roster so edits made
- * in Agent Creator Studio immediately reflect across Gemini Feed and Message Reader.
+ * Extracts a PaperAvatar profile from any D1 `StudyAgent` record.
+ */
+export function agentToBotProfile(agent: StudyAgent): AgentBotProfile {
+  const def = DEFAULT_BOT_ROSTER[agent.source_key] ?? DEFAULT_BOT_ROSTER.mcp;
+  const cfg = (agent.avatar_config ?? {}) as Record<string, unknown>;
+  return normalizeProfile(agent.source_key, {
+    ...cfg,
+    shortName: agent.short_name || def.shortName,
+    senderName: agent.name || def.senderName,
+    senderSub: agent.role_description
+      ? `ถึง ฉัน · ${agent.role_description}`
+      : def.senderSub,
+  });
+}
+
+/**
+ * Syncs D1 `study_agents` records into the live PaperAvatar roster so edits made
+ * in Agent Creator immediately reflect across Gemini Feed and Message Reader.
  */
 export function syncBotRosterFromAgents(agents: StudyAgent[]): void {
   if (!agents || agents.length === 0) return;
@@ -178,29 +254,8 @@ export function syncBotRosterFromAgents(agents: StudyAgent[]): void {
       agents.find((a) => a.source_key === src && a.is_builtin) ??
       agents.find((a) => a.source_key === src);
     if (!match) continue;
-    const cfg = (match.avatar_config ?? {}) as Partial<AgentBotProfile>;
     const base = current[src];
-    const nextProfile: AgentBotProfile = {
-      ...base,
-      type: (cfg.type as BotAvatarType) ?? base.type,
-      face: (cfg.face as BotAvatarFace) ?? base.face,
-      color: typeof cfg.color === "string" ? cfg.color : base.color,
-      shading: (cfg.shading as BotAvatarShading) ?? base.shading,
-      hat: (cfg.hat as BotAvatarHat) ?? base.hat,
-      glasses: (cfg.glasses as BotAvatarGlasses) ?? base.glasses,
-      headphones:
-        typeof cfg.headphones === "boolean" ? cfg.headphones : base.headphones,
-      bowTie: typeof cfg.bowTie === "boolean" ? cfg.bowTie : base.bowTie,
-      accessoryColor:
-        typeof cfg.accessoryColor === "string"
-          ? cfg.accessoryColor
-          : base.accessoryColor,
-      shortName: match.short_name || base.shortName,
-      senderName: match.name || base.senderName,
-      senderSub: match.role_description
-        ? `ถึง ฉัน · ${match.role_description}`
-        : base.senderSub,
-    };
+    const nextProfile = agentToBotProfile(match);
     if (JSON.stringify(nextProfile) !== JSON.stringify(base)) {
       current[src] = nextProfile;
       changed = true;
@@ -224,11 +279,11 @@ export function useBotRoster() {
       const current = getRosterSnapshot();
       const next: BotRosterMap = {
         ...current,
-        [source]: {
+        [source]: normalizeProfile(source, {
           ...current[source],
           ...patch,
           source,
-        },
+        }),
       };
       saveBotRoster(next);
     },
@@ -257,6 +312,61 @@ export function useBotRoster() {
   return { roster, updateBot, resetBot, resetAll };
 }
 
+/** Browser Web Speech API helper used by Agent Creator preview & Message Reader. */
+export function speakWithAgentVoice(
+  text: string,
+  opts: {
+    voiceName?: string;
+    language?: string;
+    playbackRate?: number;
+    onEnd?: () => void;
+  } = {},
+): boolean {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return false;
+  }
+  if (opts.voiceName === "off") return false;
+  const synth = window.speechSynthesis;
+  synth.cancel();
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = opts.playbackRate ?? 1;
+
+  const voices = synth.getVoices();
+  if (opts.voiceName && opts.voiceName !== "system") {
+    const exact = voices.find((v) => v.name === opts.voiceName);
+    if (exact) {
+      utterance.voice = exact;
+      utterance.lang = exact.lang;
+    }
+  } else {
+    const langPrefix =
+      opts.language && opts.language !== "auto"
+        ? opts.language
+        : /[\u0E00-\u0E7F]/.test(text)
+          ? "th"
+          : "en";
+    utterance.lang = langPrefix === "th" ? "th-TH" : langPrefix;
+    const preferred = voices.find((v) =>
+      v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()),
+    );
+    if (preferred) utterance.voice = preferred;
+  }
+
+  if (opts.onEnd) {
+    utterance.onend = opts.onEnd;
+    utterance.onerror = opts.onEnd;
+  }
+  synth.speak(utterance);
+  return true;
+}
+
+export function stopAgentSpeech(): void {
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
 function hashSeed(input: string, fallback: number): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i += 1) {
@@ -271,8 +381,8 @@ interface AgentBotAvatarProps {
   source: AgentAlertSource;
   profileOverride?: AgentBotProfile;
   size?: number;
-  state?: BotAvatarState;
-  shadingOverride?: BotAvatarShading;
+  state?: PaperAvatarState;
+  shadingOverride?: string;
   interactive?: boolean;
   paused?: boolean;
   seedKey?: string;
@@ -286,40 +396,27 @@ export const AgentBotAvatar = memo(function AgentBotAvatar({
   profileOverride,
   size = 36,
   state = "default",
-  shadingOverride,
   interactive = false,
   paused = false,
   seedKey,
-  whirl = 0,
-  jumpEvery,
   className,
 }: AgentBotAvatarProps) {
   const { roster } = useBotRoster();
   const profile = profileOverride ?? roster[source] ?? DEFAULT_BOT_ROSTER.mcp;
   const seed = seedKey ? hashSeed(seedKey, profile.baseSeed) : profile.baseSeed;
-  const activeShading = shadingOverride ?? profile.shading ?? "crisp";
 
   return (
-    <BotAvatar
-      type={profile.type}
-      face={profile.face}
+    <PaperAvatar
+      shape={profile.shape}
+      expression={profile.expression}
       color={profile.color}
-      hat={profile.hat}
-      glasses={profile.glasses}
-      headphones={profile.headphones}
-      bowTie={profile.bowTie}
-      accessoryColor={profile.accessoryColor}
       size={size}
       state={state}
-      shading={activeShading}
-      interactive={interactive && !paused}
+      interactive={interactive}
       paused={paused}
       seed={seed}
-      whirl={whirl}
-      theme="auto"
-      jumpEvery={jumpEvery ?? (state === "sleeping" ? 0 : 10)}
+      label={profile.senderName}
       className={className}
-      aria-label={profile.senderName}
     />
   );
 });
