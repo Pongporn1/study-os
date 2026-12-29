@@ -30,6 +30,8 @@ import {
   CATEGORY_META,
   detectFileBadge,
   formatBytes,
+  getCategoryLabel,
+  getCategoryShortLabel,
   parseTags,
   resolveCategory,
 } from "@/components/course-hub/resource-meta";
@@ -39,6 +41,7 @@ import {
   FileTreeFolder,
 } from "@/components/motion/file-tree";
 import { formatThaiDateShort, isSafeExternalUrl } from "@/lib/format";
+import { tx, useLocale, type AppLocale } from "@/lib/i18n";
 import type { ResourceCategory, ResourceRow } from "@/lib/types";
 
 interface CourseResourceBrowserProps {
@@ -95,10 +98,12 @@ function renderFileIcon(r: ResourceRow): ReactNode {
 
 function buildCategoryTreeGroups(
   grouped: Array<[ResourceCategory, ResourceRow[]]>,
+  locale: AppLocale,
 ): CategoryTreeGroup[] {
   return grouped.map(([cat, items]) => {
     const meta = CATEGORY_META[cat];
     const folderId = `cat:${cat}`;
+    const catLabel = getCategoryLabel(cat, locale);
 
     // Bucket by subfolder
     const subMap = new Map<string, ResourceRow[]>();
@@ -126,7 +131,7 @@ function buildCategoryTreeGroups(
       return {
         id: folderId,
         category: cat,
-        label: meta.label,
+        label: catLabel,
         dotColor: meta.dotColor,
         items,
         subfolders: [],
@@ -143,7 +148,7 @@ function buildCategoryTreeGroups(
     return {
       id: folderId,
       category: cat,
-      label: meta.label,
+      label: catLabel,
       dotColor: meta.dotColor,
       items,
       subfolders,
@@ -158,6 +163,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
   onDeleteResource,
   onToast,
 }: CourseResourceBrowserProps) {
+  const locale = useLocale();
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [categoryFilter, setCategoryFilter] = useState<
@@ -216,8 +222,8 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
   }, [resources, deferredSearch, categoryFilter]);
 
   const treeGroups = useMemo(
-    () => buildCategoryTreeGroups(groupedResources),
-    [groupedResources],
+    () => buildCategoryTreeGroups(groupedResources, locale),
+    [groupedResources, locale],
   );
 
   const allFolderIds = useMemo(() => {
@@ -350,8 +356,16 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
         <div className="flex flex-1 items-center gap-2.5">
           <div className="w-full sm:max-w-xs">
             <SearchField
-              aria-label="ค้นหาเอกสารในรายวิชานี้"
-              placeholder="ค้นหาชื่อไฟล์ สรุป หรือแท็ก…"
+              aria-label={tx(
+                locale,
+                "ค้นหาเอกสารในรายวิชานี้",
+                "Search course files",
+              )}
+              placeholder={tx(
+                locale,
+                "ค้นหาชื่อไฟล์ สรุป หรือแท็ก…",
+                "Search filename, summary, or tags…",
+              )}
               value={search}
               onChange={setSearch}
               size="small"
@@ -366,7 +380,9 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
               }}
             >
               <RiSparkling2Line className="h-3 w-3" />
-              <span>จัดระเบียบโดย Gemini AI</span>
+              <span>
+                {tx(locale, "จัดระเบียบโดย Gemini AI", "Organized by Gemini AI")}
+              </span>
             </span>
           ) : null}
         </div>
@@ -379,13 +395,13 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
             border: "1px solid var(--border-outer)",
           }}
           role="group"
-          aria-label="รูปแบบการแสดงรายการไฟล์"
+          aria-label={tx(locale, "รูปแบบการแสดงรายการไฟล์", "File view mode")}
         >
           {(
             [
-              { id: "tree", label: "ต้นไม้", Icon: RiNodeTree },
-              { id: "list", label: "รายการ", Icon: RiListCheck2 },
-              { id: "grid", label: "การ์ด", Icon: RiLayoutGridLine },
+              { id: "tree", label: tx(locale, "ต้นไม้", "Tree"), Icon: RiNodeTree },
+              { id: "list", label: tx(locale, "รายการ", "List"), Icon: RiListCheck2 },
+              { id: "grid", label: tx(locale, "การ์ด", "Grid"), Icon: RiLayoutGridLine },
             ] as const
           ).map(({ id, label, Icon }) => {
             const active = viewMode === id;
@@ -423,7 +439,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
               categoryFilter === "all" ? "active" : ""
             }`}
           >
-            <span>ทั้งหมด</span>
+            <span>{tx(locale, "ทั้งหมด", "All")}</span>
             <span className="tabular-nums opacity-75">{resources.length}</span>
           </button>
           {availableCategories.map(([cat, count]) => (
@@ -439,7 +455,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 className="h-1.5 w-1.5 rounded-full"
                 style={{ background: CATEGORY_META[cat].dotColor }}
               />
-              <span>{CATEGORY_META[cat].shortLabel}</span>
+              <span>{getCategoryShortLabel(cat, locale)}</span>
               <span className="tabular-nums opacity-75">{count}</span>
             </button>
           ))}
@@ -477,7 +493,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                   className="h-3.5 w-3.5"
                   style={{ color: "var(--accent)" }}
                 />
-                <span>โครงสร้างโฟลเดอร์</span>
+                <span>{tx(locale, "โครงสร้างโฟลเดอร์", "Folder Tree")}</span>
                 <span
                   className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
                   style={{
@@ -496,7 +512,9 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 className="cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--bg-card)]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                {allExpanded ? "ยุบทั้งหมด" : "ขยายทั้งหมด"}
+                {allExpanded
+                  ? tx(locale, "ยุบทั้งหมด", "Collapse All")
+                  : tx(locale, "ขยายทั้งหมด", "Expand All")}
               </button>
             </div>
 
@@ -613,7 +631,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                                 className="h-1.5 w-1.5 rounded-full"
                                 style={{ background: catMeta.dotColor }}
                               />
-                              <span>{catMeta.shortLabel}</span>
+                              <span>{getCategoryShortLabel(cat, locale)}</span>
                             </span>
                             {selectedFile.subfolder ? (
                               <span style={{ color: "var(--text-tertiary)" }}>
@@ -639,14 +657,18 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                           className="mb-1 text-[10.5px] font-semibold tracking-wider uppercase"
                           style={{ color: "var(--text-tertiary)" }}
                         >
-                          คำอธิบายเอกสาร
+                          {tx(locale, "คำอธิบายเอกสาร", "Description")}
                         </div>
                         <p
                           className="text-xs leading-relaxed"
                           style={{ color: "var(--text-primary)" }}
                         >
                           {selectedFile.summary ||
-                            "เอกสารประกอบรายวิชาจาก Google Drive — คลิกปุ่มเปิดไฟล์ด้านล่างเพื่อดูเนื้อหาต้นฉบับ"}
+                            tx(
+                              locale,
+                              "เอกสารประกอบรายวิชาจาก Google Drive — คลิกปุ่มเปิดไฟล์ด้านล่างเพื่อดูเนื้อหาต้นฉบับ",
+                              "Course resource synced from Google Drive — click below to open the original file.",
+                            )}
                         </p>
                       </div>
 
@@ -664,10 +686,10 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                             style={{ color: "var(--text-tertiary)" }}
                           >
                             <RiHardDrive2Line className="h-3 w-3" />
-                            <span>ขนาดไฟล์</span>
+                            <span>{tx(locale, "ขนาดไฟล์", "File Size")}</span>
                           </div>
                           <div className="mt-0.5 text-xs font-semibold tabular-nums">
-                            {sizeStr ?? "ลิงก์ออนไลน์"}
+                            {sizeStr ?? tx(locale, "ลิงก์ออนไลน์", "Web Link")}
                           </div>
                         </div>
 
@@ -683,10 +705,10 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                             style={{ color: "var(--text-tertiary)" }}
                           >
                             <RiCalendarLine className="h-3 w-3" />
-                            <span>อัปเดตล่าสุด</span>
+                            <span>{tx(locale, "อัปเดตล่าสุด", "Updated")}</span>
                           </div>
                           <div className="mt-0.5 text-xs font-semibold tabular-nums">
-                            {modDate ?? "ไม่ระบุวันที่"}
+                            {modDate ?? tx(locale, "ไม่ระบุวันที่", "Unknown")}
                           </div>
                         </div>
 
@@ -702,14 +724,14 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                             style={{ color: "var(--text-tertiary)" }}
                           >
                             <RiGitBranchLine className="h-3 w-3" />
-                            <span>แหล่งจัดระเบียบ</span>
+                            <span>{tx(locale, "แหล่งจัดระเบียบ", "Source")}</span>
                           </div>
                           <div className="mt-0.5 text-xs font-semibold">
                             {selectedFile.organized_by === "gemini_mcp"
                               ? "Gemini MCP"
                               : selectedFile.organized_by === "drive_sync"
                                 ? "Google Drive Sync"
-                                : "เพิ่มด้วยตนเอง"}
+                                : tx(locale, "เพิ่มด้วยตนเอง", "Manual")}
                           </div>
                         </div>
                       </div>
@@ -748,7 +770,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                             className="mac-btn-primary inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold"
                           >
                             <RiExternalLinkLine className="h-3.5 w-3.5" />
-                            <span>เปิดไฟล์ต้นฉบับ</span>
+                            <span>{tx(locale, "เปิดไฟล์ต้นฉบับ", "Open File")}</span>
                           </a>
                         ) : null}
                         <button
@@ -757,7 +779,11 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                           className="mac-btn-glass inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
                         >
                           <RiFileCopyLine className="h-3.5 w-3.5" />
-                          <span>{safeUrl ? "คัดลอกลิงก์" : "คัดลอกพาธ"}</span>
+                          <span>
+                            {safeUrl
+                              ? tx(locale, "คัดลอกลิงก์", "Copy Link")
+                              : tx(locale, "คัดลอกพาธ", "Copy Path")}
+                          </span>
                         </button>
                       </div>
 
@@ -774,7 +800,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                           style={{ color: "var(--danger)" }}
                         >
                           <RiDeleteBinLine className="h-3.5 w-3.5" />
-                          <span>ลบไฟล์นี้</span>
+                          <span>{tx(locale, "ลบไฟล์นี้", "Delete")}</span>
                         </button>
                       ) : null}
                     </div>
@@ -937,7 +963,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                       style={{ background: meta.dotColor }}
                     />
                     <span className="truncate text-xs font-bold tracking-tight">
-                      {meta.label}
+                      {getCategoryLabel(cat, locale)}
                     </span>
                     <span
                       className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums"

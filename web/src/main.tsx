@@ -2,11 +2,13 @@ import { lazy, StrictMode, Suspense, useCallback, useEffect, useState } from "re
 import { createRoot } from "react-dom/client";
 
 import { toast, Toaster } from "@/components/base/toast/toast";
+import { restoreLocale } from "@/lib/i18n";
 import { restoreUserPreferences } from "@/lib/preferences";
 import { applyThemeCleanly, extractPublicShareToken } from "@/lib/theme";
 import "./index.css";
 
 restoreUserPreferences();
+restoreLocale();
 
 // Isolate the unauthenticated Public Course Share view from the main Dashboard bundle
 // so guests never download App, Calendar, Tasks, Proposals, or Agent Studio JS.

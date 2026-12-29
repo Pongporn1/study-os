@@ -13,6 +13,7 @@ import {
 } from "@remixicon/react";
 
 import { courseAccentColor, isSafeExternalUrl } from "@/lib/format";
+import { tx, useLocale } from "@/lib/i18n";
 import type { CourseListItem, CourseShareDto } from "@/lib/types";
 
 interface CourseHeroHeaderProps {
@@ -47,6 +48,7 @@ export function CourseHeroHeader({
   onOpenAddResource,
   onToggleLinkDrive,
 }: CourseHeroHeaderProps) {
+  const locale = useLocale();
   const accent = courseAccentColor(course.code);
   const isSharedLive = Boolean(share?.enabled);
 
@@ -70,7 +72,7 @@ export function CourseHeroHeader({
                 border: "1px solid var(--border-outer)",
               }}
             >
-              ภาคเรียน {course.term}
+              {tx(locale, `ภาคเรียน ${course.term}`, `Term ${course.term}`)}
             </span>
             {readOnly ? (
               <span
@@ -81,7 +83,13 @@ export function CourseHeroHeader({
                 }}
               >
                 <RiGlobalLine className="h-3 w-3" />
-                <span>แชร์สาธารณะ · อ่านอย่างเดียว</span>
+                <span>
+                  {tx(
+                    locale,
+                    "แชร์สาธารณะ · อ่านอย่างเดียว",
+                    "Public Share · Read-only",
+                  )}
+                </span>
               </span>
             ) : isSharedLive ? (
               <button
@@ -92,10 +100,16 @@ export function CourseHeroHeader({
                   background: "var(--success-soft)",
                   color: "var(--success)",
                 }}
-                title="จัดการลิงก์แชร์สาธารณะ"
+                title={tx(
+                  locale,
+                  "จัดการลิงก์แชร์สาธารณะ",
+                  "Manage public share link",
+                )}
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                <span>กำลังแชร์สาธารณะ</span>
+                <span>
+                  {tx(locale, "กำลังแชร์สาธารณะ", "Publicly Shared")}
+                </span>
               </button>
             ) : null}
           </div>
@@ -122,7 +136,11 @@ export function CourseHeroHeader({
               }
             >
               <RiShareForwardLine className="h-3.5 w-3.5" />
-              <span>{isSharedLive ? "จัดการลิงก์แชร์" : "แชร์สาธารณะ"}</span>
+              <span>
+                {isSharedLive
+                  ? tx(locale, "จัดการลิงก์แชร์", "Manage Share")
+                  : tx(locale, "แชร์สาธารณะ", "Share")}
+              </span>
             </button>
           ) : null}
 
@@ -144,7 +162,7 @@ export function CourseHeroHeader({
               className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
             >
               <RiFolder3Line className="h-3.5 w-3.5 text-emerald-400" />
-              <span>ผูกโฟลเดอร์ Drive</span>
+              <span>{tx(locale, "ผูกโฟลเดอร์ Drive", "Link Drive")}</span>
             </button>
           ) : null}
 
@@ -165,10 +183,14 @@ export function CourseHeroHeader({
               type="button"
               onClick={onCopyGeminiPrompt}
               className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
-              title="คัดลอกคำสั่งให้ Gemini MCP จัดระเบียบไฟล์จาก Google Drive"
+              title={tx(
+                locale,
+                "คัดลอกคำสั่งให้ Gemini MCP จัดระเบียบไฟล์จาก Google Drive",
+                "Copy prompt for Gemini MCP to organize Google Drive files",
+              )}
             >
               <RiSparkling2Line className="h-3.5 w-3.5 text-sky-400" />
-              <span>Gemini จัดระเบียบ</span>
+              <span>{tx(locale, "Gemini จัดระเบียบ", "Gemini Organize")}</span>
             </button>
           ) : null}
 
@@ -179,7 +201,7 @@ export function CourseHeroHeader({
               className="mac-btn-primary inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
             >
               <RiAddLine className="h-3.5 w-3.5" />
-              <span>แนบเอกสาร</span>
+              <span>{tx(locale, "แนบเอกสาร", "Attach File")}</span>
             </button>
           ) : null}
         </div>
@@ -203,10 +225,10 @@ export function CourseHeroHeader({
               className="text-[10.5px] font-medium"
               style={{ color: "var(--text-tertiary)" }}
             >
-              ผู้สอน
+              {tx(locale, "ผู้สอน", "Instructor")}
             </div>
             <div className="truncate text-xs font-semibold" title={course.instructor ?? undefined}>
-              {course.instructor || "ไม่ระบุผู้สอน"}
+              {course.instructor || tx(locale, "ไม่ระบุผู้สอน", "TBA")}
             </div>
           </div>
         </div>
@@ -221,14 +243,17 @@ export function CourseHeroHeader({
               className="text-[10.5px] font-medium"
               style={{ color: "var(--text-tertiary)" }}
             >
-              ตารางและห้องเรียน
+              {tx(locale, "ตารางและห้องเรียน", "Schedule & Room")}
             </div>
             <div
               className="truncate text-xs font-semibold"
               title={course.schedule_summary ?? undefined}
             >
-              {course.room ? `ห้อง ${course.room} · ` : ""}
-              {course.schedule_summary || "ดูในแท็บคาบเรียน"}
+              {course.room
+                ? tx(locale, `ห้อง ${course.room} · `, `Room ${course.room} · `)
+                : ""}
+              {course.schedule_summary ||
+                tx(locale, "ดูในแท็บคาบเรียน", "See Sessions tab")}
             </div>
           </div>
         </div>
@@ -243,10 +268,14 @@ export function CourseHeroHeader({
               className="text-[10.5px] font-medium"
               style={{ color: "var(--text-tertiary)" }}
             >
-              คลังเอกสาร
+              {tx(locale, "คลังเอกสาร", "Resources")}
             </div>
             <div className="text-xs font-semibold tabular-nums">
-              {resourceCount} ไฟล์และลิงก์
+              {tx(
+                locale,
+                `${resourceCount} ไฟล์และลิงก์`,
+                `${resourceCount} files & links`,
+              )}
             </div>
           </div>
         </div>
@@ -261,10 +290,14 @@ export function CourseHeroHeader({
               className="text-[10.5px] font-medium"
               style={{ color: "var(--text-tertiary)" }}
             >
-              ภาพรวมความคืบหน้า
+              {tx(locale, "ภาพรวมความคืบหน้า", "Overview")}
             </div>
             <div className="text-xs font-semibold tabular-nums">
-              {sessionsCount} คาบเรียน · {openTasksCount} งานเปิดอยู่
+              {tx(
+                locale,
+                `${sessionsCount} คาบเรียน · ${openTasksCount} งานเปิดอยู่`,
+                `${sessionsCount} sessions · ${openTasksCount} open tasks`,
+              )}
             </div>
           </div>
         </div>
@@ -280,7 +313,13 @@ export function CourseHeroHeader({
             color: "var(--text-primary)",
           }}
         >
-          <span className="font-bold">โน้ตจากผู้แชร์ ({publicMeta.ownerName}): </span>
+          <span className="font-bold">
+            {tx(
+              locale,
+              `โน้ตจากผู้แชร์ (${publicMeta.ownerName}): `,
+              `Note from ${publicMeta.ownerName}: `,
+            )}
+          </span>
           {publicMeta.customNote}
         </div>
       ) : null}

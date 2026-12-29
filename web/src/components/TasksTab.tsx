@@ -13,6 +13,7 @@ import {
   formatThaiFullDate,
   taskTypeLabel,
 } from "@/lib/format";
+import { tx, useLocale } from "@/lib/i18n";
 import type { TaskOverviewItem, TasksResponse } from "@/lib/types";
 
 interface TasksTabProps {
@@ -32,19 +33,22 @@ export const TasksTab = memo(function TasksTab({
   onRefresh,
   onToast,
 }: TasksTabProps) {
+  const locale = useLocale();
   const [filter, setFilter] = useState<"all" | "todo" | "done">("all");
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const courseOptions = useMemo(() => {
-    const base = [{ id: "__all__", name: "ทุกวิชา (ทั้งหมด)" }];
+    const base = [
+      { id: "__all__", name: tx(locale, "ทุกวิชา (ทั้งหมด)", "All Courses") },
+    ];
     if (!data) return base;
     for (const c of data.courses) {
       base.push({ id: c.code, name: `${c.code} · ${c.name}` });
     }
     return base;
-  }, [data]);
+  }, [data, locale]);
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -101,35 +105,38 @@ export const TasksTab = memo(function TasksTab({
     <div className="space-y-4">
       {/* Top Filter (BoardUI ButtonGroup) + Course ComboBox + SearchField */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <ButtonGroup size="small" aria-label="กรองสถานะงาน">
+        <ButtonGroup
+          size="small"
+          aria-label={tx(locale, "กรองสถานะงาน", "Filter tasks by status")}
+        >
           <ButtonGroupItem
             size="small"
             selected={filter === "all"}
             onClick={() => setFilter("all")}
           >
-            ทั้งหมด
+            {tx(locale, "ทั้งหมด", "All")}
           </ButtonGroupItem>
           <ButtonGroupItem
             size="small"
             selected={filter === "todo"}
             onClick={() => setFilter("todo")}
           >
-            ยังไม่เสร็จ
+            {tx(locale, "ยังไม่เสร็จ", "Open")}
           </ButtonGroupItem>
           <ButtonGroupItem
             size="small"
             selected={filter === "done"}
             onClick={() => setFilter("done")}
           >
-            เสร็จแล้ว
+            {tx(locale, "เสร็จแล้ว", "Done")}
           </ButtonGroupItem>
         </ButtonGroup>
 
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="w-full sm:w-56">
             <ComboBox
-              aria-label="กรองตามรายวิชา"
-              placeholder="กรองตามรายวิชา..."
+              aria-label={tx(locale, "กรองตามรายวิชา", "Filter by course")}
+              placeholder={tx(locale, "กรองตามรายวิชา...", "Filter by course...")}
               size="small"
               defaultItems={courseOptions}
               selectedKey={activeCourseFilter ?? "__all__"}
@@ -148,8 +155,12 @@ export const TasksTab = memo(function TasksTab({
 
           <div className="w-full sm:w-64">
             <SearchField
-              aria-label="ค้นหางาน รหัสวิชา"
-              placeholder="ค้นหางาน รหัสวิชา โปรเจกต์..."
+              aria-label={tx(locale, "ค้นหางาน รหัสวิชา", "Search tasks")}
+              placeholder={tx(
+                locale,
+                "ค้นหางาน รหัสวิชา โปรเจกต์...",
+                "Search task, course, or project...",
+              )}
               size="small"
               value={search}
               onChange={setSearch}
@@ -168,7 +179,7 @@ export const TasksTab = memo(function TasksTab({
               activeCourseFilter === null ? "active" : ""
             }`}
           >
-            ทุกวิชา
+            {tx(locale, "ทุกวิชา", "All Courses")}
           </button>
           {data.courses.map((c) => (
             <button
@@ -188,7 +199,11 @@ export const TasksTab = memo(function TasksTab({
           ))}
         </div>
         <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-          แสดง {filtered.length} รายการ
+          {tx(
+            locale,
+            `แสดง ${filtered.length} รายการ`,
+            `Showing ${filtered.length} items`,
+          )}
         </span>
       </div>
 

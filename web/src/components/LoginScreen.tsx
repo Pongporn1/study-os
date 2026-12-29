@@ -2,15 +2,15 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowRight01Icon,
   LockIcon,
-  Moon02Icon,
-  Sun03Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { useEffect, useState } from "react";
 
 import { SocialButton } from "@/components/base/social-button/social-button";
 import { StudyOsLogo } from "@/components/StudyOsLogo";
+import { TopBarControls } from "@/components/TopBarControls";
 import { studyApi } from "@/lib/api";
+import { tx, useLocale } from "@/lib/i18n";
 
 interface LoginScreenProps {
   todayLabel: string;
@@ -49,6 +49,7 @@ export function LoginScreen({
   onToggleTheme,
   onAuthenticated,
 }: LoginScreenProps) {
+  const locale = useLocale();
   const [token, setToken] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
@@ -103,14 +104,9 @@ export function LoginScreen({
 
   return (
     <div className="relative z-10 flex min-h-[calc(100vh-3rem)] items-center justify-center p-4">
-      <button
-        type="button"
-        onClick={onToggleTheme}
-        aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
-        className="mac-btn-glass fixed top-5 right-5 z-20 flex h-9 w-9 items-center justify-center"
-      >
-        <HugeiconsIcon icon={isDark ? Sun03Icon : Moon02Icon} className="h-4 w-4" />
-      </button>
+      <div className="fixed top-5 right-5 z-20">
+        <TopBarControls isDark={isDark} onToggleTheme={onToggleTheme} />
+      </div>
 
       <div className="mac-window w-full max-w-md p-6 md:p-7">
         {/* macOS Traffic Lights */}
@@ -153,8 +149,8 @@ export function LoginScreen({
               onClick={handleGoogleSignIn}
             >
               {googleBusy
-                ? "กำลังเชื่อมต่อไปยัง Google…"
-                : "เข้าสู่ระบบด้วย Google"}
+                ? tx(locale, "กำลังเชื่อมต่อไปยัง Google…", "Connecting to Google…")
+                : tx(locale, "เข้าสู่ระบบด้วย Google", "Continue with Google")}
             </SocialButton>
 
             <div className="flex items-center gap-3">
@@ -166,7 +162,7 @@ export function LoginScreen({
                 className="text-[11px] font-medium"
                 style={{ color: "var(--text-tertiary)" }}
               >
-                หรือใช้ Token
+                {tx(locale, "หรือใช้ Token", "or use Token")}
               </span>
               <span
                 className="h-px flex-1"
@@ -203,7 +199,11 @@ export function LoginScreen({
                   setToken(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="กรอกโทเค็นเพื่อปลดล็อก..."
+                placeholder={tx(
+                  locale,
+                  "กรอกโทเค็นเพื่อปลดล็อก...",
+                  "Enter token to unlock...",
+                )}
                 className="mac-input w-full py-2.5 pr-4 pl-10 text-sm"
               />
             </div>
@@ -218,10 +218,10 @@ export function LoginScreen({
           >
             <span>
               {status === "saving"
-                ? "กำลังตรวจสอบ…"
+                ? tx(locale, "กำลังตรวจสอบ…", "Verifying…")
                 : status === "done"
-                  ? "ปลดล็อกแล้ว ✓"
-                  : "เข้าสู่ระบบ StudyOS"}
+                  ? tx(locale, "ปลดล็อกแล้ว ✓", "Unlocked ✓")
+                  : tx(locale, "เข้าสู่ระบบ StudyOS", "Sign in to StudyOS")}
             </span>
             <span className="action-droplet">
               <HugeiconsIcon

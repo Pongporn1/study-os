@@ -8,6 +8,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useEffect, useRef, useState } from "react";
 
+import { tx, useLocale } from "@/lib/i18n";
+
 export interface BloomActionItem {
   id: string;
   label: string;
@@ -37,6 +39,7 @@ export function BloomActionMenu({
   onAddReminder,
   onOpenCourses,
 }: BloomActionMenuProps) {
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -61,8 +64,8 @@ export function BloomActionMenu({
   const actions: BloomActionItem[] = [
     {
       id: "task",
-      label: "เพิ่มงาน / การบ้าน",
-      hint: "กำหนดส่ง + น้ำหนักคะแนน",
+      label: tx(locale, "เพิ่มงาน / การบ้าน", "New Task / Homework"),
+      hint: tx(locale, "กำหนดส่ง + น้ำหนักคะแนน", "Due date + grade weight"),
       color: "var(--accent)",
       bg: "var(--accent-soft)",
       icon: CheckmarkCircle02Icon,
@@ -70,8 +73,8 @@ export function BloomActionMenu({
     },
     {
       id: "session",
-      label: "เพิ่มคาบเรียน / สอบ",
-      hint: "ลงปฏิทิน + ห้องเรียน",
+      label: tx(locale, "เพิ่มคาบเรียน / สอบ", "New Session / Exam"),
+      hint: tx(locale, "ลงปฏิทิน + ห้องเรียน", "Schedule + classroom"),
       color: "#818cf8",
       bg: "rgba(129, 140, 248, 0.16)",
       icon: Calendar03Icon,
@@ -79,8 +82,8 @@ export function BloomActionMenu({
     },
     {
       id: "reminder",
-      label: "ตั้งเตือนความจำ",
-      hint: "แจ้งเตือนเข้าฟีดและมือถือ",
+      label: tx(locale, "ตั้งเตือนความจำ", "Set Reminder"),
+      hint: tx(locale, "แจ้งเตือนเข้าฟีดและมือถือ", "Notify feed & mobile push"),
       color: "var(--warning)",
       bg: "var(--warning-soft)",
       icon: Clock01Icon,
@@ -88,8 +91,8 @@ export function BloomActionMenu({
     },
     {
       id: "course",
-      label: "เพิ่มวิชา / แนบเอกสาร",
-      hint: "โฟลเดอร์ไฟล์ & โปรเจกต์",
+      label: tx(locale, "เพิ่มวิชา / แนบเอกสาร", "Courses & Files"),
+      hint: tx(locale, "โฟลเดอร์ไฟล์ & โปรเจกต์", "Drive folders & projects"),
       color: "var(--success)",
       bg: "var(--success-soft)",
       icon: BookOpen01Icon,
@@ -104,7 +107,11 @@ export function BloomActionMenu({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={open ? "ปิดเมนูสร้างด่วน" : "เปิดเมนูสร้างด่วน"}
+        aria-label={
+          open
+            ? tx(locale, "ปิดเมนูสร้างด่วน", "Close quick create menu")
+            : tx(locale, "เปิดเมนูสร้างด่วน", "Open quick create menu")
+        }
         data-open={open ? "true" : "false"}
         className={`bloom-trigger mac-btn-primary flex items-center gap-1.5 font-semibold ${
           compact
@@ -118,7 +125,13 @@ export function BloomActionMenu({
             className={compact ? "h-3.5 w-3.5" : "h-4 w-4"}
           />
         </span>
-        <span>{open ? "ปิด" : compact ? "เพิ่ม" : "สร้างใหม่"}</span>
+        <span>
+          {open
+            ? tx(locale, "ปิด", "Close")
+            : compact
+              ? tx(locale, "เพิ่ม", "Add")
+              : tx(locale, "สร้างใหม่", "New")}
+        </span>
       </button>
 
       {/* Bloom Popover Panel */}

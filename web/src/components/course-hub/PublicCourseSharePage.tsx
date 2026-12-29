@@ -5,8 +5,6 @@ import {
   RiGlobalLine,
   RiLockLine,
   RiLoginBoxLine,
-  RiMoonLine,
-  RiSunLine,
 } from "@remixicon/react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -20,8 +18,10 @@ import { CourseResourceBrowser } from "@/components/course-hub/CourseResourceBro
 import { CourseSessionsTimeline } from "@/components/course-hub/CourseSessionsTimeline";
 import { CourseTasksBoard } from "@/components/course-hub/CourseTasksBoard";
 import { StudyOsLogo } from "@/components/StudyOsLogo";
+import { TopBarControls } from "@/components/TopBarControls";
 import { ApiError, studyApi } from "@/lib/api";
 import { courseAccentColor, formatThaiDateShort } from "@/lib/format";
+import { tx, useLocale } from "@/lib/i18n";
 import type { PublicSharedCourseResponse } from "@/lib/types";
 
 interface PublicCourseSharePageProps {
@@ -37,6 +37,7 @@ export function PublicCourseSharePage({
   onToggleTheme,
   onToast,
 }: PublicCourseSharePageProps) {
+  const locale = useLocale();
   const [data, setData] = useState<PublicSharedCourseResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -88,35 +89,41 @@ export function PublicCourseSharePage({
     if (data.share.show_resources) {
       list.push({
         id: "files",
-        label: "ไฟล์และเอกสาร",
+        label: tx(locale, "ไฟล์และเอกสาร", "Files & Docs"),
         count: data.resources.length,
       });
     }
     if (data.share.show_sessions) {
       list.push({
         id: "sessions",
-        label: "ตารางคาบเรียน",
+        label: tx(locale, "ตารางคาบเรียน", "Sessions"),
         count: data.sessions.length,
       });
     }
     if (data.share.show_tasks) {
       list.push({
         id: "tasks",
-        label: "งาน & วันสอบ",
+        label: tx(locale, "งาน & วันสอบ", "Tasks & Exams"),
         count: data.tasks.length,
       });
     }
     return list;
-  }, [data]);
+  }, [data, locale]);
 
   const handleCopyCurrentUrl = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopiedLink(true);
-      onToast("คัดลอกลิงก์หน้านี้แล้ว", "success");
+      onToast(
+        tx(locale, "คัดลอกลิงก์หน้านี้แล้ว", "Copied page link"),
+        "success",
+      );
       window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
-      onToast("ไม่สามารถคัดลอกลิงก์ได้", "error");
+      onToast(
+        tx(locale, "ไม่สามารถคัดลอกลิงก์ได้", "Failed to copy link"),
+        "error",
+      );
     }
   };
 
@@ -168,8 +175,16 @@ export function PublicCourseSharePage({
                 style={{ color: "var(--text-tertiary)" }}
               >
                 {data
-                  ? `แชร์โดย ${data.owner_display_name} · เปิดดูได้ไม่ต้องล็อกอิน`
-                  : "คลังเอกสารรายวิชาแบบแชร์สาธารณะ"}
+                  ? tx(
+                      locale,
+                      `แชร์โดย ${data.owner_display_name} · เปิดดูได้ไม่ต้องล็อกอิน`,
+                      `Shared by ${data.owner_display_name} · No login required`,
+                    )
+                  : tx(
+                      locale,
+                      "คลังเอกสารรายวิชาแบบแชร์สาธารณะ",
+                      "Public shared course hub",
+                    )}
               </div>
             </div>
           </div>
@@ -179,7 +194,7 @@ export function PublicCourseSharePage({
               <button
                 type="button"
                 onClick={() => void handleCopyCurrentUrl()}
-                className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+                className="mac-btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
               >
                 {copiedLink ? (
                   <RiCheckLine className="h-3.5 w-3.5 text-emerald-400" />
@@ -187,31 +202,28 @@ export function PublicCourseSharePage({
                   <RiFileCopyLine className="h-3.5 w-3.5" />
                 )}
                 <span className="hidden sm:inline">
-                  {copiedLink ? "คัดลอกแล้ว" : "คัดลอกลิงก์"}
+                  {copiedLink
+                    ? tx(locale, "คัดลอกแล้ว", "Copied")
+                    : tx(locale, "คัดลอกลิงก์", "Copy Link")}
                 </span>
               </button>
             ) : null}
 
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label="สลับโหมดสี"
-              className="mac-btn-glass inline-flex h-8.5 w-8.5 items-center justify-center rounded-xl"
-            >
-              {isDark ? (
-                <RiSunLine className="h-4 w-4" />
-              ) : (
-                <RiMoonLine className="h-4 w-4" />
-              )}
-            </button>
-
             <a
               href="/"
-              className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+              className="mac-btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
             >
               <RiLoginBoxLine className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">เข้าสู่ระบบ</span>
+              <span className="hidden sm:inline">
+                {tx(locale, "เข้าสู่ระบบ", "Sign In")}
+              </span>
             </a>
+
+            <TopBarControls
+              isDark={isDark}
+              onToggleTheme={onToggleTheme}
+              compact
+            />
           </div>
         </div>
       </header>
@@ -239,12 +251,23 @@ export function PublicCourseSharePage({
                 />
               </div>
               <div className="space-y-1.5">
-                <h1 className="text-lg font-bold">ไม่สามารถเปิดลิงก์แชร์นี้ได้</h1>
+                <h1 className="text-lg font-bold">
+                  {tx(
+                    locale,
+                    "ไม่สามารถเปิดลิงก์แชร์นี้ได้",
+                    "This shared link is unavailable",
+                  )}
+                </h1>
                 <p
                   className="text-xs leading-relaxed"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  {errorMsg ?? "ลิงก์อาจถูกเจ้าของปิดการแชร์หรือเปลี่ยนลิงก์ใหม่แล้ว"}
+                  {errorMsg ??
+                    tx(
+                      locale,
+                      "ลิงก์อาจถูกเจ้าของปิดการแชร์หรือเปลี่ยนลิงก์ใหม่แล้ว",
+                      "The owner may have disabled sharing or rotated the link.",
+                    )}
                 </p>
               </div>
               <div className="pt-1">
@@ -253,7 +276,9 @@ export function PublicCourseSharePage({
                   className="mac-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
                 >
                   <RiArrowLeftLine className="h-3.5 w-3.5" />
-                  <span>กลับหน้าหลัก StudyOS</span>
+                  <span>
+                    {tx(locale, "กลับหน้าหลัก StudyOS", "Back to StudyOS")}
+                  </span>
                 </a>
               </div>
             </div>
@@ -316,9 +341,17 @@ export function PublicCourseSharePage({
           color: "var(--text-tertiary)",
         }}
       >
-        StudyOS Public Course Hub · แชร์แบบอ่านอย่างเดียว (ซ่อนโน้ตในเครื่องและเตือนส่วนตัวอัตโนมัติ)
+        {tx(
+          locale,
+          "StudyOS Public Course Hub · แชร์แบบอ่านอย่างเดียว (ซ่อนโน้ตในเครื่องและเตือนส่วนตัวอัตโนมัติ)",
+          "StudyOS Public Course Hub · Read-only shared view (local notes & personal reminders hidden automatically)",
+        )}
         {data?.share.updated_at
-          ? ` · อัปเดตลิงก์ล่าสุด ${formatThaiDateShort(data.share.updated_at.slice(0, 10))}`
+          ? tx(
+              locale,
+              ` · อัปเดตลิงก์ล่าสุด ${formatThaiDateShort(data.share.updated_at.slice(0, 10), locale)}`,
+              ` · Link updated ${formatThaiDateShort(data.share.updated_at.slice(0, 10), locale)}`,
+            )
           : ""}
       </footer>
     </div>

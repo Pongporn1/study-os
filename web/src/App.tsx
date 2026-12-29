@@ -50,6 +50,7 @@ import { OverviewTab } from "@/components/OverviewTab";
 import { useMobilePush } from "@/components/PushToggleButton";
 import type { QuickModalMode } from "@/components/QuickAddModal";
 import { StudyOsLogo } from "@/components/StudyOsLogo";
+import { TopBarControls } from "@/components/TopBarControls";
 
 const importLoginScreen = () =>
   import("@/components/LoginScreen").then((m) => ({
@@ -100,6 +101,7 @@ function preloadTab(tab: DashboardTab): void {
 }
 import { ApiError, studyApi } from "@/lib/api";
 import { formatThaiFullDate } from "@/lib/format";
+import { tx, useLocale, type AppLocale } from "@/lib/i18n";
 import { useUserPreferences } from "@/lib/preferences";
 import { applyThemeCleanly } from "@/lib/theme";
 import type {
@@ -139,12 +141,21 @@ function tabToPathname(tab: DashboardTab): string {
   }
 }
 
-const TAB_TITLES: Record<DashboardTab, string> = {
-  overview: "ภาพรวมการเรียน",
-  tasks: "งานและเตือน",
-  courses: "วิชาและโปรเจกต์",
-  proposals: "อนุมัติรายการ",
-  settings: "ตั้งค่าระบบ",
+const TAB_TITLES: Record<AppLocale, Record<DashboardTab, string>> = {
+  th: {
+    overview: "ภาพรวมการเรียน",
+    tasks: "งานและเตือน",
+    courses: "วิชาและโปรเจกต์",
+    proposals: "อนุมัติรายการ",
+    settings: "ตั้งค่าระบบ",
+  },
+  en: {
+    overview: "Study Overview",
+    tasks: "Tasks & Reminders",
+    courses: "Courses & Projects",
+    proposals: "Proposals",
+    settings: "System Settings",
+  },
 };
 
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
@@ -161,6 +172,7 @@ function initialsFromName(name: string): string {
 }
 
 export function App() {
+  const locale = useLocale();
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== "undefined"
       ? window.matchMedia("(min-width: 1024px)").matches
@@ -932,14 +944,19 @@ export function App() {
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
+                <TopBarControls
+                  isDark={isDark}
+                  onToggleTheme={toggleTheme}
+                  compact
+                />
                 <button
                   type="button"
                   onClick={() =>
                     switchTab(activeTab === "settings" ? "overview" : "settings")
                   }
                   className="mac-btn-glass relative p-2"
-                  aria-label="ตั้งค่าระบบ"
-                  title="ตั้งค่าระบบ"
+                  aria-label={tx(locale, "ตั้งค่าระบบ", "Settings")}
+                  title={tx(locale, "ตั้งค่าระบบ", "Settings")}
                   style={
                     activeTab === "settings"
                       ? {
@@ -1258,11 +1275,11 @@ export function App() {
                     </span>
                     <span className="min-w-0 flex-1 overflow-hidden">
                       <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
-                        <span>ภาพรวม</span>
+                        <span>{tx(locale, "ภาพรวม", "Overview")}</span>
                       </span>
                     </span>
                     <span className="sidebar-tooltip" aria-hidden="true">
-                      ภาพรวม
+                      {tx(locale, "ภาพรวม", "Overview")}
                     </span>
                   </button>
 
@@ -1277,7 +1294,7 @@ export function App() {
                     className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "tasks" ? "active" : ""
                     }`}
-                    aria-label="งานและเตือน"
+                    aria-label={tx(locale, "งานและเตือน", "Tasks & Reminders")}
                   >
                     <span className="flex h-10 w-[44px] shrink-0 items-center justify-center">
                       <HugeiconsIcon
@@ -1287,7 +1304,7 @@ export function App() {
                     </span>
                     <span className="min-w-0 flex-1 overflow-hidden">
                       <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
-                        <span>งานและเตือน</span>
+                        <span>{tx(locale, "งานและเตือน", "Tasks")}</span>
                         <span
                           className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
                           style={{
@@ -1300,7 +1317,7 @@ export function App() {
                       </span>
                     </span>
                     <span className="sidebar-tooltip" aria-hidden="true">
-                      งานและเตือน ({openTasksCount})
+                      {tx(locale, "งานและเตือน", "Tasks")} ({openTasksCount})
                     </span>
                   </button>
 
@@ -1315,14 +1332,14 @@ export function App() {
                     className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "courses" ? "active" : ""
                     }`}
-                    aria-label="วิชาและโปรเจกต์"
+                    aria-label={tx(locale, "วิชาและโปรเจกต์", "Courses & Projects")}
                   >
                     <span className="flex h-10 w-[44px] shrink-0 items-center justify-center">
                       <HugeiconsIcon icon={BookOpen01Icon} className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1 overflow-hidden">
                       <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
-                        <span>วิชาและโปรเจกต์</span>
+                        <span>{tx(locale, "วิชาและโปรเจกต์", "Courses")}</span>
                         <span
                           className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
                           style={{
@@ -1335,7 +1352,7 @@ export function App() {
                       </span>
                     </span>
                     <span className="sidebar-tooltip" aria-hidden="true">
-                      วิชาและโปรเจกต์ ({coursesList.length})
+                      {tx(locale, "วิชาและโปรเจกต์", "Courses")} ({coursesList.length})
                     </span>
                   </button>
 
@@ -1350,7 +1367,7 @@ export function App() {
                     className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "proposals" ? "active" : ""
                     }`}
-                    aria-label="อนุมัติ"
+                    aria-label={tx(locale, "อนุมัติ", "Proposals")}
                   >
                     <span className="relative flex h-10 w-[44px] shrink-0 items-center justify-center">
                       <span className="relative inline-flex">
@@ -1369,7 +1386,7 @@ export function App() {
                     </span>
                     <span className="min-w-0 flex-1 overflow-hidden">
                       <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
-                        <span>อนุมัติ</span>
+                        <span>{tx(locale, "อนุมัติ", "Proposals")}</span>
                         <span
                           className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
                           style={{
@@ -1388,7 +1405,7 @@ export function App() {
                       </span>
                     </span>
                     <span className="sidebar-tooltip" aria-hidden="true">
-                      อนุมัติ
+                      {tx(locale, "อนุมัติ", "Proposals")}
                       {pendingProposalsCount > 0
                         ? ` (${pendingProposalsCount})`
                         : ""}
@@ -1447,11 +1464,15 @@ export function App() {
                   </span>
                   <span className="min-w-0 flex-1 overflow-hidden">
                     <span className="sidebar-label flex items-center justify-between py-0.5 pr-3 whitespace-nowrap">
-                      <span>ตั้งค่า</span>
+                      <span>{tx(locale, "ตั้งค่า", "Settings")}</span>
                       {mobilePush.subscribed ? (
                         <span
                           className="h-2 w-2 rounded-full"
-                          title="แจ้งเตือนมือถือเปิดอยู่"
+                          title={tx(
+                            locale,
+                            "แจ้งเตือนมือถือเปิดอยู่",
+                            "Mobile push enabled",
+                          )}
                           style={{
                             background: "var(--success)",
                             boxShadow: "0 0 6px rgba(48, 209, 88, 0.7)",
@@ -1461,7 +1482,7 @@ export function App() {
                     </span>
                   </span>
                   <span className="sidebar-tooltip" aria-hidden="true">
-                    ตั้งค่า
+                    {tx(locale, "ตั้งค่า", "Settings")}
                   </span>
                 </button>
               </div>
@@ -1496,25 +1517,36 @@ export function App() {
                     id="pageTitle"
                     className="text-2xl leading-tight font-bold tracking-tight md:text-[26px] xl:text-2xl"
                   >
-                    {TAB_TITLES[activeTab]}
+                    {TAB_TITLES[locale][activeTab]}
                   </h1>
                   <p
                     className="mt-0.5 text-xs md:text-[13px]"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    วันนี้ {formatThaiFullDate(today)}
-                    {overview?.now_time ? ` · เวลา ${overview.now_time} (+07)` : ""}{" "}
-                    · ภาคเรียน {termLabel}
+                    {tx(locale, "วันนี้", "Today")}{" "}
+                    {formatThaiFullDate(today, locale)}
+                    {overview?.now_time
+                      ? tx(
+                          locale,
+                          ` · เวลา ${overview.now_time} (+07)`,
+                          ` · ${overview.now_time} (+07)`,
+                        )
+                      : ""}{" "}
+                    · {tx(locale, "ภาคเรียน", "Term")} {termLabel}
                   </p>
                 </div>
-                <div className="desktop-page-actions flex items-center gap-2">
+                <div className="desktop-page-actions flex flex-wrap items-center gap-2">
+                  <TopBarControls
+                    isDark={isDark}
+                    onToggleTheme={toggleTheme}
+                  />
                   <button
                     type="button"
                     onClick={() => openModal("session")}
-                    className="mac-btn-glass flex items-center gap-1.5 px-3.5 py-1.5 text-[12.5px] font-medium"
+                    className="mac-btn-glass flex h-9 items-center gap-1.5 px-3.5 text-[12.5px] font-medium"
                   >
                     <HugeiconsIcon icon={Calendar03Icon} className="h-3.5 w-3.5" />
-                    <span>เพิ่มคาบ</span>
+                    <span>{tx(locale, "เพิ่มคาบ", "Add Session")}</span>
                   </button>
                   <BloomActionMenu
                     onAddTask={() => openModal("task")}
@@ -1626,7 +1658,9 @@ export function App() {
                 className={`glass-tab-btn ${activeTab === "overview" ? "active" : ""}`}
               >
                 <HugeiconsIcon icon={Home03Icon} className="h-4 w-4" />
-                <span className="tab-label">ภาพรวม</span>
+                <span className="tab-label">
+                  {tx(locale, "ภาพรวม", "Overview")}
+                </span>
               </button>
 
               <button
@@ -1641,7 +1675,9 @@ export function App() {
                   icon={CheckmarkCircle02Icon}
                   className="h-4 w-4"
                 />
-                <span className="tab-label">งานและเตือน</span>
+                <span className="tab-label">
+                  {tx(locale, "งานและเตือน", "Tasks")}
+                </span>
                 <span
                   className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
                   style={{
@@ -1662,7 +1698,9 @@ export function App() {
                 className={`glass-tab-btn ${activeTab === "courses" ? "active" : ""}`}
               >
                 <HugeiconsIcon icon={BookOpen01Icon} className="h-4 w-4" />
-                <span className="tab-label">วิชาและโปรเจกต์</span>
+                <span className="tab-label">
+                  {tx(locale, "วิชาและโปรเจกต์", "Courses")}
+                </span>
               </button>
 
               <button
@@ -1682,7 +1720,9 @@ export function App() {
                     tight
                   />
                 </span>
-                <span className="tab-label">อนุมัติ</span>
+                <span className="tab-label">
+                  {tx(locale, "อนุมัติ", "Proposals")}
+                </span>
               </button>
             </div>
           </div>

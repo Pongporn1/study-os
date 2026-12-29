@@ -27,6 +27,7 @@ import {
 import { CourseFolderCard } from "@/components/CourseFolderCard";
 import { studyApi } from "@/lib/api";
 import { courseAccentColor, isSafeExternalUrl } from "@/lib/format";
+import { tx, useLocale } from "@/lib/i18n";
 import type {
   CourseListItem,
   CourseShareDto,
@@ -49,6 +50,7 @@ export const CoursesTab = memo(function CoursesTab({
   onRefresh,
   onToast,
 }: CoursesTabProps) {
+  const locale = useLocale();
   const [courseModal, setCourseModal] = useState(false);
   const [cCode, setCCode] = useState("");
   const [cTerm, setCTerm] = useState("2/2569");
@@ -360,11 +362,19 @@ export const CoursesTab = memo(function CoursesTab({
                 className="text-sm font-semibold tracking-wider uppercase"
                 style={{ color: "var(--text-tertiary)" }}
               >
-                คลังเอกสารรายวิชา · Google Drive ({allResources.length} ไฟล์)
+                {tx(
+                  locale,
+                  `คลังเอกสารรายวิชา · Google Drive (${allResources.length} ไฟล์)`,
+                  `Course Drive Vault (${allResources.length} files)`,
+                )}
               </h2>
               {geminiOrganizedCount > 0 ? (
                 <Chip variant="caption" color="blue">
-                  ซิงก์จาก Drive {geminiOrganizedCount} ไฟล์
+                  {tx(
+                    locale,
+                    `ซิงก์จาก Drive ${geminiOrganizedCount} ไฟล์`,
+                    `${geminiOrganizedCount} synced from Drive`,
+                  )}
                 </Chip>
               ) : null}
             </div>
@@ -374,7 +384,7 @@ export const CoursesTab = memo(function CoursesTab({
                 onClick={() => setSelectedFolderCode(null)}
                 className="mac-btn-glass px-2.5 py-1 text-[11px] font-medium"
               >
-                ปิดโฟลเดอร์
+                {tx(locale, "ปิดโฟลเดอร์", "Close Folder")}
               </button>
             ) : null}
           </div>
@@ -476,17 +486,17 @@ export const CoursesTab = memo(function CoursesTab({
                   tabs={[
                     {
                       id: "files",
-                      label: "ไฟล์จาก Drive",
+                      label: tx(locale, "ไฟล์จาก Drive", "Drive Files"),
                       count: activeCourseResources.length,
                     },
                     {
                       id: "sessions",
-                      label: "ตารางคาบเรียน",
+                      label: tx(locale, "ตารางคาบเรียน", "Sessions"),
                       count: activeCourseSessions.length,
                     },
                     {
                       id: "tasks",
-                      label: "งาน & วันสอบ",
+                      label: tx(locale, "งาน & วันสอบ", "Tasks & Exams"),
                       count: activeCourseTasks.length,
                     },
                   ]}
@@ -530,7 +540,11 @@ export const CoursesTab = memo(function CoursesTab({
             className="text-sm font-semibold tracking-wider uppercase"
             style={{ color: "var(--text-tertiary)" }}
           >
-            รายวิชาภาคเรียน {termLabel} ({data.courses.length} วิชา)
+            {tx(
+              locale,
+              `รายวิชาภาคเรียน ${termLabel} (${data.courses.length} วิชา)`,
+              `Term ${termLabel} Courses (${data.courses.length})`,
+            )}
           </h2>
           <button
             type="button"
@@ -538,7 +552,7 @@ export const CoursesTab = memo(function CoursesTab({
             className="mac-btn-glass flex items-center gap-1 px-3 py-1.5 text-xs font-medium"
           >
             <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
-            <span>เพิ่มรายวิชา</span>
+            <span>{tx(locale, "เพิ่มรายวิชา", "Add Course")}</span>
           </button>
         </div>
 
@@ -587,7 +601,7 @@ export const CoursesTab = memo(function CoursesTab({
                         title="กำลังเปิดแชร์สาธารณะ (คลิกเพื่อจัดการ)"
                       >
                         <RiGlobalLine className="h-3 w-3" />
-                        <span>แชร์อยู่</span>
+                        <span>{tx(locale, "แชร์อยู่", "Shared")}</span>
                       </button>
                     ) : null}
                   </div>
@@ -596,10 +610,14 @@ export const CoursesTab = memo(function CoursesTab({
                       type="button"
                       onClick={() => setShareCourseCode(c.code)}
                       className="mac-btn-glass inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold"
-                      title="แชร์รายวิชานี้ให้คนอื่นดูโดยไม่ต้องล็อกอิน"
+                      title={tx(
+                        locale,
+                        "แชร์รายวิชานี้ให้คนอื่นดูโดยไม่ต้องล็อกอิน",
+                        "Share this course publicly without login",
+                      )}
                     >
                       <RiShareForwardLine className="h-3 w-3" />
-                      <span>แชร์</span>
+                      <span>{tx(locale, "แชร์", "Share")}</span>
                     </button>
                     <button
                       type="button"
@@ -610,7 +628,7 @@ export const CoursesTab = memo(function CoursesTab({
                         color: "var(--text-primary)",
                       }}
                     >
-                      เปิดคลัง ({courseRes.length})
+                      {tx(locale, `เปิดคลัง (${courseRes.length})`, `Files (${courseRes.length})`)}
                     </button>
                     <button
                       type="button"
@@ -621,7 +639,7 @@ export const CoursesTab = memo(function CoursesTab({
                         color: "var(--accent)",
                       }}
                     >
-                      งานค้าง {c.open_tasks_count}
+                      {tx(locale, `งานค้าง ${c.open_tasks_count}`, `Open ${c.open_tasks_count}`)}
                     </button>
                     <button
                       type="button"
@@ -754,7 +772,11 @@ export const CoursesTab = memo(function CoursesTab({
             className="text-sm font-semibold tracking-wider uppercase"
             style={{ color: "var(--text-tertiary)" }}
           >
-            โปรเจกต์ที่กำลังทำ ({data.projects.length} โปรเจกต์)
+            {tx(
+              locale,
+              `โปรเจกต์ที่กำลังทำ (${data.projects.length} โปรเจกต์)`,
+              `Active Projects (${data.projects.length})`,
+            )}
           </h2>
           <button
             type="button"
@@ -762,7 +784,7 @@ export const CoursesTab = memo(function CoursesTab({
             className="mac-btn-glass flex items-center gap-1 px-3 py-1.5 text-xs font-medium"
           >
             <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
-            <span>เพิ่มโปรเจกต์</span>
+            <span>{tx(locale, "เพิ่มโปรเจกต์", "Add Project")}</span>
           </button>
         </div>
 

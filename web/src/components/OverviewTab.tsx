@@ -16,6 +16,7 @@ import {
   formatThaiWeekdayShort,
   sessionStatusLabel,
 } from "@/lib/format";
+import { tx, useLocale } from "@/lib/i18n";
 import type {
   DashboardCalendarSession,
   OverviewResponse,
@@ -57,6 +58,7 @@ export const OverviewTab = memo(function OverviewTab({
   onRefresh,
   onToast,
 }: OverviewTabProps) {
+  const locale = useLocale();
   const [calendarExpanded, setCalendarExpanded] = useState(false);
   const [overrideTarget, setOverrideTarget] = useState<{
     session: DashboardCalendarSession;
@@ -153,7 +155,7 @@ export const OverviewTab = memo(function OverviewTab({
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
           >
-            <span>คาบเรียนถัดไป</span>
+            <span>{tx(locale, "คาบเรียนถัดไป", "Next Class")}</span>
             <span
               className="flex h-6 w-6 items-center justify-center rounded-full"
               style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
@@ -170,22 +172,32 @@ export const OverviewTab = memo(function OverviewTab({
                 className="mt-0.5 truncate text-[11.5px]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                {formatThaiWeekdayShort(nextSession.date)}{" "}
-                {formatThaiDateShort(nextSession.date)}
-                {nextSession.room ? ` ห้อง ${nextSession.room}` : ""} ·{" "}
-                {nextSession.title}
+                {formatThaiWeekdayShort(nextSession.date, locale)}{" "}
+                {formatThaiDateShort(nextSession.date, locale)}
+                {nextSession.room
+                  ? tx(
+                      locale,
+                      ` ห้อง ${nextSession.room}`,
+                      ` Rm ${nextSession.room}`,
+                    )
+                  : ""}{" "}
+                · {nextSession.title}
               </div>
             </>
           ) : (
             <>
               <div className="mt-1 text-lg font-bold tracking-tight xl:text-[19px]">
-                ไม่มีคาบถัดไป
+                {tx(locale, "ไม่มีคาบถัดไป", "No upcoming class")}
               </div>
               <div
                 className="mt-0.5 text-[11.5px]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                สัปดาห์นี้ {data.kpi.week_class_count} คาบ
+                {tx(
+                  locale,
+                  `สัปดาห์นี้ ${data.kpi.week_class_count} คาบ`,
+                  `${data.kpi.week_class_count} classes this week`,
+                )}
               </div>
             </>
           )}
@@ -197,7 +209,7 @@ export const OverviewTab = memo(function OverviewTab({
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
           >
-            <span>งานด่วน ≤ 72 ชม.</span>
+            <span>{tx(locale, "งานด่วน ≤ 72 ชม.", "Urgent ≤ 72h")}</span>
             <span
               className="flex h-6 w-6 items-center justify-center rounded-full"
               style={{
@@ -215,15 +227,27 @@ export const OverviewTab = memo(function OverviewTab({
               color: stats.urgent > 0 ? "var(--warning)" : "var(--success)",
             }}
           >
-            {stats.urgent} รายการ
+            {tx(
+              locale,
+              `${stats.urgent} รายการ`,
+              `${stats.urgent} ${stats.urgent === 1 ? "item" : "items"}`,
+            )}
           </div>
           <div
             className="mt-0.5 text-[11.5px]"
             style={{ color: "var(--text-secondary)" }}
           >
             {stats.urgent > 0
-              ? `มีงานครบกำหนดหรือเกินกำหนด (${stats.overdue} เกินกำหนด)`
-              : "ไม่มีงานด่วนภายใน 72 ชม."}
+              ? tx(
+                  locale,
+                  `มีงานครบกำหนดหรือเกินกำหนด (${stats.overdue} เกินกำหนด)`,
+                  `Due soon or overdue (${stats.overdue} overdue)`,
+                )
+              : tx(
+                  locale,
+                  "ไม่มีงานด่วนภายใน 72 ชม.",
+                  "No urgent tasks in the next 72h",
+                )}
           </div>
         </div>
 
@@ -233,7 +257,7 @@ export const OverviewTab = memo(function OverviewTab({
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--text-secondary)" }}
           >
-            <span>ความคืบหน้างาน</span>
+            <span>{tx(locale, "ความคืบหน้างาน", "Task Progress")}</span>
             <span
               className="rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums"
               style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
@@ -242,7 +266,11 @@ export const OverviewTab = memo(function OverviewTab({
             </span>
           </div>
           <div className="mt-1 text-lg font-bold tracking-tight tabular-nums xl:text-[19px]">
-            {stats.done} / {stats.total} เสร็จแล้ว
+            {tx(
+              locale,
+              `${stats.done} / ${stats.total} เสร็จแล้ว`,
+              `${stats.done} / ${stats.total} done`,
+            )}
           </div>
           <div
             className="mt-2 h-1.5 w-full overflow-hidden rounded-full"
@@ -312,7 +340,7 @@ export const OverviewTab = memo(function OverviewTab({
                 style={{ color: "var(--danger)" }}
               />
               <h2 className="text-[15px] font-semibold">
-                ตารางสอบ ({exams.length})
+                {tx(locale, `ตารางสอบ (${exams.length})`, `Exams (${exams.length})`)}
               </h2>
             </div>
             {nearestExam ? (
@@ -320,8 +348,11 @@ export const OverviewTab = memo(function OverviewTab({
                 className="rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
                 style={{ background: "var(--danger-soft)", color: "var(--danger)" }}
               >
-                ใกล้สุด: {nearestExam.course_code ?? "สอบ"} อีก{" "}
-                {Math.max(0, nearestExam.days_remaining ?? 0)} วัน
+                {tx(
+                  locale,
+                  `ใกล้สุด: ${nearestExam.course_code ?? "สอบ"} อีก ${Math.max(0, nearestExam.days_remaining ?? 0)} วัน`,
+                  `Next: ${nearestExam.course_code ?? "Exam"} in ${Math.max(0, nearestExam.days_remaining ?? 0)}d`,
+                )}
               </span>
             ) : null}
           </div>
@@ -334,7 +365,7 @@ export const OverviewTab = memo(function OverviewTab({
                 color: "var(--text-tertiary)",
               }}
             >
-              ยังไม่มีตารางสอบที่กำลังจะถึง
+              {tx(locale, "ยังไม่มีตารางสอบที่กำลังจะถึง", "No upcoming exams")}
             </div>
           ) : (
             <div
@@ -399,8 +430,12 @@ export const OverviewTab = memo(function OverviewTab({
                         }}
                       >
                         {ex.is_overdue
-                          ? "ผ่านแล้ว"
-                          : `อีก ${ex.days_remaining ?? 0} วัน`}
+                          ? tx(locale, "ผ่านแล้ว", "Passed")
+                          : tx(
+                              locale,
+                              `อีก ${ex.days_remaining ?? 0} วัน`,
+                              `In ${ex.days_remaining ?? 0}d`,
+                            )}
                       </span>
                     </div>
                     <div className="mt-2 text-[13.5px] leading-snug font-semibold">
@@ -410,7 +445,7 @@ export const OverviewTab = memo(function OverviewTab({
                       className="mt-1 text-[11.5px] leading-relaxed"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      {ex.due_at ? formatThaiDateTime(ex.due_at) : "TBA"}
+                      {ex.due_at ? formatThaiDateTime(ex.due_at, locale) : "TBA"}
                       {ex.notes ? ` · ${ex.notes}` : ""}
                     </div>
                   </button>
@@ -430,7 +465,9 @@ export const OverviewTab = memo(function OverviewTab({
           }}
         >
           <div className="glass-dialog-panel w-full max-w-md p-5 md:p-6">
-            <h3 className="text-base font-bold">เปลี่ยนสถานะคาบเรียน</h3>
+            <h3 className="text-base font-bold">
+              {tx(locale, "เปลี่ยนสถานะคาบเรียน", "Update Session Status")}
+            </h3>
             <p
               className="mt-1 text-xs"
               style={{ color: "var(--text-secondary)" }}
@@ -444,7 +481,7 @@ export const OverviewTab = memo(function OverviewTab({
                   className="mb-1.5 block text-xs font-semibold"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  สถานะใหม่
+                  {tx(locale, "สถานะใหม่", "New Status")}
                 </label>
                 <select
                   value={overrideStatus}
@@ -455,7 +492,7 @@ export const OverviewTab = memo(function OverviewTab({
                 >
                   {SESSION_STATUSES.map((st) => (
                     <option key={st} value={st}>
-                      {sessionStatusLabel(st)} ({st})
+                      {sessionStatusLabel(st, locale)} ({st})
                     </option>
                   ))}
                 </select>
@@ -465,14 +502,18 @@ export const OverviewTab = memo(function OverviewTab({
                   className="mb-1.5 block text-xs font-semibold"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  เหตุผล / หมายเหตุ
+                  {tx(locale, "เหตุผล / หมายเหตุ", "Reason / Note")}
                 </label>
                 <input
                   type="text"
                   required
                   value={overrideNote}
                   onChange={(e) => setOverrideNote(e.target.value)}
-                  placeholder="เช่น อาจารย์แจ้งงดคลาส หรือ ชดเชย"
+                  placeholder={tx(
+                    locale,
+                    "เช่น อาจารย์แจ้งงดคลาส หรือ ชดเชย",
+                    "e.g. Class cancelled or makeup session",
+                  )}
                   className="mac-input w-full px-3.5 py-2.5 text-sm"
                 />
               </div>
@@ -482,14 +523,16 @@ export const OverviewTab = memo(function OverviewTab({
                   onClick={() => setOverrideTarget(null)}
                   className="mac-btn-glass px-4 py-2 text-xs font-semibold"
                 >
-                  ยกเลิก
+                  {tx(locale, "ยกเลิก", "Cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={savingOverride}
                   className="mac-btn-primary px-5 py-2 text-xs font-semibold"
                 >
-                  {savingOverride ? "กำลังบันทึก…" : "บันทึกสถานะ"}
+                  {savingOverride
+                    ? tx(locale, "กำลังบันทึก…", "Saving…")
+                    : tx(locale, "บันทึกสถานะ", "Save Status")}
                 </button>
               </div>
             </form>

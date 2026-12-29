@@ -20,12 +20,14 @@ import { studyApi } from "@/lib/api";
 import {
   courseAccentColor,
   formatThaiFullDate,
+  getMonthNamesFull,
+  getMonthNamesShort,
+  getWeekdaysMonFirst,
   isSafeExternalUrl,
   sessionStatusLabel,
   taskTypeLabel,
-  THAI_MONTHS_FULL,
-  THAI_MONTHS_SHORT,
 } from "@/lib/format";
+import { tx, useLocale } from "@/lib/i18n";
 import type {
   CourseListItem,
   DashboardCalendarDay,
@@ -306,6 +308,10 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
   onRefresh,
   onToast,
 }: StudyMonthCalendarProps) {
+  const locale = useLocale();
+  const monthsFull = getMonthNamesFull(locale);
+  const monthsShort = getMonthNamesShort(locale);
+  const weekdaysMonFirst = getWeekdaysMonFirst(locale);
   const [filter, setFilter] = useState<CalendarFilter>("all");
   const [popover, setPopover] = useState<PopoverState | null>(null);
   const [measuredPopoverHeight, setMeasuredPopoverHeight] = useState<
@@ -545,7 +551,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
 
   // Mini today badge parts
   const todayParts = todayIso.split("-");
-  const todayMonthShort = THAI_MONTHS_SHORT[(Number(todayParts[1]) || 1) - 1] ?? "";
+  const todayMonthShort = monthsShort[(Number(todayParts[1]) || 1) - 1] ?? "";
   const todayDayNum = Number(todayParts[2]) || 1;
 
   // Max chips dynamically measured from row height so no chip is ever sliced in half
@@ -589,7 +595,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
           <button
             type="button"
             onClick={onJumpToToday}
-            title="กลับไปวันนี้"
+            title={tx(locale, "กลับไปวันนี้", "Jump to today")}
             className="cal-mini-tile flex h-8 w-8 shrink-0 flex-col overflow-hidden rounded-lg text-center transition-transform active:scale-95"
             style={{
               background: "var(--bg-card)",
@@ -613,19 +619,25 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
           <div>
             <div className="flex items-baseline gap-2">
               <h2 className="text-[15px] leading-tight font-bold tracking-tight md:text-base">
-                {THAI_MONTHS_FULL[calMonth]} {calYear}
+                {monthsFull[calMonth]} {calYear}
               </h2>
               <span
                 className="hidden text-[10.5px] sm:inline"
                 style={{ color: "var(--text-secondary)" }}
               >
-                <span className="tabular-nums">{monthSummary.classes} คาบ</span>
+                <span className="tabular-nums">
+                  {tx(
+                    locale,
+                    `${monthSummary.classes} คาบ`,
+                    `${monthSummary.classes} classes`,
+                  )}
+                </span>
                 {monthSummary.exams > 0 ? (
                   <span
                     className="font-semibold tabular-nums"
                     style={{ color: "var(--danger)" }}
                   >
-                    {" "}· {monthSummary.exams} สอบ
+                    {" "}· {tx(locale, `${monthSummary.exams} สอบ`, `${monthSummary.exams} exams`)}
                   </span>
                 ) : null}
                 {monthSummary.tasks > 0 ? (
@@ -633,7 +645,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                     className="font-medium tabular-nums"
                     style={{ color: "var(--warning)" }}
                   >
-                    {" "}· {monthSummary.tasks} งาน
+                    {" "}· {tx(locale, `${monthSummary.tasks} งาน`, `${monthSummary.tasks} tasks`)}
                   </span>
                 ) : null}
               </span>
@@ -644,10 +656,10 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
           <div className="hidden items-center gap-0.5 xl:flex">
             {(
               [
-                { id: "all", label: "ทั้งหมด", dot: null },
-                { id: "class", label: "เรียน", dot: "#0a84ff" },
-                { id: "exam", label: "สอบ", dot: "#ff453a" },
-                { id: "task", label: "ส่งงาน", dot: "#f59e0b" },
+                { id: "all", label: tx(locale, "ทั้งหมด", "All"), dot: null },
+                { id: "class", label: tx(locale, "เรียน", "Class"), dot: "#0a84ff" },
+                { id: "exam", label: tx(locale, "สอบ", "Exam"), dot: "#ff453a" },
+                { id: "task", label: tx(locale, "ส่งงาน", "Task"), dot: "#f59e0b" },
               ] as const
             ).map((f) => (
               <button
@@ -684,7 +696,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
               type="button"
               onClick={handlePrevMonth}
               className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--bg-card)]"
-              aria-label="เดือนก่อนหน้า"
+              aria-label={tx(locale, "เดือนก่อนหน้า", "Previous month")}
             >
               <HugeiconsIcon icon={ArrowLeft01Icon} className="h-3.5 w-3.5" />
             </button>
@@ -693,13 +705,13 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
               onClick={onJumpToToday}
               className="h-6.5 cursor-pointer rounded-full px-2.5 text-[11.5px] font-semibold transition-colors hover:bg-[var(--bg-card)]"
             >
-              วันนี้
+              {tx(locale, "วันนี้", "Today")}
             </button>
             <button
               type="button"
               onClick={handleNextMonth}
               className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--bg-card)]"
-              aria-label="เดือนถัดไป"
+              aria-label={tx(locale, "เดือนถัดไป", "Next month")}
             >
               <HugeiconsIcon icon={ArrowRight01Icon} className="h-3.5 w-3.5" />
             </button>
@@ -710,7 +722,11 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             type="button"
             onClick={onToggleExpanded}
             className="mac-btn-glass hidden h-7.5 items-center gap-1.5 px-2.5 text-[11.5px] font-medium xl:inline-flex"
-            title={expanded ? "ย่อกลับคู่ตารางสอบ" : "ขยายปฏิทินเต็มความกว้าง"}
+            title={
+              expanded
+                ? tx(locale, "ย่อกลับคู่ตารางสอบ", "Split view with exams")
+                : tx(locale, "ขยายปฏิทินเต็มความกว้าง", "Expand calendar full width")
+            }
           >
             <svg
               className="h-3 w-3"
@@ -737,7 +753,11 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                 </>
               )}
             </svg>
-            <span>{expanded ? "แบ่ง 2 คอลัมน์" : "ขยายกว้าง"}</span>
+            <span>
+              {expanded
+                ? tx(locale, "แบ่ง 2 คอลัมน์", "Split View")
+                : tx(locale, "ขยายกว้าง", "Expand")}
+            </span>
           </button>
 
           {/* Quick Add Session (tablet/mobile only — PC page header already has เพิ่มคาบ) */}
@@ -747,7 +767,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             className="mac-btn-primary hidden h-7.5 items-center gap-1 px-3 text-xs font-semibold sm:inline-flex xl:hidden"
           >
             <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
-            <span>เพิ่มคาบ</span>
+            <span>{tx(locale, "เพิ่มคาบ", "Add Session")}</span>
           </button>
         </div>
       </div>
@@ -757,10 +777,10 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
         <div className="flex items-center gap-1">
           {(
             [
-              { id: "all", label: "ทั้งหมด", dot: null },
-              { id: "class", label: "มีเรียน", dot: "#0a84ff" },
-              { id: "exam", label: "สอบ", dot: "#ff453a" },
-              { id: "task", label: "ส่งงาน", dot: "#f59e0b" },
+              { id: "all", label: tx(locale, "ทั้งหมด", "All"), dot: null },
+              { id: "class", label: tx(locale, "มีเรียน", "Class"), dot: "#0a84ff" },
+              { id: "exam", label: tx(locale, "สอบ", "Exam"), dot: "#ff453a" },
+              { id: "task", label: tx(locale, "ส่งงาน", "Task"), dot: "#f59e0b" },
             ] as const
           ).map((f) => (
             <button
@@ -798,7 +818,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             color: "var(--text-tertiary)",
           }}
         >
-          {["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."].map((label, idx) => (
+          {weekdaysMonFirst.map((label, idx) => (
             <div
               key={label}
               className="py-1"
@@ -859,7 +879,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                     }
                   >
                     {day === 1 && isOtherMonth
-                      ? `${day} ${THAI_MONTHS_SHORT[monthIdx]}`
+                      ? `${day} ${monthsShort[monthIdx]}`
                       : day}
                   </span>
 
@@ -888,7 +908,11 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                         onSelectDate(iso);
                         onOpenAddSessionForDate(iso);
                       }}
-                      title={`เพิ่มคาบวันที่ ${day} ${THAI_MONTHS_SHORT[monthIdx]}`}
+                      title={tx(
+                        locale,
+                        `เพิ่มคาบวันที่ ${day} ${monthsShort[monthIdx]}`,
+                        `Add session on ${day} ${monthsShort[monthIdx]}`,
+                      )}
                       aria-label={`เพิ่มคาบวันที่ ${iso}`}
                       className="hidden h-4 w-4 cursor-pointer items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-card-hover)] md:inline-flex"
                       style={{ color: "var(--text-tertiary)" }}

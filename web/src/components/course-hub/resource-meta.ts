@@ -1,3 +1,4 @@
+import type { AppLocale } from "@/lib/i18n";
 import type {
   CourseListItem,
   ResourceCategory,
@@ -15,69 +16,112 @@ export const RESOURCE_KINDS: Array<{ id: ResourceKind; label: string }> = [
 
 export const CATEGORY_META: Record<
   ResourceCategory,
-  { label: string; shortLabel: string; order: number; dotColor: string }
+  {
+    label: string;
+    enLabel: string;
+    shortLabel: string;
+    enShortLabel: string;
+    order: number;
+    dotColor: string;
+  }
 > = {
   syllabus: {
     label: "ประมวลรายวิชา & LMS",
+    enLabel: "Syllabus & LMS",
     shortLabel: "Syllabus / LMS",
+    enShortLabel: "Syllabus",
     order: 1,
     dotColor: "#8b5cf6",
   },
   lecture_slides: {
     label: "สไลด์เลกเชอร์",
+    enLabel: "Lecture Slides",
     shortLabel: "สไลด์",
+    enShortLabel: "Slides",
     order: 2,
     dotColor: "#3b82f6",
   },
   handout: {
     label: "ชีทประกอบ / Handouts",
+    enLabel: "Handouts & Sheets",
     shortLabel: "ชีทประกอบ",
+    enShortLabel: "Handouts",
     order: 3,
     dotColor: "#0ea5e9",
   },
   homework: {
     label: "การบ้าน / งานส่ง / Lab",
+    enLabel: "Homework & Labs",
     shortLabel: "งานส่ง / Lab",
+    enShortLabel: "Homework",
     order: 4,
     dotColor: "#f59e0b",
   },
   exam_prep: {
     label: "เตรียมสอบ / แนวข้อสอบ",
+    enLabel: "Exam Prep",
     shortLabel: "เตรียมสอบ",
+    enShortLabel: "Exam Prep",
     order: 5,
     dotColor: "#ef4444",
   },
   recording: {
     label: "วิดีโอบันทึกการสอน",
+    enLabel: "Lecture Recordings",
     shortLabel: "วิดีโอ",
+    enShortLabel: "Videos",
     order: 6,
     dotColor: "#ec4899",
   },
   notes: {
     label: "โน้ตสรุป / MINE Book",
+    enLabel: "Study Notes",
     shortLabel: "โน้ตสรุป",
+    enShortLabel: "Notes",
     order: 7,
     dotColor: "#10b981",
   },
   folder: {
     label: "โฟลเดอร์ Google Drive หลัก",
+    enLabel: "Google Drive Folders",
     shortLabel: "โฟลเดอร์ Drive",
+    enShortLabel: "Drive Folders",
     order: 8,
     dotColor: "#22c55e",
   },
   project: {
     label: "โปรเจกต์ / Repository",
+    enLabel: "Projects & Repos",
     shortLabel: "โปรเจกต์",
+    enShortLabel: "Projects",
     order: 9,
     dotColor: "#6366f1",
   },
   other: {
     label: "เอกสารอื่นๆ",
+    enLabel: "Other Files",
     shortLabel: "อื่นๆ",
+    enShortLabel: "Other",
     order: 10,
     dotColor: "#64748b",
   },
 };
+
+export function getCategoryLabel(
+  cat: ResourceCategory,
+  locale: AppLocale,
+): string {
+  return locale === "en" ? CATEGORY_META[cat].enLabel : CATEGORY_META[cat].label;
+}
+
+export function getCategoryShortLabel(
+  cat: ResourceCategory,
+  locale: AppLocale,
+): string {
+  return locale === "en"
+    ? CATEGORY_META[cat].enShortLabel
+    : CATEGORY_META[cat].shortLabel;
+}
 
 export function parseTags(raw?: string): string[] {
   if (!raw) return [];
