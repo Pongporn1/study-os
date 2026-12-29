@@ -72,25 +72,49 @@ self.addEventListener("notificationclick", (event) => {
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#141926"/>
-      <stop offset="100%" stop-color="#0C0E15"/>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1B2B56"/>
+      <stop offset="52%" stop-color="#0F1833"/>
+      <stop offset="100%" stop-color="#090F22"/>
     </linearGradient>
-    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#306AEE"/>
-      <stop offset="100%" stop-color="#1D4ED8"/>
+    <radialGradient id="glowA" cx="22%" cy="18%" r="68%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.62"/>
+      <stop offset="48%" stop-color="#2563EB" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0F1833" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="84%" cy="84%" r="58%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#090F22" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.44"/>
+      <stop offset="45%" stop-color="#93C5FD" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="topS" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="70%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#BAE6FD"/>
+    </linearGradient>
+    <linearGradient id="botS" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="50%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
-  <rect x="13" y="13" width="38" height="38" rx="7" fill="#F6F5F1"/>
-  <path d="M13 20a7 7 0 0 1 7-7h24a7 7 0 0 1 7 7v4H13v-4z" fill="url(#top)"/>
-  <circle cx="22" cy="18.5" r="2" fill="#F6F5F1"/>
-  <circle cx="42" cy="18.5" r="2" fill="#F6F5F1"/>
-  <rect x="18.5" y="29" width="25.5" height="3.2" rx="1.6" fill="#1C1C19"/>
-  <rect x="18.5" y="35" width="15" height="3" rx="1.5" fill="#76736C" opacity="0.65"/>
-  <rect x="18.5" y="40.8" width="11" height="3" rx="1.5" fill="#9C9890" opacity="0.55"/>
-  <circle cx="40.5" cy="40" r="6" fill="#1D4ED8"/>
-  <path d="M37.8 40.1l2 2 3.6-4" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#glowA)"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#glowB)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+  <path d="M 41.5 22.5 C 38.5 18.2, 25.5 17.8, 21.5 23.2 C 18.2 27.6, 21.2 32.2, 32 34 C 42.8 35.8, 45.8 40.4, 42.5 44.8 C 38.5 50.2, 25.5 49.8, 22.5 45.5" fill="none" stroke="#030712" stroke-opacity="0.45" stroke-width="7.8" stroke-linecap="round"/>
+  <path d="M 32 32 C 42.8 33.8, 45.8 38.4, 42.5 42.8 C 38.5 48.2, 25.5 47.8, 22.5 43.5" fill="none" stroke="url(#botS)" stroke-width="7.2" stroke-linecap="round"/>
+  <path d="M 41.5 20.5 C 38.5 16.2, 25.5 15.8, 21.5 21.2 C 18.2 25.6, 21.2 30.2, 32 32" fill="none" stroke="url(#topS)" stroke-width="7.2" stroke-linecap="round"/>
+  <path d="M 39.2 19.1 C 35.6 16.4, 26.2 16.6, 22.6 20.8" fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M 48.2 11.2 Q 48.2 16 53 16 Q 48.2 16 48.2 20.8 Q 48.2 16 43.4 16 Q 48.2 16 48.2 11.2 Z" fill="url(#spark)"/>
 </svg>`;
 
 const WEB_MANIFEST_JSON = JSON.stringify(
@@ -105,8 +129,8 @@ const WEB_MANIFEST_JSON = JSON.stringify(
     scope: "/",
     display: "standalone",
     orientation: "portrait-primary",
-    background_color: "#111110",
-    theme_color: "#111110",
+    background_color: "#0B1226",
+    theme_color: "#0B1226",
     icons: [
       {
         src: "/apple-touch-icon.png",

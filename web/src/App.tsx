@@ -4,7 +4,6 @@ import {
   Calendar03Icon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
-  GraduationScrollIcon,
   Home03Icon,
   InboxCheckIcon,
   SlidersHorizontalIcon,
@@ -56,6 +55,7 @@ import {
   QuickAddModal,
   type QuickModalMode,
 } from "@/components/QuickAddModal";
+import { StudyOsLogo } from "@/components/StudyOsLogo";
 import { TasksTab } from "@/components/TasksTab";
 
 const AgentStudioModal = lazy(() =>
@@ -874,14 +874,7 @@ export function App() {
                   <NotificationBadge count={feedUnreadCount} max={9} tone="danger" />
                 </button>
                 <div className="flex items-center gap-2">
-                  <span
-                    className="flex h-6 w-6 items-center justify-center rounded-lg text-xs font-bold text-white"
-                    style={{
-                      background: "linear-gradient(135deg, #0a84ff, #5e5ce6)",
-                    }}
-                  >
-                    S
-                  </span>
+                  <StudyOsLogo size={26} className="shrink-0" />
                   <span className="text-sm font-semibold tracking-tight">
                     StudyOS
                   </span>
@@ -1001,29 +994,19 @@ export function App() {
                       aria-label="สลับพื้นที่ทำงานและบัญชี"
                       className="flex w-full items-center gap-3 rounded-2xl p-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
                     >
-                      <div
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white shadow-lg"
-                        style={{
-                          background:
-                            "linear-gradient(145deg, #38bdf8, #0a84ff 52%, #5e5ce6)",
-                          boxShadow:
-                            "0 8px 20px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255,255,255,0.45)",
-                        }}
-                      >
-                        <HugeiconsIcon
-                          icon={GraduationScrollIcon}
-                          className="h-5 w-5"
-                        />
-                      </div>
+                      <StudyOsLogo
+                        size={36}
+                        className="shrink-0 drop-shadow-[0_6px_14px_rgba(10,132,255,0.30)]"
+                      />
                       <div className="min-w-0 flex-1 overflow-hidden">
                         <div className="sidebar-label flex items-center justify-between gap-1.5 whitespace-nowrap">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 text-[14.5px] leading-tight font-semibold tracking-tight">
-                              <span className="truncate">
-                                {workspace?.profile.workspace_name || "StudyOS"}
-                              </span>
+                            <div className="truncate text-[14.5px] leading-tight font-semibold tracking-tight">
+                              {workspace?.profile.workspace_name || "StudyOS"}
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
                               <span
-                                className="shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold uppercase"
+                                className="shrink-0 rounded px-1.5 py-px text-[9.5px] font-bold tracking-wide uppercase"
                                 style={{
                                   background: "var(--accent-soft)",
                                   color: "var(--accent)",
@@ -1035,13 +1018,12 @@ export function App() {
                                   ]
                                 }
                               </span>
-                            </div>
-                            <div
-                              className="mt-0.5 truncate text-[11px]"
-                              style={{ color: "var(--text-tertiary)" }}
-                            >
-                              {workspace?.profile.display_name || "Personal"} ·{" "}
-                              {today}
+                              <span
+                                className="truncate"
+                                style={{ color: "var(--text-tertiary)" }}
+                              >
+                                {workspace?.profile.display_name || "Personal"}
+                              </span>
                             </div>
                           </div>
                           <RiArrowDownSLine

@@ -1,7 +1,6 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowRight01Icon,
-  GraduationScrollIcon,
   LockIcon,
   Moon02Icon,
   Sun03Icon,
@@ -9,6 +8,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useState } from "react";
 
+import { StudyOsLogo } from "@/components/StudyOsLogo";
 import { studyApi } from "@/lib/api";
 
 interface LoginScreenProps {
@@ -73,16 +73,10 @@ export function LoginScreen({
         </div>
 
         <div className="mb-6 flex flex-col items-center text-center">
-          <div
-            className="mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl text-white"
-            style={{
-              background: "linear-gradient(145deg, #38bdf8, #0a84ff 52%, #5e5ce6)",
-              boxShadow:
-                "0 12px 26px rgba(10, 132, 255, 0.42), inset 0 1px 0 rgba(255,255,255,0.45)",
-            }}
-          >
-            <HugeiconsIcon icon={GraduationScrollIcon} className="h-7 w-7" />
-          </div>
+          <StudyOsLogo
+            size={58}
+            className="mb-3.5 drop-shadow-[0_12px_26px_rgba(10,132,255,0.38)]"
+          />
           <h1 className="text-2xl font-bold tracking-tight">StudyOS</h1>
           <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
             Bangkok (+07) · {todayLabel}
