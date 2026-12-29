@@ -86,6 +86,13 @@ export function App() {
     pathnameToTab(window.location.pathname),
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("study-os-sidebar-collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
 
   // Calendar state
   const [calYear, setCalYear] = useState(2026);
@@ -140,6 +147,35 @@ export function App() {
     width: 0,
     x: 0,
   });
+
+  // Desktop Sidebar gliding active pill refs
+  const sidebarNavRefs = useRef<
+    Record<Exclude<DashboardTab, "settings">, HTMLButtonElement | null>
+  >({
+    overview: null,
+    tasks: null,
+    courses: null,
+    proposals: null,
+  });
+  const [sidebarNavLens, setSidebarNavLens] = useState<{
+    y: number;
+    h: number;
+    visible: boolean;
+    animate: boolean;
+  }>({ y: 0, h: 40, visible: false, animate: false });
+  const sidebarLensMountedRef = useRef(false);
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("study-os-sidebar-collapsed", String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -205,13 +241,35 @@ export function App() {
     };
   }, [authenticated, activeTab, overview, tasksData, proposalsData, updateLens]);
 
-  // Global keyboard shortcuts (Cmd/Ctrl+D theme toggle) & browser back/forward
+  // Measure desktop sidebar gliding active pill cleanly (no jump on first mount)
+  useLayoutEffect(() => {
+    if (!authenticated) return;
+    if (activeTab === "settings") {
+      setSidebarNavLens((prev) => ({ ...prev, visible: false }));
+      return;
+    }
+    const btn = sidebarNavRefs.current[activeTab];
+    if (!btn) return;
+    const animate = sidebarLensMountedRef.current;
+    sidebarLensMountedRef.current = true;
+    setSidebarNavLens({
+      y: btn.offsetTop,
+      h: btn.offsetHeight || 40,
+      visible: true,
+      animate,
+    });
+  }, [authenticated, activeTab, sidebarCollapsed]);
+
+  // Global keyboard shortcuts (Cmd/Ctrl+D theme toggle, Cmd/Ctrl+\ sidebar collapse) & browser back/forward
   useEffect(() => {
     const onPopState = () => setActiveTab(pathnameToTab(window.location.pathname));
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
         e.preventDefault();
         toggleTheme();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault();
+        toggleSidebarCollapsed();
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -220,7 +278,7 @@ export function App() {
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [toggleTheme]);
+  }, [toggleTheme, toggleSidebarCollapsed]);
 
   // Lightweight rAF-throttled pointer sheen on .mac-card
   useEffect(() => {
@@ -686,36 +744,64 @@ export function App() {
               />
             ) : null}
 
-            {/* macOS Liquid Glass Sidebar (docked on PC >=1024px, slide-out drawer on iPad & Mobile) */}
+            {/* macOS Liquid Glass Collapsible Sidebar (docked & collapsible on PC >=1024px, slide-out drawer on iPad & Mobile) */}
             <aside
               id="sidebar"
-              className={`mac-sidebar fixed inset-y-0 left-0 z-50 flex w-[84%] max-w-[310px] shrink-0 flex-col justify-between p-4 transition-transform duration-200 md:w-72 lg:static lg:translate-x-0 ${
+              data-collapsed={sidebarCollapsed ? "true" : "false"}
+              className={`mac-sidebar fixed inset-y-0 left-0 z-50 flex w-[84%] max-w-[310px] shrink-0 flex-col justify-between p-3 transition-transform duration-200 md:w-72 lg:relative lg:z-30 lg:translate-x-0 ${
                 mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
               }`}
             >
               <div className="flex min-h-0 flex-1 flex-col">
-                {/* macOS Traffic Lights */}
-                <div className="mb-5 flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full bg-[#ff5f57] shadow-inner" />
-                    <span className="h-3 w-3 rounded-full bg-[#febc2e] shadow-inner" />
-                    <span className="h-3 w-3 rounded-full bg-[#28c840] shadow-inner" />
+                {/* Top Controls: macOS Traffic Lights + Collapsible Chevron */}
+                <div className="mb-4 flex h-8 items-center justify-between">
+                  <div className="sidebar-traffic-lights flex shrink-0 items-center gap-2 overflow-hidden">
+                    <span className="h-3 w-3 shrink-0 rounded-full bg-[#ff5f57] shadow-inner" />
+                    <span className="h-3 w-3 shrink-0 rounded-full bg-[#febc2e] shadow-inner" />
+                    <span className="h-3 w-3 shrink-0 rounded-full bg-[#28c840] shadow-inner" />
                   </div>
+                  <button
+                    type="button"
+                    onClick={toggleSidebarCollapsed}
+                    className="sidebar-collapse-btn sidebar-tip-anchor relative mr-1 hidden lg:flex"
+                    aria-label={
+                      sidebarCollapsed ? "ขยายแถบด้านข้าง" : "ย่อแถบด้านข้าง"
+                    }
+                    aria-expanded={!sidebarCollapsed}
+                    title={
+                      sidebarCollapsed ? undefined : "ย่อแถบด้านข้าง (⌘\\)"
+                    }
+                  >
+                    <svg
+                      className="sidebar-chevron h-4 w-4"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="m15 18-6-6 6-6" />
+                    </svg>
+                    <span className="sidebar-tooltip" aria-hidden="true">
+                      ขยายแถบข้าง (⌘\)
+                    </span>
+                  </button>
                   <button
                     id="closeMobileMenuBtn"
                     type="button"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="mac-btn-glass p-1.5 lg:hidden"
+                    className="mac-btn-glass mr-1 p-1.5 lg:hidden"
                     aria-label="ปิดเมนู"
                   >
                     <HugeiconsIcon icon={Cancel01Icon} className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
-                {/* Brand */}
-                <div className="mb-6 flex items-center gap-3 px-2">
+                {/* Brand (icon stays pixel-locked at 0px horizontal drift on collapse) */}
+                <div className="mb-5 flex items-center gap-3 overflow-hidden px-1">
                   <div
-                    className="flex h-9 w-9 items-center justify-center rounded-2xl text-white shadow-lg"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white shadow-lg"
                     style={{
                       background:
                         "linear-gradient(145deg, #38bdf8, #0a84ff 52%, #5e5ce6)",
@@ -728,7 +814,7 @@ export function App() {
                       className="h-5 w-5"
                     />
                   </div>
-                  <div>
+                  <div className="sidebar-label min-w-0 whitespace-nowrap">
                     <div className="text-[15px] leading-tight font-semibold tracking-tight">
                       StudyOS
                     </div>
@@ -741,91 +827,164 @@ export function App() {
                   </div>
                 </div>
 
-                {/* Sidebar Navigation */}
-                <nav className="space-y-1">
+                {/* Sidebar Navigation with Gliding Active Pill */}
+                <nav className="relative space-y-1">
+                  <div
+                    aria-hidden="true"
+                    className={`sidebar-nav-lens ${
+                      sidebarNavLens.animate ? "" : "no-transition"
+                    }`}
+                    style={{
+                      opacity: sidebarNavLens.visible ? 1 : 0,
+                      height: `${sidebarNavLens.h}px`,
+                      transform: `translateY(${sidebarNavLens.y}px)`,
+                    }}
+                  />
+
                   <button
+                    ref={(el) => {
+                      sidebarNavRefs.current.overview = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("overview")}
-                    className={`nav-item flex w-full items-center gap-2.5 px-3 py-2.5 text-[13.5px] ${
+                    className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "overview" ? "active" : ""
                     }`}
+                    aria-label="ภาพรวม"
                   >
-                    <HugeiconsIcon icon={Home03Icon} className="h-4 w-4" />
-                    <span>ภาพรวม</span>
+                    <span className="flex h-10 w-[44px] shrink-0 items-center justify-center">
+                      <HugeiconsIcon icon={Home03Icon} className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1 overflow-hidden">
+                      <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                        <span>ภาพรวม</span>
+                      </span>
+                    </span>
+                    <span className="sidebar-tooltip" aria-hidden="true">
+                      ภาพรวม
+                    </span>
                   </button>
 
                   <button
+                    ref={(el) => {
+                      sidebarNavRefs.current.tasks = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("tasks")}
-                    className={`nav-item flex w-full items-center justify-between px-3 py-2.5 text-[13.5px] ${
+                    className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "tasks" ? "active" : ""
                     }`}
+                    aria-label="งานและเตือน"
                   >
-                    <span className="flex items-center gap-2.5">
+                    <span className="flex h-10 w-[44px] shrink-0 items-center justify-center">
                       <HugeiconsIcon
                         icon={CheckmarkCircle02Icon}
                         className="h-4 w-4"
                       />
-                      <span>งานและเตือน</span>
                     </span>
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
-                      style={{
-                        background: "var(--accent-soft)",
-                        color: "var(--accent)",
-                      }}
-                    >
-                      {openTasksCount}
+                    <span className="min-w-0 flex-1 overflow-hidden">
+                      <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                        <span>งานและเตือน</span>
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+                          style={{
+                            background: "var(--accent-soft)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          {openTasksCount}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="sidebar-tooltip" aria-hidden="true">
+                      งานและเตือน ({openTasksCount})
                     </span>
                   </button>
 
                   <button
+                    ref={(el) => {
+                      sidebarNavRefs.current.courses = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("courses")}
-                    className={`nav-item flex w-full items-center justify-between px-3 py-2.5 text-[13.5px] ${
+                    className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "courses" ? "active" : ""
                     }`}
+                    aria-label="วิชาและโปรเจกต์"
                   >
-                    <span className="flex items-center gap-2.5">
+                    <span className="flex h-10 w-[44px] shrink-0 items-center justify-center">
                       <HugeiconsIcon icon={BookOpen01Icon} className="h-4 w-4" />
-                      <span>วิชาและโปรเจกต์</span>
                     </span>
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
-                      style={{
-                        background: "var(--bg-inset)",
-                        color: "var(--text-tertiary)",
-                      }}
-                    >
-                      {coursesList.length}
+                    <span className="min-w-0 flex-1 overflow-hidden">
+                      <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                        <span>วิชาและโปรเจกต์</span>
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+                          style={{
+                            background: "var(--bg-inset)",
+                            color: "var(--text-tertiary)",
+                          }}
+                        >
+                          {coursesList.length}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="sidebar-tooltip" aria-hidden="true">
+                      วิชาและโปรเจกต์ ({coursesList.length})
                     </span>
                   </button>
 
                   <button
+                    ref={(el) => {
+                      sidebarNavRefs.current.proposals = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("proposals")}
-                    className={`nav-item flex w-full items-center justify-between px-3 py-2.5 text-[13.5px] ${
+                    className={`nav-item nav-item--lensed sidebar-tip-anchor relative z-[1] flex h-10 w-full items-center text-[13.5px] ${
                       activeTab === "proposals" ? "active" : ""
                     }`}
+                    aria-label="อนุมัติ"
                   >
-                    <span className="flex items-center gap-2.5">
-                      <HugeiconsIcon icon={InboxCheckIcon} className="h-4 w-4" />
-                      <span>อนุมัติ</span>
+                    <span className="relative flex h-10 w-[44px] shrink-0 items-center justify-center">
+                      <span className="relative inline-flex">
+                        <HugeiconsIcon
+                          icon={InboxCheckIcon}
+                          className="h-4 w-4"
+                        />
+                        <NotificationBadge
+                          count={pendingProposalsCount}
+                          open={sidebarCollapsed && pendingProposalsCount > 0}
+                          max={9}
+                          tone="warning"
+                          tight
+                        />
+                      </span>
                     </span>
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
-                      style={{
-                        background:
-                          pendingProposalsCount > 0
-                            ? "var(--warning-soft)"
-                            : "var(--bg-inset)",
-                        color:
-                          pendingProposalsCount > 0
-                            ? "var(--warning)"
-                            : "var(--text-tertiary)",
-                      }}
-                    >
-                      {pendingProposalsCount}
+                    <span className="min-w-0 flex-1 overflow-hidden">
+                      <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                        <span>อนุมัติ</span>
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+                          style={{
+                            background:
+                              pendingProposalsCount > 0
+                                ? "var(--warning-soft)"
+                                : "var(--bg-inset)",
+                            color:
+                              pendingProposalsCount > 0
+                                ? "var(--warning)"
+                                : "var(--text-tertiary)",
+                          }}
+                        >
+                          {pendingProposalsCount}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="sidebar-tooltip" aria-hidden="true">
+                      อนุมัติ
+                      {pendingProposalsCount > 0
+                        ? ` (${pendingProposalsCount})`
+                        : ""}
                     </span>
                   </button>
                 </nav>
@@ -833,6 +992,15 @@ export function App() {
                 {/* Gemini Agent Feed (PC Vertical Sidebar >= 1024px) */}
                 <AgentFeed
                   variant="sidebar"
+                  collapsed={sidebarCollapsed}
+                  onExpandSidebar={() => {
+                    setSidebarCollapsed(false);
+                    try {
+                      localStorage.setItem("study-os-sidebar-collapsed", "false");
+                    } catch {
+                      // Ignore storage errors
+                    }
+                  }}
                   items={feedItems}
                   unreadCount={feedUnreadCount}
                   nextSession={overview?.next_session ?? null}
@@ -853,27 +1021,44 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => switchTab("settings")}
-                  className={`nav-item flex w-full items-center justify-between px-3 py-2 text-[13px] ${
+                  className={`nav-item sidebar-tip-anchor relative flex h-10 w-full items-center text-[13px] ${
                     activeTab === "settings" ? "active" : ""
                   }`}
+                  aria-label="ตั้งค่า"
                 >
-                  <span className="flex items-center gap-2.5">
+                  <span className="relative flex h-10 w-[44px] shrink-0 items-center justify-center">
                     <HugeiconsIcon
                       icon={SlidersHorizontalIcon}
                       className="h-4 w-4"
                     />
-                    <span>ตั้งค่า</span>
+                    {sidebarCollapsed && mobilePush.subscribed ? (
+                      <span
+                        className="absolute top-2 right-2.5 hidden h-1.5 w-1.5 rounded-full lg:block"
+                        style={{
+                          background: "var(--success)",
+                          boxShadow: "0 0 6px rgba(48, 209, 88, 0.7)",
+                        }}
+                      />
+                    ) : null}
                   </span>
-                  {mobilePush.subscribed ? (
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      title="แจ้งเตือนมือถือเปิดอยู่"
-                      style={{
-                        background: "var(--success)",
-                        boxShadow: "0 0 6px rgba(48, 209, 88, 0.7)",
-                      }}
-                    />
-                  ) : null}
+                  <span className="min-w-0 flex-1 overflow-hidden">
+                    <span className="sidebar-label -ml-1 flex items-center justify-between pr-3 whitespace-nowrap">
+                      <span>ตั้งค่า</span>
+                      {mobilePush.subscribed ? (
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          title="แจ้งเตือนมือถือเปิดอยู่"
+                          style={{
+                            background: "var(--success)",
+                            boxShadow: "0 0 6px rgba(48, 209, 88, 0.7)",
+                          }}
+                        />
+                      ) : null}
+                    </span>
+                  </span>
+                  <span className="sidebar-tooltip" aria-hidden="true">
+                    ตั้งค่า
+                  </span>
                 </button>
               </div>
             </aside>

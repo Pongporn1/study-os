@@ -36,6 +36,8 @@ const SOURCE_STYLE: Record<
 
 interface AgentFeedProps {
   variant: "sidebar" | "strip";
+  collapsed?: boolean;
+  onExpandSidebar?: () => void;
   items: AgentFeedItem[];
   unreadCount: number;
   nextSession: DashboardNextSession | null;
@@ -49,6 +51,8 @@ interface AgentFeedProps {
 
 export function AgentFeed({
   variant,
+  collapsed = false,
+  onExpandSidebar,
   items,
   unreadCount,
   nextSession,
@@ -321,18 +325,25 @@ export function AgentFeed({
     );
   }
 
-  /* PC Vertical Sidebar Feed (>= 1024px) — No outer box, thin border-top + bottom fade mask */
+  /* PC Vertical Sidebar Feed (>= 1024px) — No outer box, thin border-top + bottom fade mask + compact rail bot when collapsed */
   return (
     <div
       aria-label="Gemini Feed"
-      className="agent-feed-box mt-4 hidden min-h-0 flex-1 flex-col pt-4 lg:flex"
+      className="agent-feed-box relative mt-4 hidden min-h-0 flex-1 flex-col pt-3 lg:flex"
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="relative inline-flex items-center justify-center">
+      {/* Collapsed Rail Bot Trigger (visible smoothly when sidebar is collapsed) */}
+      <div className="sidebar-feed-rail" aria-hidden={!collapsed}>
+        <button
+          type="button"
+          tabIndex={collapsed ? 0 : -1}
+          onClick={() => onExpandSidebar?.()}
+          className="nav-item sidebar-tip-anchor relative flex h-11 w-11 items-center justify-center"
+          aria-label="เปิด Gemini Feed"
+        >
+          <span className="relative inline-flex items-center justify-center">
             <AgentBotAvatar
               source="mcp"
-              size={26}
+              size={30}
               interactive={true}
               state={
                 refreshing
@@ -342,151 +353,189 @@ export function AgentFeed({
                     : "sleeping"
               }
               whirl={refreshing ? 1 : 0}
-              seedKey="header-sidebar-bot"
+              seedKey="rail-sidebar-bot"
             />
             <NotificationBadge count={unreadCount} max={9} tone="danger" tight />
-          </div>
-          <span className="text-xs font-bold tracking-tight whitespace-nowrap">
-            Gemini Feed
           </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onCustomizeBot(filter === "all" ? "mcp" : filter)}
-            className="mac-btn-glass flex h-6 w-6 items-center justify-center"
-            title="ปรับแต่งตัวละคร Bot"
-            aria-label="ปรับแต่งตัวละคร Bot"
-          >
-            <HugeiconsIcon icon={PencilEdit02Icon} className="h-3 w-3" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onMarkAllRead()}
-            className="mac-btn-glass flex h-6 w-6 items-center justify-center"
-            title="อ่านทั้งหมด"
-            aria-label="อ่านทั้งหมด"
-          >
-            <svg
-              className="h-3 w-3"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18 6 7 17l-5-5" />
-              <path d="m22 10-7.5 7.5L13 16" />
-            </svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onRefresh()}
-            disabled={refreshing}
-            className="mac-btn-glass flex h-6 w-6 items-center justify-center"
-            title="รีเฟรชแจ้งเตือนจาก D1 / MCP"
-            aria-label="รีเฟรชแจ้งเตือน"
-          >
-            <HugeiconsIcon
-              icon={RefreshIcon}
-              className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`}
-            />
-          </button>
-        </div>
+          <span className="sidebar-tooltip" aria-hidden="true">
+            Gemini Feed{unreadCount > 0 ? ` (${unreadCount} ใหม่)` : ""}
+          </span>
+        </button>
       </div>
 
-      <div
-        id="agentFeedFilters"
-        className="mb-2.5 flex items-center gap-1 overflow-x-auto"
-      >
-        {(
-          [
-            { id: "all", label: "ทั้งหมด" },
-            { id: "mcp", label: "MCP" },
-            { id: "drive", label: "Drive" },
-            { id: "cron", label: "Cron" },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFilter(tab.id)}
-            className={`feed-filter-pill ${filter === tab.id ? "active" : ""}`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      <div
-        id="agentFeedList"
-        className="agent-feed-scroll min-h-0 flex-1 space-y-2 overflow-y-auto pb-6"
-      >
-        {filteredItems.length === 0 ? (
-          <div
-            className="flex flex-col items-center rounded-xl p-3 text-center text-[11px] leading-relaxed"
-            style={{
-              background: "var(--bg-card)",
-              border: "1px dashed var(--border-outer)",
-              color: "var(--text-tertiary)",
-            }}
-          >
-            <AgentBotAvatar
-              source={filter === "all" ? "mcp" : filter}
-              size={48}
-              interactive={true}
-              state="default"
-              seedKey={`empty-${filter}`}
-              className="mb-1.5"
-            />
-            <div>
-              {filter === "all"
-                ? "ยังไม่มีแจ้งเตือนใหม่จาก Gemini"
-                : "ไม่มีแจ้งเตือนในหมวดนี้"}
+      {/* Expanded Full Vertical Gemini Feed (clipped wrapper + stable 264px inner width prevents text re-wrapping during collapse) */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          className="sidebar-feed-expanded flex min-h-0 w-[264px] flex-1 flex-col"
+          aria-hidden={collapsed}
+        >
+        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="relative inline-flex items-center justify-center">
+              <AgentBotAvatar
+                source="mcp"
+                size={26}
+                interactive={true}
+                state={
+                  refreshing
+                    ? "working"
+                    : unreadCount > 0
+                      ? "default"
+                      : "sleeping"
+                }
+                whirl={refreshing ? 1 : 0}
+                seedKey="header-sidebar-bot"
+              />
+              <NotificationBadge count={unreadCount} max={9} tone="danger" tight />
             </div>
-            {filter === "all" ? (
-              <>
-                <div className="mt-1 text-[10px] leading-relaxed">
-                  แจ้งเตือนจาก MCP <code>send_notification</code>, Drive และ Cron
-                  จะเด้งขึ้นมาอัตโนมัติ
-                </div>
-                {nextSession ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onJumpToDate(
-                        nextSession.date,
-                        `เปิดวันที่ ${formatThaiDateShort(nextSession.date)}`,
-                      )
-                    }
-                    className="mt-2.5 w-full rounded-lg px-2.5 py-1.5 text-left text-[10.5px] transition-colors"
-                    style={{
-                      background: "var(--bg-inset)",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    <span
-                      className="font-semibold"
-                      style={{ color: "var(--accent)" }}
-                    >
-                      คาบถัดไป ·{" "}
-                      {nextSession.is_today
-                        ? "วันนี้"
-                        : formatThaiDateShort(nextSession.date)}
-                    </span>{" "}
-                    · {nextSession.course_code}
-                  </button>
-                ) : null}
-              </>
-            ) : null}
+            <span className="text-xs font-bold tracking-tight whitespace-nowrap">
+              Gemini Feed
+            </span>
           </div>
-        ) : (
-          filteredItems.map((item) => renderCard(item, "w-full"))
-        )}
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              tabIndex={collapsed ? -1 : 0}
+              onClick={() => onCustomizeBot(filter === "all" ? "mcp" : filter)}
+              className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+              title="ปรับแต่งตัวละคร Bot"
+              aria-label="ปรับแต่งตัวละคร Bot"
+            >
+              <HugeiconsIcon icon={PencilEdit02Icon} className="h-3 w-3" />
+            </button>
+
+            <button
+              type="button"
+              tabIndex={collapsed ? -1 : 0}
+              onClick={() => void onMarkAllRead()}
+              className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+              title="อ่านทั้งหมด"
+              aria-label="อ่านทั้งหมด"
+            >
+              <svg
+                className="h-3 w-3"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M18 6 7 17l-5-5" />
+                <path d="m22 10-7.5 7.5L13 16" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={collapsed ? -1 : 0}
+              onClick={() => void onRefresh()}
+              disabled={refreshing}
+              className="mac-btn-glass flex h-6 w-6 items-center justify-center"
+              title="รีเฟรชแจ้งเตือนจาก D1 / MCP"
+              aria-label="รีเฟรชแจ้งเตือน"
+            >
+              <HugeiconsIcon
+                icon={RefreshIcon}
+                className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <div
+          id="agentFeedFilters"
+          className="mb-2.5 flex items-center gap-1 overflow-x-auto px-1"
+        >
+          {(
+            [
+              { id: "all", label: "ทั้งหมด" },
+              { id: "mcp", label: "MCP" },
+              { id: "drive", label: "Drive" },
+              { id: "cron", label: "Cron" },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              tabIndex={collapsed ? -1 : 0}
+              onClick={() => setFilter(tab.id)}
+              className={`feed-filter-pill ${filter === tab.id ? "active" : ""}`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          id="agentFeedList"
+          className="agent-feed-scroll min-h-0 flex-1 space-y-2 overflow-y-auto pb-6"
+        >
+          {filteredItems.length === 0 ? (
+            <div
+              className="flex flex-col items-center rounded-xl p-3 text-center text-[11px] leading-relaxed"
+              style={{
+                background: "var(--bg-card)",
+                border: "1px dashed var(--border-outer)",
+                color: "var(--text-tertiary)",
+              }}
+            >
+              <AgentBotAvatar
+                source={filter === "all" ? "mcp" : filter}
+                size={48}
+                interactive={true}
+                state="default"
+                seedKey={`empty-${filter}`}
+                className="mb-1.5"
+              />
+              <div>
+                {filter === "all"
+                  ? "ยังไม่มีแจ้งเตือนใหม่จาก Gemini"
+                  : "ไม่มีแจ้งเตือนในหมวดนี้"}
+              </div>
+              {filter === "all" ? (
+                <>
+                  <div className="mt-1 text-[10px] leading-relaxed">
+                    แจ้งเตือนจาก MCP <code>send_notification</code>, Drive และ Cron
+                    จะเด้งขึ้นมาอัตโนมัติ
+                  </div>
+                  {nextSession ? (
+                    <button
+                      type="button"
+                      tabIndex={collapsed ? -1 : 0}
+                      onClick={() =>
+                        onJumpToDate(
+                          nextSession.date,
+                          `เปิดวันที่ ${formatThaiDateShort(nextSession.date)}`,
+                        )
+                      }
+                      className="mt-2.5 w-full rounded-lg px-2.5 py-1.5 text-left text-[10.5px] transition-colors"
+                      style={{
+                        background: "var(--bg-inset)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      <span
+                        className="font-semibold"
+                        style={{ color: "var(--accent)" }}
+                      >
+                        คาบถัดไป ·{" "}
+                        {nextSession.is_today
+                          ? "วันนี้"
+                          : formatThaiDateShort(nextSession.date)}
+                      </span>{" "}
+                      · {nextSession.course_code}
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          ) : (
+            filteredItems.map((item) => renderCard(item, "w-full"))
+          )}
+        </div>
+        </div>
       </div>
     </div>
   );
