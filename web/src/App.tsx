@@ -1135,6 +1135,10 @@ export function App() {
                   onSelectDate={setSelectedDate}
                   onJumpToDate={jumpToDate}
                   onOpenAddSessionForDate={(iso) => openModal("session", iso)}
+                  onFilterTasksByCourse={(code) => {
+                    setCourseFilter(code);
+                    switchTab("tasks");
+                  }}
                   onRefresh={loadAll}
                   onToast={showToast}
                 />
