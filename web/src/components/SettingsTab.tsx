@@ -625,18 +625,23 @@ export function SettingsTab({
             </div>
           </form>
 
-          {/* Connected Accounts & Integrations (BoardUI SocialButton) */}
+          {/* Connected Services & Real Integrations (100% Real, All Free) */}
           <div className="mac-card space-y-4 p-5 xl:col-span-5">
-            <div>
-              <h3 className="text-sm font-bold">
-                การเชื่อมต่อบริการภายนอก & SSO
-              </h3>
-              <p
-                className="mt-0.5 text-xs"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                เชื่อมบัญชีเพื่อซิงก์ปฏิทิน โฟลเดอร์เอกสาร และแจ้งเตือนร่วมกับทีม
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold">
+                  การเชื่อมต่อจริงของ StudyOS
+                </h3>
+                <p
+                  className="mt-0.5 text-xs"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  ทุกปุ่มเชื่อมกับบริการจริงในระบบของคุณ ฟรี 100% ไม่มีแพ็กเกจจ่ายเงิน
+                </p>
+              </div>
+              <Chip variant="caption" color="lime">
+                All Free
+              </Chip>
             </div>
 
             <div className="space-y-2.5">
@@ -647,10 +652,10 @@ export function SettingsTab({
                 size="small"
                 onClick={() => {
                   setSection("sync");
-                  onToast("จัดการการซิงก์ Google Calendar & Drive ในแท็บซิงก์", "info");
+                  onToast("เปิดหน้าซิงก์ Google Calendar & Drive แล้ว", "info");
                 }}
               >
-                Google Calendar & Drive ({driveWatchCount} โฟลเดอร์)
+                ซิงก์ Google Calendar & Drive ({driveWatchCount} โฟลเดอร์)
               </SocialButton>
               <SocialButton
                 brand="github"
@@ -658,10 +663,17 @@ export function SettingsTab({
                 fullWidth
                 size="small"
                 onClick={() =>
-                  void handleCopyText(mcpEndpointUrl, "MCP Endpoint สำหรับ GitHub/IDE")
+                  void handleCopyText(
+                    JSON.stringify(
+                      { mcpServers: { "study-os": { url: mcpEndpointUrl } } },
+                      null,
+                      2,
+                    ),
+                    "MCP JSON Config สำหรับ Cursor / IDE",
+                  )
                 }
               >
-                เชื่อมต่อ GitHub / IDE ผ่าน MCP Endpoint
+                คัดลอก MCP Config สำหรับ IDE / Gemini
               </SocialButton>
               <SocialButton
                 brand="discord"
@@ -670,16 +682,7 @@ export function SettingsTab({
                 size="small"
                 onClick={() => setSection("notifications")}
               >
-                ตั้งค่าช่องทางแจ้งเตือน Discord / Mobile Push
-              </SocialButton>
-              <SocialButton
-                brand="slack"
-                appearance="white"
-                fullWidth
-                size="small"
-                onClick={() => setSection("team")}
-              >
-                การทำงานร่วมกับทีมและสิทธิ์เข้าถึง ({members.length} คน)
+                ตั้งค่าแจ้งเตือนมือถือ (Push) & ช่องทางเตือน
               </SocialButton>
             </div>
 
@@ -692,10 +695,10 @@ export function SettingsTab({
             >
               <div className="flex items-center gap-1.5 font-semibold">
                 <RiBuilding2Line className="h-3.5 w-3.5" aria-hidden />
-                <span>พร้อมใช้กับ Gemini / Claude / Cursor MCP</span>
+                <span>Self-Hosted บน Cloudflare Workers + D1 · ฟรีตลอดชีพ</span>
               </div>
               <p className="mt-1">
-                StudyOS เปิดรองรับ 24 MCP Tools + OAuth 2.1 (PKCE) พร้อมใช้งานทั้งคนเดียวและแชร์ข้อมูลโปรเจกต์ในทีม
+                เปิดใช้งาน 24 MCP Tools + OAuth 2.1 (PKCE), น้อง Paper Agent ไม่จำกัด, สมาชิกทีมไม่จำกัด และ Cron เตือนอัตโนมัติฟรีครบทุกฟีเจอร์ (กด ⌘, เพื่อเปิด Quick Settings ได้ทุกหน้า)
               </p>
             </div>
           </div>

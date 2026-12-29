@@ -68,13 +68,18 @@ const SettingsTab = lazy(() =>
     default: m.SettingsTab,
   })),
 );
-const SettingsModal = lazy(() =>
-  import("@/components/application/settings/settings-modal").then((m) => ({
-    default: m.SettingsModal,
+const StudySettingsModal = lazy(() =>
+  import("@/components/StudySettingsModal").then((m) => ({
+    default: m.StudySettingsModal,
   })),
 );
 import { ApiError, studyApi } from "@/lib/api";
 import { formatThaiFullDate } from "@/lib/format";
+import {
+  applyPreferencesToDom,
+  getUserPreferences,
+  useUserPreferences,
+} from "@/lib/preferences";
 import type {
   AgentAlertSource,
   AgentFeedItem,
@@ -208,6 +213,7 @@ export function App() {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
   const [quickSettingsMounted, setQuickSettingsMounted] = useState(false);
+  const userPrefs = useUserPreferences();
 
   // Floating GlassTabBar Traveling Lens refs
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -277,6 +283,7 @@ export function App() {
     setIsDark((prev) => {
       const next = !prev;
       document.documentElement.classList.toggle("dark", next);
+      applyPreferencesToDom(getUserPreferences());
       try {
         localStorage.setItem("study-os-theme", next ? "dark" : "light");
       } catch {
@@ -502,14 +509,18 @@ export function App() {
     }
   }, []);
 
-  // Lightweight background poll for Gemini Feed only (avoids full 5-endpoint re-renders every 45s)
+  // Lightweight background poll for Gemini Feed only (uses real user-configured interval)
   useEffect(() => {
     if (!authenticated) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && !modalOpen) {
-        void refreshAgentFeedOnly();
-      }
-    }, 45_000);
+    const pollMs = userPrefs.feedPollSec * 1000;
+    const timer =
+      pollMs > 0
+        ? window.setInterval(() => {
+            if (document.visibilityState === "visible" && !modalOpen) {
+              void refreshAgentFeedOnly();
+            }
+          }, pollMs)
+        : null;
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
         void refreshAgentFeedOnly();
@@ -517,10 +528,10 @@ export function App() {
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.clearInterval(timer);
+      if (timer !== null) window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [authenticated, modalOpen, refreshAgentFeedOnly]);
+  }, [authenticated, modalOpen, refreshAgentFeedOnly, userPrefs.feedPollSec]);
 
   const applyFeedUpdate = useCallback(
     (updated: AgentFeedItem, nextUnread: number) => {
@@ -1671,13 +1682,34 @@ export function App() {
             </Suspense>
           ) : null}
 
-          {/* BoardUI Quick Settings Modal (lazily mounted on first open, shortcut ⌘,) */}
+          {/* Real All-Free StudyOS Settings Modal (lazily mounted on first open, shortcut ⌘,) */}
           {quickSettingsMounted ? (
             <Suspense fallback={null}>
-              <SettingsModal
+              <StudySettingsModal
                 isOpen={quickSettingsOpen}
+                defaultPage="general"
                 onClose={() => setQuickSettingsOpen(false)}
-                defaultPage="appearance"
+                isDark={isDark}
+                onToggleTheme={toggleTheme}
+                sidebarCollapsed={sidebarCollapsed}
+                onToggleSidebar={toggleSidebarCollapsed}
+                push={mobilePush}
+                today={today}
+                overview={overview}
+                tasksData={tasksData}
+                coursesData={coursesData}
+                proposalsData={proposalsData}
+                feedItems={feedItems}
+                workspace={workspace}
+                onRefreshAll={handleRefreshAll}
+                onRefreshWorkspace={loadWorkspace}
+                onOpenAgentCreator={() => {
+                  setAgentStudioSource(undefined);
+                  setAgentStudioOpen(true);
+                }}
+                onSwitchToProposals={() => switchTab("proposals")}
+                onLogout={handleLogout}
+                onToast={showToast}
               />
             </Suspense>
           ) : null}
