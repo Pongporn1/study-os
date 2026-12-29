@@ -1,14 +1,29 @@
 import {
   RiArrowDownSLine,
   RiArrowRightSLine,
+  RiCalendarLine,
+  RiCodeSSlashLine,
   RiDeleteBinLine,
   RiExternalLinkLine,
   RiFileCopyLine,
+  RiFileExcel2Line,
+  RiFilePdf2Line,
+  RiFilePpt2Line,
+  RiFileTextLine,
+  RiFileWord2Line,
+  RiFilmLine,
+  RiFolder3Line,
+  RiFolderOpenLine,
+  RiGitBranchLine,
+  RiHardDrive2Line,
   RiLayoutGridLine,
+  RiLinksLine,
   RiListCheck2,
+  RiNodeTree,
   RiSparkling2Line,
+  RiStickyNoteLine,
 } from "@remixicon/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { SearchField } from "@/components/base/search-field/search-field";
 import {
@@ -18,6 +33,11 @@ import {
   parseTags,
   resolveCategory,
 } from "@/components/course-hub/resource-meta";
+import {
+  FileTree,
+  FileTreeFile,
+  FileTreeFolder,
+} from "@/components/motion/file-tree";
 import { formatThaiDateShort, isSafeExternalUrl } from "@/lib/format";
 import type { ResourceCategory, ResourceRow } from "@/lib/types";
 
@@ -26,6 +46,108 @@ interface CourseResourceBrowserProps {
   readOnly?: boolean;
   onDeleteResource?: (id: string, title: string) => void;
   onToast: (msg: string, status?: "success" | "error" | "info") => void;
+}
+
+interface SubfolderBucket {
+  id: string;
+  label: string;
+  items: ResourceRow[];
+}
+
+interface CategoryTreeGroup {
+  id: string;
+  category: ResourceCategory;
+  label: string;
+  dotColor: string;
+  items: ResourceRow[];
+  /** Nested subfolder nodes (used when a category has real multi-file subfolders). */
+  subfolders: SubfolderBucket[];
+  /** Items directly inside the category folder (not wrapped in a redundant single-item subfolder). */
+  directItems: ResourceRow[];
+}
+
+function renderFileIcon(r: ResourceRow): ReactNode {
+  const badge = detectFileBadge(r);
+  const cls = "size-4 shrink-0";
+  switch (badge.ext) {
+    case "PDF":
+      return <RiFilePdf2Line className={`${cls} text-rose-400`} />;
+    case "MP4":
+      return <RiFilmLine className={`${cls} text-pink-400`} />;
+    case "PPT":
+      return <RiFilePpt2Line className={`${cls} text-orange-400`} />;
+    case "DOC":
+      return <RiFileWord2Line className={`${cls} text-sky-400`} />;
+    case "XLS":
+      return <RiFileExcel2Line className={`${cls} text-emerald-400`} />;
+    case "DRV":
+      return <RiFolder3Line className={`${cls} text-emerald-400`} />;
+    case "GIT":
+      return <RiCodeSSlashLine className={`${cls} text-violet-400`} />;
+    case "LMS":
+      return <RiLinksLine className={`${cls} text-indigo-400`} />;
+    case "NOTE":
+      return <RiStickyNoteLine className={`${cls} text-cyan-400`} />;
+    default:
+      return <RiFileTextLine className={`${cls} text-slate-400`} />;
+  }
+}
+
+function buildCategoryTreeGroups(
+  grouped: Array<[ResourceCategory, ResourceRow[]]>,
+): CategoryTreeGroup[] {
+  return grouped.map(([cat, items]) => {
+    const meta = CATEGORY_META[cat];
+    const folderId = `cat:${cat}`;
+
+    // Bucket by subfolder
+    const subMap = new Map<string, ResourceRow[]>();
+    const noSub: ResourceRow[] = [];
+    for (const item of items) {
+      const sf = item.subfolder?.trim();
+      if (sf) {
+        const list = subMap.get(sf) ?? [];
+        list.push(item);
+        subMap.set(sf, list);
+      } else {
+        noSub.push(item);
+      }
+    }
+
+    const subEntries = Array.from(subMap.entries());
+    // Nest subfolders whenever there are multiple subfolders OR a named subfolder holding >= 3 files
+    const shouldNest =
+      subEntries.length >= 2 ||
+      (subEntries.length === 1 && subEntries[0][1].length >= 3);
+
+    if (!shouldNest) {
+      return {
+        id: folderId,
+        category: cat,
+        label: meta.label,
+        dotColor: meta.dotColor,
+        items,
+        subfolders: [],
+        directItems: items,
+      };
+    }
+
+    const subfolders: SubfolderBucket[] = subEntries.map(([label, list]) => ({
+      id: `sub:${cat}:${label}`,
+      label,
+      items: list,
+    }));
+
+    return {
+      id: folderId,
+      category: cat,
+      label: meta.label,
+      dotColor: meta.dotColor,
+      items,
+      subfolders,
+      directItems: noSub,
+    };
+  });
 }
 
 export function CourseResourceBrowser({
@@ -38,10 +160,14 @@ export function CourseResourceBrowser({
   const [categoryFilter, setCategoryFilter] = useState<
     "all" | ResourceCategory
   >("all");
-  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(
-    {},
-  );
+  const [viewMode, setViewMode] = useState<"tree" | "list" | "grid">("tree");
+  const [collapsedGroups, setCollapsedGroups] = useState<
+    Record<string, boolean>
+  >({});
+
+  // FileTree controlled state
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
 
   const geminiCount = useMemo(
     () => resources.filter((r) => r.organized_by === "gemini_mcp").length,
@@ -86,6 +212,106 @@ export function CourseResourceBrowser({
     );
   }, [resources, search, categoryFilter]);
 
+  const treeGroups = useMemo(
+    () => buildCategoryTreeGroups(groupedResources),
+    [groupedResources],
+  );
+
+  const allFolderIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const g of treeGroups) {
+      ids.push(g.id);
+      for (const sf of g.subfolders) {
+        ids.push(sf.id);
+      }
+    }
+    return ids;
+  }, [treeGroups]);
+
+  const resourceById = useMemo(() => {
+    const map = new Map<string, ResourceRow>();
+    for (const r of resources) {
+      map.set(r.id, r);
+    }
+    return map;
+  }, [resources]);
+
+  // Initialize default expanded folders + select first visible file cleanly when dataset or filter changes
+  useEffect(() => {
+    if (treeGroups.length === 0) {
+      setSelectedNodeId(null);
+      return;
+    }
+
+    const searching = search.trim().length > 0 || categoryFilter !== "all";
+    if (searching) {
+      setExpandedIds(allFolderIds);
+    } else {
+      // Expand first 2 category folders and their first subfolder for an inviting initial tree
+      const defaults: string[] = [];
+      for (const g of treeGroups.slice(0, 2)) {
+        defaults.push(g.id);
+        if (g.subfolders[0]) {
+          defaults.push(g.subfolders[0].id);
+        }
+      }
+      setExpandedIds((prev) => {
+        const stillValid = prev.filter((id) => allFolderIds.includes(id));
+        return stillValid.length > 0 ? stillValid : defaults;
+      });
+    }
+
+    setSelectedNodeId((prev) => {
+      if (prev) {
+        if (prev.startsWith("file:")) {
+          const rid = prev.slice(5);
+          if (
+            treeGroups.some((g) => g.items.some((item) => item.id === rid))
+          ) {
+            return prev;
+          }
+        } else if (allFolderIds.includes(prev)) {
+          return prev;
+        }
+      }
+      const firstFile =
+        treeGroups[0]?.directItems[0] ??
+        treeGroups[0]?.subfolders[0]?.items[0] ??
+        treeGroups[0]?.items[0];
+      return firstFile ? `file:${firstFile.id}` : treeGroups[0]?.id ?? null;
+    });
+  }, [treeGroups, allFolderIds, search, categoryFilter]);
+
+  const selectedFile = useMemo(() => {
+    if (!selectedNodeId?.startsWith("file:")) return null;
+    return resourceById.get(selectedNodeId.slice(5)) ?? null;
+  }, [selectedNodeId, resourceById]);
+
+  const selectedFolderSummary = useMemo(() => {
+    if (!selectedNodeId || selectedNodeId.startsWith("file:")) return null;
+    for (const g of treeGroups) {
+      if (g.id === selectedNodeId) {
+        return {
+          title: g.label,
+          breadcrumb: "หมวดหมู่หลัก",
+          dotColor: g.dotColor,
+          items: g.items,
+        };
+      }
+      for (const sf of g.subfolders) {
+        if (sf.id === selectedNodeId) {
+          return {
+            title: sf.label,
+            breadcrumb: g.label,
+            dotColor: g.dotColor,
+            items: sf.items,
+          };
+        }
+      }
+    }
+    return null;
+  }, [selectedNodeId, treeGroups]);
+
   const toggleGroup = (cat: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [cat]: !prev[cat] }));
   };
@@ -93,15 +319,29 @@ export function CourseResourceBrowser({
   const handleCopyPath = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
-      onToast(`คัดลอกพาธ "${url}" แล้ว`, "success");
+      onToast(`คัดลอกลิงก์/พาธ "${url}" แล้ว`, "success");
     } catch {
       onToast(`พาธไฟล์: ${url}`, "info");
     }
   };
 
+  const handleActivateFile = (nodeId: string) => {
+    const rid = nodeId.startsWith("file:") ? nodeId.slice(5) : nodeId;
+    const item = resourceById.get(rid);
+    if (!item) return;
+    if (isSafeExternalUrl(item.url)) {
+      window.open(item.url, "_blank", "noopener,noreferrer");
+    } else {
+      void handleCopyPath(item.url);
+    }
+  };
+
+  const allExpanded =
+    allFolderIds.length > 0 && expandedIds.length >= allFolderIds.length;
+
   return (
     <div className="space-y-4">
-      {/* Toolbar: Search + View Switcher + Single Gemini Status Pill */}
+      {/* Toolbar: Search + Single Gemini Pill + Tree / List / Grid Switcher */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 items-center gap-2.5">
           <div className="w-full sm:max-w-xs">
@@ -115,7 +355,7 @@ export function CourseResourceBrowser({
           </div>
           {geminiCount > 0 ? (
             <span
-              className="hidden h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium md:inline-flex"
+              className="hidden h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium lg:inline-flex"
               style={{
                 background: "var(--accent-soft)",
                 color: "var(--accent)",
@@ -127,7 +367,7 @@ export function CourseResourceBrowser({
           ) : null}
         </div>
 
-        {/* Clean List / Grid View Switcher */}
+        {/* Clean View Switcher: Tree (Default) / List / Grid */}
         <div
           className="inline-flex h-8 shrink-0 items-center self-start rounded-xl p-0.5 sm:self-auto"
           style={{
@@ -137,40 +377,35 @@ export function CourseResourceBrowser({
           role="group"
           aria-label="รูปแบบการแสดงรายการไฟล์"
         >
-          <button
-            type="button"
-            onClick={() => setViewMode("list")}
-            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold transition-colors"
-            style={
-              viewMode === "list"
-                ? {
-                    background: "var(--bg-card)",
-                    color: "var(--text-primary)",
-                    boxShadow: "0 1px 3px rgba(0,0,0,0.18)",
-                  }
-                : { color: "var(--text-tertiary)" }
-            }
-          >
-            <RiListCheck2 className="h-3.5 w-3.5" />
-            <span>รายการ</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("grid")}
-            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold transition-colors"
-            style={
-              viewMode === "grid"
-                ? {
-                    background: "var(--bg-card)",
-                    color: "var(--text-primary)",
-                    boxShadow: "0 1px 3px rgba(0,0,0,0.18)",
-                  }
-                : { color: "var(--text-tertiary)" }
-            }
-          >
-            <RiLayoutGridLine className="h-3.5 w-3.5" />
-            <span>การ์ด</span>
-          </button>
+          {(
+            [
+              { id: "tree", label: "ต้นไม้", Icon: RiNodeTree },
+              { id: "list", label: "รายการ", Icon: RiListCheck2 },
+              { id: "grid", label: "การ์ด", Icon: RiLayoutGridLine },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = viewMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setViewMode(id)}
+                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold transition-colors duration-150"
+                style={
+                  active
+                    ? {
+                        background: "var(--bg-card)",
+                        color: "var(--text-primary)",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.18)",
+                      }
+                    : { color: "var(--text-tertiary)" }
+                }
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -207,7 +442,7 @@ export function CourseResourceBrowser({
         </div>
       ) : null}
 
-      {/* Categorized Sections */}
+      {/* Main Browser Body */}
       {groupedResources.length === 0 ? (
         <div
           className="rounded-2xl py-10 text-center text-xs"
@@ -218,12 +453,444 @@ export function CourseResourceBrowser({
         >
           ไม่พบเอกสารที่ตรงกับเงื่อนไขการค้นหา
         </div>
+      ) : viewMode === "tree" ? (
+        /* === beUI Animated File Tree + Finder Inspector Split View === */
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Left Pane: Animated Spring File Tree */}
+          <div
+            className="flex flex-col overflow-hidden rounded-2xl lg:col-span-5 xl:col-span-5"
+            style={{
+              background: "var(--bg-inset)",
+              border: "1px solid var(--border-outer)",
+            }}
+          >
+            <div
+              className="flex items-center justify-between gap-2 border-b px-3.5 py-2.5"
+              style={{ borderColor: "var(--border-outer)" }}
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <RiFolderOpenLine
+                  className="h-3.5 w-3.5"
+                  style={{ color: "var(--accent)" }}
+                />
+                <span>โครงสร้างโฟลเดอร์</span>
+                <span
+                  className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                  style={{
+                    background: "var(--bg-card)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  {groupedResources.reduce((n, [, arr]) => n + arr.length, 0)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedIds(allExpanded ? [] : allFolderIds)
+                }
+                className="cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--bg-card)]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {allExpanded ? "ยุบทั้งหมด" : "ขยายทั้งหมด"}
+              </button>
+            </div>
+
+            <div className="no-scrollbar max-h-[460px] overflow-y-auto p-2">
+              <FileTree
+                value={selectedNodeId}
+                onValueChange={setSelectedNodeId}
+                expandedIds={expandedIds}
+                onExpandedChange={setExpandedIds}
+                ariaLabel="โครงสร้างเอกสารรายวิชา"
+                indent={18}
+              >
+                {treeGroups.map((group) => (
+                  <FileTreeFolder
+                    key={group.id}
+                    value={group.id}
+                    name={group.label}
+                    trailing={
+                      <span
+                        className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
+                        style={{
+                          background: "var(--bg-card)",
+                          color: "var(--text-tertiary)",
+                        }}
+                      >
+                        {group.items.length}
+                      </span>
+                    }
+                  >
+                    {group.subfolders.map((sf) => (
+                      <FileTreeFolder
+                        key={sf.id}
+                        value={sf.id}
+                        name={sf.label}
+                        trailing={
+                          <span
+                            className="text-[10.5px] tabular-nums"
+                            style={{ color: "var(--text-tertiary)" }}
+                          >
+                            {sf.items.length}
+                          </span>
+                        }
+                      >
+                        {sf.items.map((item) => (
+                          <FileTreeFile
+                            key={item.id}
+                            value={`file:${item.id}`}
+                            name={item.title}
+                            icon={renderFileIcon(item)}
+                            onActivate={handleActivateFile}
+                          />
+                        ))}
+                      </FileTreeFolder>
+                    ))}
+                    {group.directItems.map((item) => (
+                      <FileTreeFile
+                        key={item.id}
+                        value={`file:${item.id}`}
+                        name={item.title}
+                        icon={renderFileIcon(item)}
+                        onActivate={handleActivateFile}
+                      />
+                    ))}
+                  </FileTreeFolder>
+                ))}
+              </FileTree>
+            </div>
+          </div>
+
+          {/* Right Pane: Selected File / Folder Inspector Preview */}
+          <div
+            className="flex flex-col justify-between rounded-2xl p-5 lg:col-span-7 xl:col-span-7"
+            style={{
+              background: "var(--bg-inset)",
+              border: "1px solid var(--border-outer)",
+            }}
+          >
+            {selectedFile ? (
+              (() => {
+                const badge = detectFileBadge(selectedFile);
+                const cat = resolveCategory(selectedFile);
+                const catMeta = CATEGORY_META[cat];
+                const sizeStr = formatBytes(selectedFile.file_size);
+                const modDate = selectedFile.modified_at
+                  ? formatThaiDateShort(selectedFile.modified_at.slice(0, 10))
+                  : null;
+                const tags = parseTags(selectedFile.tags_json);
+                const safeUrl = isSafeExternalUrl(selectedFile.url);
+
+                return (
+                  <div className="flex h-full flex-col justify-between gap-5">
+                    <div className="space-y-4">
+                      {/* File Identity Header */}
+                      <div className="flex items-start gap-3.5">
+                        <span
+                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xs font-extrabold tracking-wider"
+                          style={{
+                            background: badge.bg,
+                            color: badge.color,
+                          }}
+                        >
+                          {badge.ext}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold"
+                              style={{
+                                background: "var(--bg-card)",
+                                color: "var(--text-secondary)",
+                              }}
+                            >
+                              <span
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{ background: catMeta.dotColor }}
+                              />
+                              <span>{catMeta.shortLabel}</span>
+                            </span>
+                            {selectedFile.subfolder ? (
+                              <span style={{ color: "var(--text-tertiary)" }}>
+                                / {selectedFile.subfolder}
+                              </span>
+                            ) : null}
+                          </div>
+                          <h3 className="mt-1.5 text-base leading-snug font-bold break-words">
+                            {selectedFile.title}
+                          </h3>
+                        </div>
+                      </div>
+
+                      {/* Full Readable Summary */}
+                      <div
+                        className="rounded-xl p-3.5"
+                        style={{
+                          background: "var(--bg-card)",
+                          border: "1px solid var(--border-outer)",
+                        }}
+                      >
+                        <div
+                          className="mb-1 text-[10.5px] font-semibold tracking-wider uppercase"
+                          style={{ color: "var(--text-tertiary)" }}
+                        >
+                          คำอธิบายเอกสาร
+                        </div>
+                        <p
+                          className="text-xs leading-relaxed"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {selectedFile.summary ||
+                            "เอกสารประกอบรายวิชาจาก Google Drive — คลิกปุ่มเปิดไฟล์ด้านล่างเพื่อดูเนื้อหาต้นฉบับ"}
+                        </p>
+                      </div>
+
+                      {/* Clean Metadata Grid */}
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        <div
+                          className="rounded-xl px-3 py-2.5"
+                          style={{
+                            background: "var(--bg-card)",
+                            border: "1px solid var(--border-outer)",
+                          }}
+                        >
+                          <div
+                            className="flex items-center gap-1 text-[10.5px]"
+                            style={{ color: "var(--text-tertiary)" }}
+                          >
+                            <RiHardDrive2Line className="h-3 w-3" />
+                            <span>ขนาดไฟล์</span>
+                          </div>
+                          <div className="mt-0.5 text-xs font-semibold tabular-nums">
+                            {sizeStr ?? "ลิงก์ออนไลน์"}
+                          </div>
+                        </div>
+
+                        <div
+                          className="rounded-xl px-3 py-2.5"
+                          style={{
+                            background: "var(--bg-card)",
+                            border: "1px solid var(--border-outer)",
+                          }}
+                        >
+                          <div
+                            className="flex items-center gap-1 text-[10.5px]"
+                            style={{ color: "var(--text-tertiary)" }}
+                          >
+                            <RiCalendarLine className="h-3 w-3" />
+                            <span>อัปเดตล่าสุด</span>
+                          </div>
+                          <div className="mt-0.5 text-xs font-semibold tabular-nums">
+                            {modDate ?? "ไม่ระบุวันที่"}
+                          </div>
+                        </div>
+
+                        <div
+                          className="col-span-2 rounded-xl px-3 py-2.5 sm:col-span-1"
+                          style={{
+                            background: "var(--bg-card)",
+                            border: "1px solid var(--border-outer)",
+                          }}
+                        >
+                          <div
+                            className="flex items-center gap-1 text-[10.5px]"
+                            style={{ color: "var(--text-tertiary)" }}
+                          >
+                            <RiGitBranchLine className="h-3 w-3" />
+                            <span>แหล่งจัดระเบียบ</span>
+                          </div>
+                          <div className="mt-0.5 text-xs font-semibold">
+                            {selectedFile.organized_by === "gemini_mcp"
+                              ? "Gemini MCP"
+                              : selectedFile.organized_by === "drive_sync"
+                                ? "Google Drive Sync"
+                                : "เพิ่มด้วยตนเอง"}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Tags */}
+                      {tags.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                              style={{
+                                background: "var(--bg-card)",
+                                border: "1px solid var(--border-outer)",
+                                color: "var(--text-secondary)",
+                              }}
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {/* Action Bar */}
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 border-t pt-4"
+                      style={{ borderColor: "var(--border-outer)" }}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        {safeUrl ? (
+                          <a
+                            href={selectedFile.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mac-btn-primary inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold"
+                          >
+                            <RiExternalLinkLine className="h-3.5 w-3.5" />
+                            <span>เปิดไฟล์ต้นฉบับ</span>
+                          </a>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPath(selectedFile.url)}
+                          className="mac-btn-glass inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
+                        >
+                          <RiFileCopyLine className="h-3.5 w-3.5" />
+                          <span>{safeUrl ? "คัดลอกลิงก์" : "คัดลอกพาธ"}</span>
+                        </button>
+                      </div>
+
+                      {!readOnly && onDeleteResource ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDeleteResource(
+                              selectedFile.id,
+                              selectedFile.title,
+                            )
+                          }
+                          className="mac-btn-glass inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+                          style={{ color: "var(--danger)" }}
+                        >
+                          <RiDeleteBinLine className="h-3.5 w-3.5" />
+                          <span>ลบไฟล์นี้</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })()
+            ) : selectedFolderSummary ? (
+              /* Folder Overview when a folder node is selected */
+              <div className="space-y-4">
+                <div className="flex items-start gap-3">
+                  <div
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+                    style={{
+                      background: "var(--bg-card)",
+                      border: "1px solid var(--border-outer)",
+                    }}
+                  >
+                    <RiFolderOpenLine
+                      className="h-5 w-5"
+                      style={{ color: selectedFolderSummary.dotColor }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className="text-[11px] font-medium"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      {selectedFolderSummary.breadcrumb}
+                    </div>
+                    <h3 className="text-base font-bold">
+                      {selectedFolderSummary.title}
+                    </h3>
+                    <div
+                      className="mt-0.5 text-xs tabular-nums"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      ทั้งหมด {selectedFolderSummary.items.length} รายการ
+                      {" · "}คลิกชื่อไฟล์ด้านซ้ายหรือเลือกจากรายการด้านล่างเพื่อเปิดดู
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="no-scrollbar max-h-[320px] divide-y overflow-y-auto rounded-xl border"
+                  style={{
+                    background: "var(--bg-card)",
+                    borderColor: "var(--border-outer)",
+                  }}
+                >
+                  {selectedFolderSummary.items.map((item) => {
+                    const sizeStr = formatBytes(item.file_size);
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-card-hover)]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedNodeId(`file:${item.id}`)}
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                        >
+                          {renderFileIcon(item)}
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-semibold">
+                              {item.title}
+                            </div>
+                            {item.summary ? (
+                              <div
+                                className="truncate text-[11px]"
+                                style={{ color: "var(--text-tertiary)" }}
+                              >
+                                {item.summary}
+                              </div>
+                            ) : null}
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {sizeStr ? (
+                            <span
+                              className="hidden text-[11px] tabular-nums sm:inline"
+                              style={{ color: "var(--text-tertiary)" }}
+                            >
+                              {sizeStr}
+                            </span>
+                          ) : null}
+                          {isSafeExternalUrl(item.url) ? (
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-inset)]"
+                              style={{ color: "var(--text-secondary)" }}
+                              aria-label={`เปิด ${item.title}`}
+                            >
+                              <RiExternalLinkLine className="h-3.5 w-3.5" />
+                            </a>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div
+                className="flex h-full min-h-[260px] flex-col items-center justify-center gap-2 text-center text-xs"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                <RiFolderOpenLine className="h-7 w-7 opacity-50" />
+                <span>เลือกไฟล์หรือโฟลเดอร์จากโครงสร้างด้านซ้ายเพื่อดูรายละเอียด</span>
+              </div>
+            )}
+          </div>
+        </div>
       ) : (
+        /* === List / Grid Alternate Views === */
         <div className="space-y-4">
           {groupedResources.map(([cat, items]) => {
             const meta = CATEGORY_META[cat];
             const isCollapsed = Boolean(collapsedGroups[cat]);
-            // Find shared subfolder across all items in this group so we show it ONCE in the header instead of repeating on every row!
             const uniqueSubfolders = Array.from(
               new Set(items.map((x) => x.subfolder).filter(Boolean)),
             );
@@ -239,7 +906,6 @@ export function CourseResourceBrowser({
                   border: "1px solid var(--border-outer)",
                 }}
               >
-                {/* Section Header Bar */}
                 <button
                   type="button"
                   onClick={() => toggleGroup(cat)}
@@ -289,7 +955,6 @@ export function CourseResourceBrowser({
                   ) : null}
                 </button>
 
-                {/* Group Content: Clean Finder List OR Balanced 2-Col Grid */}
                 {!isCollapsed ? (
                   viewMode === "list" ? (
                     <div
@@ -302,7 +967,6 @@ export function CourseResourceBrowser({
                         const modDate = r.modified_at
                           ? formatThaiDateShort(r.modified_at.slice(0, 10))
                           : null;
-                        // Keep at most 2 concise tags, omitting redundant subfolder/generic tags
                         const compactTags = parseTags(r.tags_json)
                           .filter(
                             (t) =>
@@ -318,7 +982,6 @@ export function CourseResourceBrowser({
                             key={r.id}
                             className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-[var(--bg-card-hover)]"
                           >
-                            {/* File Type Chip */}
                             <span
                               className="flex h-8 w-10 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold tracking-wider"
                               style={{
@@ -329,7 +992,6 @@ export function CourseResourceBrowser({
                               {badge.ext}
                             </span>
 
-                            {/* Title & Single-Line Summary */}
                             <div className="min-w-0 flex-1">
                               {safeUrl ? (
                                 <a
@@ -363,7 +1025,6 @@ export function CourseResourceBrowser({
                               ) : null}
                             </div>
 
-                            {/* Right-Aligned Tidy Metadata Columns (never wraps onto messy 2nd line!) */}
                             <div className="hidden shrink-0 items-center gap-2 lg:flex">
                               {compactTags.map((tag) => (
                                 <span
@@ -388,7 +1049,6 @@ export function CourseResourceBrowser({
                               {modDate ?? ""}
                             </div>
 
-                            {/* Actions */}
                             <div className="flex shrink-0 items-center gap-1">
                               {safeUrl ? (
                                 <a
@@ -405,7 +1065,9 @@ export function CourseResourceBrowser({
                               {!readOnly && onDeleteResource ? (
                                 <button
                                   type="button"
-                                  onClick={() => onDeleteResource(r.id, r.title)}
+                                  onClick={() =>
+                                    onDeleteResource(r.id, r.title)
+                                  }
                                   aria-label={`ลบ ${r.title}`}
                                   className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg opacity-0 transition-opacity group-hover:opacity-75 hover:!opacity-100"
                                   style={{ color: "var(--danger)" }}
@@ -517,7 +1179,9 @@ export function CourseResourceBrowser({
                                 {!readOnly && onDeleteResource ? (
                                   <button
                                     type="button"
-                                    onClick={() => onDeleteResource(r.id, r.title)}
+                                    onClick={() =>
+                                      onDeleteResource(r.id, r.title)
+                                    }
                                     aria-label={`ลบ ${r.title}`}
                                     className="ml-1 cursor-pointer opacity-0 transition-opacity group-hover:opacity-80"
                                     style={{ color: "var(--danger)" }}
