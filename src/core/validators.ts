@@ -4,7 +4,9 @@ import {
   NOTIFICATION_CHANNELS,
   PROJECT_STATUSES,
   PROPOSAL_STATUSES,
+  RESOURCE_CATEGORIES,
   RESOURCE_KINDS,
+  RESOURCE_ORGANIZERS,
   SESSION_STATUSES,
   SYNC_ENTITY_TYPES,
   TASK_PRIORITIES,
@@ -57,6 +59,8 @@ export const syncEntityTypeSchema = z.enum(SYNC_ENTITY_TYPES);
 export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
 export const notificationModeSchema = z.enum(["morning", "deadlines"]);
 export type NotificationMode = z.infer<typeof notificationModeSchema>;
+export const resourceCategorySchema = z.enum(RESOURCE_CATEGORIES);
+export const resourceOrganizerSchema = z.enum(RESOURCE_ORGANIZERS);
 export const ingestSourceKindSchema = z.enum(INGEST_SOURCE_KINDS);
 export const proposalStatusSchema = z.enum(PROPOSAL_STATUSES);
 
@@ -263,15 +267,44 @@ export const deleteProjectInputSchema = z
   })
   .strict();
 
+export const bulkOrganizeResourceFileSchema = z
+  .object({
+    id: nonEmptyIdSchema.optional(),
+    drive_file_id: z.string().trim().min(1).max(200).nullable().optional(),
+    title: z.string().trim().min(1).max(300),
+    url: z.string().trim().min(1).max(2000),
+    kind: resourceKindSchema.optional(),
+    category: resourceCategorySchema.optional(),
+    subfolder: z.string().trim().max(300).nullable().optional(),
+    summary: z.string().trim().max(600).nullable().optional(),
+    tags: z.array(z.string().trim().min(1).max(48)).max(10).optional(),
+    mime_type: z.string().trim().max(160).nullable().optional(),
+    file_size: z.number().int().min(0).nullable().optional(),
+    modified_at: z.string().trim().max(64).nullable().optional(),
+  })
+  .strict();
+
 export const manageResourcesInputSchema = z
   .object({
-    action: z.enum(["list", "upsert", "delete"]),
+    action: z.enum(["list", "upsert", "delete", "bulk_organize"]),
     id: nonEmptyIdSchema.optional(),
     course_code: nonEmptyIdSchema.nullable().optional(),
     project_id: nonEmptyIdSchema.nullable().optional(),
     title: z.string().trim().min(1).max(300).optional(),
     kind: resourceKindSchema.optional(),
+    category: resourceCategorySchema.optional(),
     url: z.string().trim().min(1).max(2000).optional(),
+    subfolder: z.string().trim().max(300).nullable().optional(),
+    summary: z.string().trim().max(600).nullable().optional(),
+    tags: z.array(z.string().trim().min(1).max(48)).max(10).optional(),
+    mime_type: z.string().trim().max(160).nullable().optional(),
+    file_size: z.number().int().min(0).nullable().optional(),
+    drive_file_id: z.string().trim().min(1).max(200).nullable().optional(),
+    modified_at: z.string().trim().max(64).nullable().optional(),
+    organized_by: resourceOrganizerSchema.optional(),
+    files: z.array(bulkOrganizeResourceFileSchema).max(200).optional(),
+    replace_drive_catalog: z.boolean().optional(),
+    notify_feed: z.boolean().optional(),
   })
   .strict()
   .superRefine((val, ctx) => {
@@ -288,6 +321,22 @@ export const manageResourcesInputSchema = z
     }
     if (val.action === "delete" && !val.id) {
       ctx.addIssue({ code: "custom", path: ["id"], message: "id is required for delete" });
+    }
+    if (val.action === "bulk_organize") {
+      if (!val.course_code) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["course_code"],
+          message: "course_code is required for bulk_organize",
+        });
+      }
+      if (!val.files || val.files.length === 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["files"],
+          message: "files array with at least 1 item is required for bulk_organize",
+        });
+      }
     }
   });
 

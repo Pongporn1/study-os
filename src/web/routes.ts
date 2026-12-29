@@ -7,6 +7,7 @@ import {
   ingestProposals,
   notificationLogs,
   pushSubscriptions,
+  sessions,
 } from "../db/schema.js";
 import {
   deleteSession,
@@ -699,13 +700,24 @@ export async function handleWebRequest(
 
         if (pathname === "/api/courses") {
           const rawTerm = url.searchParams.get("term");
-          const [courseList, projectList, resourceRes, watchRes] =
-            await Promise.all([
-              listCourses(options.db, rawTerm ? { term: rawTerm } : {}),
-              listProjects(options.db),
-              manageResources(options.db, { action: "list" }, { now }),
-              manageDriveWatches(options.db, { action: "list" }),
-            ]);
+          const [
+            courseList,
+            projectList,
+            resourceRes,
+            watchRes,
+            allSessions,
+            allTasksRes,
+          ] = await Promise.all([
+            listCourses(options.db, rawTerm ? { term: rawTerm } : {}),
+            listProjects(options.db),
+            manageResources(options.db, { action: "list" }, { now }),
+            manageDriveWatches(options.db, { action: "list" }),
+            options.db
+              .select()
+              .from(sessions)
+              .orderBy(asc(sessions.date), asc(sessions.start_time)),
+            listAllTasks(options.db, {}, { now }),
+          ]);
 
           return createJsonResponse(200, {
             timezone,
@@ -716,6 +728,8 @@ export async function handleWebRequest(
             resources:
               resourceRes.action === "list" ? resourceRes.resources : [],
             drive_watches: watchRes.action === "list" ? watchRes.folders : [],
+            sessions: allSessions,
+            tasks: allTasksRes,
           });
         }
 

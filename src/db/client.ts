@@ -123,10 +123,21 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     title TEXT NOT NULL,
     kind TEXT NOT NULL,
     url TEXT NOT NULL,
-    last_checked_at TEXT
+    last_checked_at TEXT,
+    category TEXT NOT NULL DEFAULT 'handout',
+    subfolder TEXT,
+    summary TEXT,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    mime_type TEXT,
+    file_size INTEGER,
+    drive_file_id TEXT,
+    modified_at TEXT,
+    organized_by TEXT NOT NULL DEFAULT 'manual'
   )`,
   `CREATE INDEX IF NOT EXISTS idx_resources_course_code ON resources(course_code)`,
   `CREATE INDEX IF NOT EXISTS idx_resources_project_id ON resources(project_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_resources_drive_file_id ON resources(drive_file_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_resources_category ON resources(course_code, category)`,
   `CREATE TABLE IF NOT EXISTS calendar_sync_map (
     entity_type TEXT NOT NULL,
     entity_id TEXT NOT NULL,

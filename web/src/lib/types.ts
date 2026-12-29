@@ -16,6 +16,20 @@ export type ResourceKind =
   | "drive_folder"
   | "repo"
   | "mine_note";
+
+export type ResourceCategory =
+  | "syllabus"
+  | "lecture_slides"
+  | "handout"
+  | "homework"
+  | "exam_prep"
+  | "recording"
+  | "notes"
+  | "folder"
+  | "project"
+  | "other";
+
+export type ResourceOrganizer = "manual" | "gemini_mcp" | "drive_sync";
 export type ProposalStatus = "pending" | "applied" | "rejected";
 
 export interface BangkokWeekRange {
@@ -171,6 +185,15 @@ export interface ResourceRow {
   kind: ResourceKind;
   url: string;
   last_checked_at: string | null;
+  category?: ResourceCategory;
+  subfolder?: string | null;
+  summary?: string | null;
+  tags_json?: string;
+  mime_type?: string | null;
+  file_size?: number | null;
+  drive_file_id?: string | null;
+  modified_at?: string | null;
+  organized_by?: ResourceOrganizer;
 }
 
 export interface DriveWatchedFolderRow {
@@ -329,6 +352,19 @@ export interface CoursesResponse {
   projects: ProjectWithOpenTasks[];
   resources: ResourceRow[];
   drive_watches: DriveWatchedFolderRow[];
+  sessions?: Array<{
+    id: string;
+    course_code: string;
+    session_no: number | null;
+    date: string;
+    start_time: string | null;
+    end_time: string | null;
+    title: string;
+    readings: string | null;
+    status: SessionStatus;
+    override_note: string | null;
+  }>;
+  tasks?: TaskOverviewItem[];
 }
 
 export interface ProposalsResponse {

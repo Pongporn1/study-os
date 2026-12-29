@@ -45,6 +45,27 @@ export const RESOURCE_KINDS = [
 ] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
+export const RESOURCE_CATEGORIES = [
+  "syllabus",
+  "lecture_slides",
+  "handout",
+  "homework",
+  "exam_prep",
+  "recording",
+  "notes",
+  "folder",
+  "project",
+  "other",
+] as const;
+export type ResourceCategory = (typeof RESOURCE_CATEGORIES)[number];
+
+export const RESOURCE_ORGANIZERS = [
+  "manual",
+  "gemini_mcp",
+  "drive_sync",
+] as const;
+export type ResourceOrganizer = (typeof RESOURCE_ORGANIZERS)[number];
+
 export const SYNC_ENTITY_TYPES = ["session", "task"] as const;
 export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
 
@@ -192,10 +213,25 @@ export const resources = sqliteTable(
     kind: text("kind", { enum: RESOURCE_KINDS }).notNull(),
     url: text("url").notNull(),
     last_checked_at: text("last_checked_at"),
+    category: text("category", { enum: RESOURCE_CATEGORIES })
+      .notNull()
+      .default("handout"),
+    subfolder: text("subfolder"),
+    summary: text("summary"),
+    tags_json: text("tags_json").notNull().default("[]"),
+    mime_type: text("mime_type"),
+    file_size: integer("file_size"),
+    drive_file_id: text("drive_file_id"),
+    modified_at: text("modified_at"),
+    organized_by: text("organized_by", { enum: RESOURCE_ORGANIZERS })
+      .notNull()
+      .default("manual"),
   },
   (table) => [
     index("idx_resources_course_code").on(table.course_code),
     index("idx_resources_project_id").on(table.project_id),
+    index("idx_resources_drive_file_id").on(table.drive_file_id),
+    index("idx_resources_category").on(table.course_code, table.category),
   ],
 );
 

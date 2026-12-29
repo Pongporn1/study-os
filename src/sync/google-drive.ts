@@ -20,6 +20,7 @@ import {
   type ConfiguredChannel,
 } from "../notify/channels.js";
 import { createAgentFeedItem } from "../core/agent-feed.js";
+import { inferResourceCategory } from "../core/resources.js";
 import { formatDriveNewFileAlert } from "../notify/formatter.js";
 import { broadcastWebPush } from "../notify/web-push.js";
 
@@ -48,6 +49,7 @@ const driveFileSchema = z.object({
   mimeType: z.string().optional().default("application/octet-stream"),
   modifiedTime: z.string().optional().default(""),
   webViewLink: z.string().optional(),
+  size: z.string().optional(),
 });
 
 const driveListResponseSchema = z.object({
@@ -63,6 +65,8 @@ export interface DriveFileEntry {
   mimeType: string;
   modifiedTime: string;
   webViewLink: string;
+  size?: number | null;
+  subfolder?: string | null;
 }
 
 export interface DriveApiClient {
@@ -130,7 +134,7 @@ export class GoogleDriveFetchClient implements DriveApiClient {
       const params = new URLSearchParams({
         q: `'${safeFolderId}' in parents and trashed = false`,
         fields:
-          "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink)",
+          "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink,size)",
         orderBy: "modifiedTime desc",
         pageSize: "100",
         supportsAllDrives: "true",
@@ -158,6 +162,7 @@ export class GoogleDriveFetchClient implements DriveApiClient {
       const parsed = driveListResponseSchema.parse(raw);
 
       for (const f of parsed.files) {
+        const parsedSize = f.size ? Number.parseInt(f.size, 10) : null;
         allFiles.push({
           id: f.id,
           name: f.name,
@@ -165,6 +170,7 @@ export class GoogleDriveFetchClient implements DriveApiClient {
           modifiedTime: f.modifiedTime,
           webViewLink:
             f.webViewLink ?? `https://drive.google.com/file/d/${f.id}/view`,
+          size: Number.isFinite(parsedSize) ? parsedSize : null,
         });
       }
 
@@ -370,6 +376,8 @@ export async function checkDriveUpdates(
     for (const file of newFiles) {
       const resourceId = `drive-${file.id}`;
       const kind = inferResourceKind(file.name);
+      const rawFile = remoteFiles.find((r) => r.id === file.id);
+      const category = inferResourceCategory(file.name, kind, rawFile?.mimeType);
 
       await db
         .insert(resources)
@@ -381,6 +389,13 @@ export async function checkDriveUpdates(
           kind,
           url: file.webViewLink,
           last_checked_at: checkedAt,
+          category,
+          subfolder: rawFile?.subfolder ?? folder.label,
+          mime_type: rawFile?.mimeType ?? null,
+          file_size: rawFile?.size ?? null,
+          drive_file_id: file.id,
+          modified_at: file.modifiedTime || checkedAt,
+          organized_by: "drive_sync",
         })
         .onConflictDoUpdate({
           target: resources.id,
@@ -390,6 +405,13 @@ export async function checkDriveUpdates(
             kind,
             url: file.webViewLink,
             last_checked_at: checkedAt,
+            category,
+            subfolder: rawFile?.subfolder ?? folder.label,
+            mime_type: rawFile?.mimeType ?? null,
+            file_size: rawFile?.size ?? null,
+            drive_file_id: file.id,
+            modified_at: file.modifiedTime || checkedAt,
+            organized_by: "drive_sync",
           },
         });
       resourcesUpserted++;

@@ -4,7 +4,9 @@ import type { StudyOsDb } from "../db/client.js";
 import {
   INGEST_SOURCE_KINDS,
   PROJECT_STATUSES,
+  RESOURCE_CATEGORIES,
   RESOURCE_KINDS,
+  RESOURCE_ORGANIZERS,
   SESSION_STATUSES,
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -873,17 +875,62 @@ export function createStudyOsMcpServer(
   server.registerTool(
     "manage_resources",
     {
-      title: "List, Create/Update, or Delete Resources",
+      title: "List, Organize (Google Drive), Create/Update, or Delete Course Resources",
       description:
-        "Manages study links and materials (syllabus, handout, drive_folder, repo, mine_note). Supports action='list', 'upsert', or 'delete'.",
+        "Manages study links, Google Drive course files, and AI-organized metadata (category, subfolder, summary, tags, mime_type, file_size, drive_file_id, modified_at). Use action='bulk_organize' when Gemini reads a course's Google Drive folder and wants to catalog & organize all files at once (idempotent by drive_file_id, auto-posts summary to Gemini Feed). Also supports action='list', 'upsert', or 'delete'.",
       inputSchema: {
-        action: z.enum(["list", "upsert", "delete"]).describe("Operation to perform."),
+        action: z
+          .enum(["list", "upsert", "delete", "bulk_organize"])
+          .describe(
+            "Operation: 'bulk_organize' to sync & categorize many Google Drive files for a course at once; 'list', 'upsert', or 'delete' for single items.",
+          ),
         id: z.string().optional().describe("Resource ID (required for delete; optional for upsert)."),
-        course_code: z.string().nullable().optional().describe("Course code filter (list) or link (upsert)."),
+        course_code: z.string().nullable().optional().describe("Course code (required for bulk_organize; optional filter/link for list/upsert)."),
         project_id: z.string().nullable().optional().describe("Project ID filter (list) or link (upsert)."),
         title: z.string().optional().describe("Resource title (required for upsert)."),
         kind: z.enum(RESOURCE_KINDS).optional().describe("Resource kind (required for upsert; optional filter for list)."),
+        category: z
+          .enum(RESOURCE_CATEGORIES)
+          .optional()
+          .describe(
+            "AI-organized category: syllabus | lecture_slides | handout | homework | exam_prep | recording | notes | folder | project | other.",
+          ),
         url: z.string().optional().describe("Resource URL or path (required for upsert)."),
+        subfolder: z.string().nullable().optional().describe("Google Drive subfolder path or section label."),
+        summary: z.string().nullable().optional().describe("Short AI summary of the file content in Thai or English."),
+        tags: z.array(z.string()).optional().describe("Searchable topic/exam tags e.g. ['Midterm', 'Week 10']."),
+        mime_type: z.string().nullable().optional().describe("MIME type from Google Drive."),
+        file_size: z.number().int().nullable().optional().describe("File size in bytes from Google Drive."),
+        drive_file_id: z.string().nullable().optional().describe("Google Drive file ID for deduplicated upsert."),
+        modified_at: z.string().nullable().optional().describe("ISO timestamp when file was modified in Drive."),
+        organized_by: z.enum(RESOURCE_ORGANIZERS).optional().describe("Organizer source (default 'gemini_mcp' for bulk_organize)."),
+        files: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              drive_file_id: z.string().nullable().optional(),
+              title: z.string(),
+              url: z.string(),
+              kind: z.enum(RESOURCE_KINDS).optional(),
+              category: z.enum(RESOURCE_CATEGORIES).optional(),
+              subfolder: z.string().nullable().optional(),
+              summary: z.string().nullable().optional(),
+              tags: z.array(z.string()).optional(),
+              mime_type: z.string().nullable().optional(),
+              file_size: z.number().int().nullable().optional(),
+              modified_at: z.string().nullable().optional(),
+            }),
+          )
+          .optional()
+          .describe("Array of organized Google Drive files (required when action='bulk_organize')."),
+        replace_drive_catalog: z
+          .boolean()
+          .optional()
+          .describe("When true in bulk_organize, prunes old drive_file_id entries no longer in the Drive folder while keeping manual links."),
+        notify_feed: z
+          .boolean()
+          .optional()
+          .describe("When true (default) in bulk_organize, posts a summary card to StudyOS Gemini Feed."),
       },
       annotations: {
         readOnlyHint: false,
