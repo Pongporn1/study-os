@@ -36,8 +36,8 @@ import type {
   TaskOverviewItem,
 } from "@/lib/types";
 
-type CalendarFilter = "all" | "class" | "exam" | "task";
-type EventCategory = "class" | "exam" | "task" | "off";
+type CalendarFilter = "all" | "class" | "study" | "exam" | "task";
+type EventCategory = "class" | "study" | "exam" | "task" | "off";
 
 interface CalendarEventItem {
   key: string;
@@ -103,6 +103,12 @@ const CATEGORY_STYLE: Record<
     border: "rgba(10, 132, 255, 0.24)",
     text: "var(--text-primary)",
   },
+  study: {
+    dot: "#30d158",
+    bg: "var(--success-soft)",
+    border: "rgba(48, 209, 88, 0.30)",
+    text: "var(--text-primary)",
+  },
   exam: {
     dot: "#ff453a",
     bg: "var(--danger-soft)",
@@ -137,14 +143,16 @@ function buildDayEvents(
         ? "exam"
         : s.status === "class" || s.status === "makeup"
           ? "class"
-          : "off";
+          : s.status === "self_study"
+            ? "study"
+            : "off";
     const timeRange =
       s.start_time && s.end_time
         ? `${s.start_time}–${s.end_time}`
         : s.start_time ?? "TBA";
 
     // Keep chip text ultra-clean so course code + time never truncate awkwardly;
-    // chip color already distinguishes Exam (red), Class (blue), Off/No-class (muted).
+    // chip color distinguishes Exam (red), Class (blue), Self-Study (green), Off (muted).
     const chipLabel = s.course_code;
 
     items.push({
@@ -163,7 +171,14 @@ function buildDayEvents(
       notes: s.override_note,
       done: s.status === "no_class",
       isOverdue: false,
-      sortOrder: category === "exam" ? 0 : category === "class" ? 1 : 3,
+      sortOrder:
+        category === "exam"
+          ? 0
+          : category === "class"
+            ? 1
+            : category === "study"
+              ? 2
+              : 3,
       session: s,
     });
   }
@@ -229,6 +244,7 @@ function buildDayEvents(
 function matchesFilter(item: CalendarEventItem, filter: CalendarFilter): boolean {
   if (filter === "all") return true;
   if (filter === "class") return item.category === "class" || item.category === "off";
+  if (filter === "study") return item.category === "study";
   if (filter === "exam") return item.category === "exam";
   return item.category === "task";
 }
@@ -399,6 +415,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
 
   const monthSummary = useMemo(() => {
     let classes = 0;
+    let study = 0;
     let exams = 0;
     let tasks = 0;
     for (const cell of calendarCells) {
@@ -407,10 +424,11 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
       for (const item of items) {
         if (item.category === "exam") exams += 1;
         else if (item.category === "class") classes += 1;
+        else if (item.category === "study") study += 1;
         else if (item.category === "task" && !item.done) tasks += 1;
       }
     }
-    return { classes, exams, tasks };
+    return { classes, study, exams, tasks };
   }, [calendarCells, calendarDays, taskMap]);
 
   // Dismiss popover on Escape, outside click, resize, or scroll
@@ -632,6 +650,14 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                     `${monthSummary.classes} classes`,
                   )}
                 </span>
+                {monthSummary.study > 0 ? (
+                  <span
+                    className="font-medium tabular-nums"
+                    style={{ color: "var(--success)" }}
+                  >
+                    {" "}· {tx(locale, `${monthSummary.study} อ่านเอง`, `${monthSummary.study} study`)}
+                  </span>
+                ) : null}
                 {monthSummary.exams > 0 ? (
                   <span
                     className="font-semibold tabular-nums"
@@ -658,6 +684,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
               [
                 { id: "all", label: tx(locale, "ทั้งหมด", "All"), dot: null },
                 { id: "class", label: tx(locale, "เรียน", "Class"), dot: "#0a84ff" },
+                { id: "study", label: tx(locale, "อ่านเอง", "Study"), dot: "#30d158" },
                 { id: "exam", label: tx(locale, "สอบ", "Exam"), dot: "#ff453a" },
                 { id: "task", label: tx(locale, "ส่งงาน", "Task"), dot: "#f59e0b" },
               ] as const
@@ -779,6 +806,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
             [
               { id: "all", label: tx(locale, "ทั้งหมด", "All"), dot: null },
               { id: "class", label: tx(locale, "มีเรียน", "Class"), dot: "#0a84ff" },
+              { id: "study", label: tx(locale, "อ่านเอง", "Study"), dot: "#30d158" },
               { id: "exam", label: tx(locale, "สอบ", "Exam"), dot: "#ff453a" },
               { id: "task", label: tx(locale, "ส่งงาน", "Task"), dot: "#f59e0b" },
             ] as const
@@ -1110,7 +1138,9 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                         ? "var(--warning-soft)"
                         : ev.category === "exam"
                           ? "var(--danger-soft)"
-                          : "var(--bg-inset)",
+                          : ev.category === "study"
+                            ? "var(--success-soft)"
+                            : "var(--bg-inset)",
                     border: `1px solid ${st.border}`,
                   }}
                 >

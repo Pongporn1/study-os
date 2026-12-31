@@ -145,7 +145,7 @@ export function CourseSessionsTimeline({
                         : s.status === "no_class"
                           ? "gray"
                           : s.status === "self_study"
-                            ? "yellow"
+                            ? "lime"
                             : "blue"
                     }
                   >
