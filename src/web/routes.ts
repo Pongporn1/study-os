@@ -24,9 +24,11 @@ import {
   updateAgentFeedItem,
 } from "../core/agent-feed.js";
 import {
+  archiveCoursesByTerm,
   deleteCourse,
   getCourseOverview,
   listCourses,
+  patchCourseMeta,
   upsertCourse,
 } from "../core/courses.js";
 import {
@@ -1414,6 +1416,17 @@ export async function handleWebRequest(
           );
           return createJsonResponse(200, result);
         }
+        const coursePatchMatch = /^\/api\/courses\/([^/]+)$/.exec(pathname);
+        if (coursePatchMatch && coursePatchMatch[1]) {
+          const code = decodeURIComponent(coursePatchMatch[1]);
+          const result = await patchCourseMeta(
+            options.db,
+            code,
+            await parseJsonBody(request),
+            { now, ownerId },
+          );
+          return createJsonResponse(200, result);
+        }
         return createJsonResponse(404, {
           error: "NOT_FOUND",
           message: `API route "${pathname}" not found`,
@@ -1507,6 +1520,15 @@ export async function handleWebRequest(
           result.action === "created" ? 201 : 200,
           result,
         );
+      }
+
+      if (pathname === "/api/courses/archive-term") {
+        const result = await archiveCoursesByTerm(
+          options.db,
+          await parseJsonBody(request),
+          { now, ownerId },
+        );
+        return createJsonResponse(200, result);
       }
 
       const deleteCourseMatch = /^\/api\/courses\/([^/]+)\/delete$/.exec(

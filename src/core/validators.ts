@@ -8,6 +8,7 @@ import {
   RESOURCE_KINDS,
   RESOURCE_ORGANIZERS,
   SESSION_STATUSES,
+  SPACE_KINDS,
   SYNC_ENTITY_TYPES,
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -54,6 +55,7 @@ export const taskTypeSchema = z.enum(TASK_TYPES);
 export const taskStatusSchema = z.enum(TASK_STATUSES);
 export const taskPrioritySchema = z.enum(TASK_PRIORITIES);
 export const projectStatusSchema = z.enum(PROJECT_STATUSES);
+export const spaceKindSchema = z.enum(SPACE_KINDS);
 export const resourceKindSchema = z.enum(RESOURCE_KINDS);
 export const syncEntityTypeSchema = z.enum(SYNC_ENTITY_TYPES);
 export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
@@ -173,6 +175,8 @@ export const markTaskDoneInputSchema = z
 export const listCoursesInputSchema = z
   .object({
     term: z.string().trim().min(1).max(64).optional(),
+    space_kind: spaceKindSchema.optional(),
+    include_archived: z.boolean().optional(),
   })
   .strict();
 
@@ -181,6 +185,10 @@ export const upsertCourseInputSchema = z
     code: nonEmptyIdSchema,
     name: z.string().trim().min(1, "Course name must not be empty").max(200),
     term: z.string().trim().min(1, "Term must not be empty").max(64),
+    space_kind: spaceKindSchema.optional(),
+    group_name: z.string().trim().max(120).nullable().optional(),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
     instructor: z.string().trim().max(200).nullable().optional(),
     instructor_email: z.string().trim().max(200).nullable().optional(),
     room: z.string().trim().max(120).nullable().optional(),
@@ -188,6 +196,24 @@ export const upsertCourseInputSchema = z
     lms_url: z.string().trim().max(1000).nullable().optional(),
     drive_url: z.string().trim().max(1000).nullable().optional(),
     mine_book_path: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict();
+
+export const patchCourseMetaInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    term: z.string().trim().min(1).max(64).optional(),
+    space_kind: spaceKindSchema.optional(),
+    group_name: z.string().trim().max(120).nullable().optional(),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+  })
+  .strict();
+
+export const archiveTermInputSchema = z
+  .object({
+    term: z.string().trim().min(1).max(64),
+    archived: z.boolean().default(true),
   })
   .strict();
 

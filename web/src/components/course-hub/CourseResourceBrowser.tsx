@@ -55,6 +55,12 @@ interface CourseResourceBrowserProps {
   publicShareToken?: string;
   /** Adjusts full-height workspace calculation for main app vs full-screen public share page */
   viewportMode?: "app" | "public";
+  /** Optional deep-link signal (e.g. from Cmd+K Global Quick Search) to focus a file and optionally open A4 modal */
+  focusResourceSignal?: {
+    resourceId: string;
+    openA4?: boolean;
+    seq: number;
+  } | null;
   onDeleteResource?: (id: string, title: string) => void;
   onToast: (msg: string, status?: "success" | "error" | "info") => void;
 }
@@ -176,6 +182,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
   readOnly = false,
   publicShareToken,
   viewportMode = "app",
+  focusResourceSignal,
   onDeleteResource,
   onToast,
 }: CourseResourceBrowserProps) {
@@ -318,6 +325,24 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
       return firstFile ? `file:${firstFile.id}` : treeGroups[0]?.id ?? null;
     });
   }, [treeGroups, allFolderIds, deferredSearch, categoryFilter]);
+
+  // Honor deep-link focus requests from Global Quick Search (Cmd/Ctrl+K)
+  useEffect(() => {
+    if (!focusResourceSignal) return;
+    const item = resourceById.get(focusResourceSignal.resourceId);
+    if (!item) return;
+    setSearch("");
+    setCategoryFilter("all");
+    setViewMode("tree");
+    setExpandedIds(allFolderIds);
+    setSelectedNodeId(`file:${item.id}`);
+    if (focusResourceSignal.openA4 && isA4DocumentResource(item)) {
+      setA4PopupSignal((prev) => ({
+        resourceId: item.id,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    }
+  }, [focusResourceSignal, resourceById, allFolderIds]);
 
   const selectedFile = useMemo(() => {
     if (!selectedNodeId?.startsWith("file:")) return null;

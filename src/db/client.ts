@@ -75,6 +75,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     owner_id TEXT NOT NULL DEFAULT 'owner',
     name TEXT NOT NULL,
     term TEXT NOT NULL,
+    space_kind TEXT NOT NULL DEFAULT 'course',
+    group_name TEXT,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
     instructor TEXT,
     instructor_email TEXT,
     room TEXT,
@@ -85,6 +89,7 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_courses_owner ON courses(owner_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_courses_owner_archive ON courses(owner_id, archived, pinned, code)`,
   `CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY NOT NULL,
     owner_id TEXT NOT NULL DEFAULT 'owner',

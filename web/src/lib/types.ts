@@ -10,6 +10,7 @@ export type TaskType =
 export type TaskStatus = "todo" | "in_progress" | "done";
 export type TaskPriority = "low" | "medium" | "high" | "critical";
 export type ProjectStatus = "active" | "paused" | "done";
+export type SpaceKind = "course" | "work" | "project" | "personal";
 export type ResourceKind =
   | "syllabus"
   | "handout"
@@ -148,6 +149,10 @@ export interface CourseListItem {
   code: string;
   name: string;
   term: string;
+  space_kind?: SpaceKind;
+  group_name?: string | null;
+  pinned?: number;
+  archived?: number;
   instructor: string | null;
   instructor_email: string | null;
   room: string | null;

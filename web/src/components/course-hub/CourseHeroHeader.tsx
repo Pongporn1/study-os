@@ -1,12 +1,16 @@
 import {
   RiAddLine,
+  RiArchiveDrawerLine,
   RiCalendarLine,
   RiExternalLinkLine,
   RiFolder3Line,
   RiFolderOpenLine,
+  RiInboxUnarchiveLine,
   RiInformationLine,
   RiLinksLine,
   RiMapPinLine,
+  RiPushpin2Fill,
+  RiPushpin2Line,
   RiShareForwardLine,
   RiSparkling2Line,
   RiUser3Line,
@@ -36,6 +40,8 @@ interface CourseHeroHeaderProps {
   onCopyGeminiPrompt?: () => void;
   onOpenAddResource?: () => void;
   onToggleLinkDrive?: () => void;
+  onTogglePin?: () => void;
+  onToggleArchive?: () => void;
 }
 
 export function CourseHeroHeader({
@@ -51,11 +57,15 @@ export function CourseHeroHeader({
   onCopyGeminiPrompt,
   onOpenAddResource,
   onToggleLinkDrive,
+  onTogglePin,
+  onToggleArchive,
 }: CourseHeroHeaderProps) {
   const locale = useLocale();
   const [showDetails, setShowDetails] = useState(false);
   const accent = courseAccentColor(course.code);
   const isSharedLive = Boolean(share?.enabled);
+  const isPinned = course.pinned === 1;
+  const isArchived = course.archived === 1;
 
   return (
     <div className="space-y-2">
@@ -77,7 +87,20 @@ export function CourseHeroHeader({
             style={{ color: "var(--text-tertiary)" }}
           >
             {course.term}
+            {course.group_name ? ` · ${course.group_name}` : ""}
           </span>
+          {!readOnly && isArchived ? (
+            <span
+              className="inline-flex h-5.5 shrink-0 items-center rounded-full px-2 text-[10.5px] font-semibold"
+              style={{
+                background: "var(--bg-inset)",
+                color: "var(--text-tertiary)",
+                border: "1px solid var(--border-outer)",
+              }}
+            >
+              {tx(locale, "ประวัติที่เก็บไว้", "Archived")}
+            </span>
+          ) : null}
           {!readOnly && isSharedLive ? (
             <button
               type="button"
@@ -131,6 +154,72 @@ export function CourseHeroHeader({
               {tx(locale, "ข้อมูลวิชา", "Info")}
             </span>
           </button>
+
+          {!readOnly && onTogglePin && !isArchived ? (
+            <button
+              type="button"
+              onClick={onTogglePin}
+              className="mac-btn-glass inline-flex h-7.5 w-7.5 items-center justify-center rounded-lg"
+              style={
+                isPinned
+                  ? {
+                      borderColor: "var(--warning)",
+                      color: "var(--warning)",
+                      background: "var(--warning-soft)",
+                    }
+                  : undefined
+              }
+              title={
+                isPinned
+                  ? tx(locale, "เลิกปักหมุด", "Unpin folder")
+                  : tx(locale, "ปักหมุดโฟลเดอร์", "Pin folder")
+              }
+              aria-label={
+                isPinned
+                  ? tx(locale, "เลิกปักหมุด", "Unpin folder")
+                  : tx(locale, "ปักหมุดโฟลเดอร์", "Pin folder")
+              }
+            >
+              {isPinned ? (
+                <RiPushpin2Fill className="h-3.5 w-3.5" />
+              ) : (
+                <RiPushpin2Line className="h-3.5 w-3.5" />
+              )}
+            </button>
+          ) : null}
+
+          {!readOnly && onToggleArchive ? (
+            <button
+              type="button"
+              onClick={onToggleArchive}
+              className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-lg px-2 text-[11.5px] font-medium"
+              style={
+                isArchived
+                  ? {
+                      borderColor: "var(--success)",
+                      color: "var(--success)",
+                      background: "var(--success-soft)",
+                    }
+                  : undefined
+              }
+              title={
+                isArchived
+                  ? tx(locale, "กู้คืนกลับมาใช้งาน", "Restore from archive")
+                  : tx(locale, "เก็บเข้าคลังประวัติ (Archive)", "Archive to history")
+              }
+            >
+              {isArchived ? (
+                <>
+                  <RiInboxUnarchiveLine className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">
+                    {tx(locale, "กู้คืน", "Restore")}
+                  </span>
+                </>
+              ) : (
+                <RiArchiveDrawerLine className="h-3.5 w-3.5" />
+              )}
+            </button>
+          ) : null}
 
           {!readOnly && onOpenShare ? (
             <button

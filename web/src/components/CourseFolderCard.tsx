@@ -1,15 +1,32 @@
+import {
+  RiArchiveDrawerLine,
+  RiBriefcase4Line,
+  RiInboxUnarchiveLine,
+  RiPushpin2Fill,
+  RiPushpin2Line,
+  RiRocket2Line,
+  RiUserSmileLine,
+} from "@remixicon/react";
 import { memo } from "react";
 
 import { detectAttachmentType } from "@/components/AttachmentCard";
-import type { ResourceRow } from "@/lib/types";
+import { tx, useLocale } from "@/lib/i18n";
+import type { ResourceRow, SpaceKind } from "@/lib/types";
 
 interface CourseFolderCardProps {
   code: string;
   name: string;
+  term?: string;
+  spaceKind?: SpaceKind;
+  groupName?: string | null;
+  pinned?: boolean;
+  archived?: boolean;
   color: string;
   resources: ResourceRow[];
   selected: boolean;
   onSelect: () => void;
+  onTogglePin?: () => void;
+  onToggleArchive?: () => void;
 }
 
 const SHEET_BADGE: Record<string, { label: string; bg: string }> = {
@@ -26,30 +43,167 @@ const SHEET_BADGE: Record<string, { label: string; bg: string }> = {
 };
 
 /**
- * Interactive 3D Animated Course Folder (macOS style).
- * Hovering or selecting tilts the front flap in 3D and fans out up to 3 real document sheets from D1.
+ * Interactive 3D Animated Space / Course Folder (macOS style).
+ * Supports pinning, archiving (graduation / career history), and space kinds (course / work / project / personal).
  */
 export const CourseFolderCard = memo(function CourseFolderCard({
   code,
   name,
+  term,
+  spaceKind = "course",
+  groupName,
+  pinned = false,
+  archived = false,
   color,
   resources,
   selected,
   onSelect,
+  onTogglePin,
+  onToggleArchive,
 }: CourseFolderCardProps) {
+  const locale = useLocale();
   const previewFiles = resources.slice(0, 3);
   const count = resources.length;
 
+  const spaceBadge =
+    spaceKind === "work"
+      ? { label: tx(locale, "งาน", "Work"), Icon: RiBriefcase4Line, tone: "#0ea5e9" }
+      : spaceKind === "project"
+        ? { label: tx(locale, "โปรเจกต์", "Project"), Icon: RiRocket2Line, tone: "#8b5cf6" }
+        : spaceKind === "personal"
+          ? { label: tx(locale, "ส่วนตัว", "Personal"), Icon: RiUserSmileLine, tone: "#10b981" }
+          : null;
+
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
       aria-pressed={selected}
       data-open={selected ? "true" : "false"}
-      className={`study-folder group relative flex w-full cursor-pointer flex-col items-center rounded-2xl px-3 pt-7 pb-3 text-left outline-none ${
+      className={`study-folder group relative flex w-full cursor-pointer flex-col items-center rounded-2xl px-3 pt-7 pb-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
         selected ? "is-selected" : ""
-      }`}
+      } ${archived ? "opacity-80 hover:opacity-100" : ""}`}
     >
+      {/* Top-Left Status Pills (Pinned / Archived / Space Kind) */}
+      <div className="pointer-events-none absolute top-2 left-2 z-20 flex items-center gap-1">
+        {pinned ? (
+          <span
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full"
+            style={{
+              background: "var(--warning-soft)",
+              color: "var(--warning)",
+            }}
+            title={tx(locale, "ปักหมุดไว้ด้านบน", "Pinned")}
+          >
+            <RiPushpin2Fill className="h-3 w-3" />
+          </span>
+        ) : null}
+        {archived ? (
+          <span
+            className="rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold"
+            style={{
+              background: "var(--bg-inset)",
+              color: "var(--text-tertiary)",
+              border: "1px solid var(--border-outer)",
+            }}
+          >
+            {tx(locale, "ประวัติ", "Archived")}
+          </span>
+        ) : spaceBadge ? (
+          <span
+            className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold"
+            style={{
+              background: `${spaceBadge.tone}22`,
+              color: spaceBadge.tone,
+            }}
+          >
+            <spaceBadge.Icon className="h-2.5 w-2.5" />
+            <span>{spaceBadge.label}</span>
+          </span>
+        ) : null}
+      </div>
+
+      {/* Top-Right Quick Actions (Pin & Archive / Restore) */}
+      {onTogglePin || onToggleArchive ? (
+        <div
+          className={`absolute top-2 right-2 z-20 flex items-center gap-1 transition-opacity duration-150 ${
+            pinned || archived
+              ? "opacity-90 sm:opacity-75 sm:group-hover:opacity-100"
+              : "opacity-85 sm:opacity-0 sm:group-hover:opacity-100"
+          }`}
+        >
+          {onTogglePin && !archived ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePin();
+              }}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-inset)]"
+              style={{
+                background: pinned ? "var(--warning-soft)" : "var(--bg-card)",
+                color: pinned ? "var(--warning)" : "var(--text-secondary)",
+                border: "1px solid var(--border-outer)",
+              }}
+              title={
+                pinned
+                  ? tx(locale, "เลิกปักหมุด", "Unpin folder")
+                  : tx(locale, "ปักหมุดโฟลเดอร์", "Pin folder")
+              }
+              aria-label={
+                pinned
+                  ? tx(locale, "เลิกปักหมุด", "Unpin folder")
+                  : tx(locale, "ปักหมุดโฟลเดอร์", "Pin folder")
+              }
+            >
+              {pinned ? (
+                <RiPushpin2Fill className="h-3 w-3" />
+              ) : (
+                <RiPushpin2Line className="h-3 w-3" />
+              )}
+            </button>
+          ) : null}
+          {onToggleArchive ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleArchive();
+              }}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-inset)]"
+              style={{
+                background: "var(--bg-card)",
+                color: archived ? "var(--success)" : "var(--text-secondary)",
+                border: "1px solid var(--border-outer)",
+              }}
+              title={
+                archived
+                  ? tx(locale, "กู้คืนกลับมาใช้งาน", "Restore to active")
+                  : tx(locale, "เก็บเข้าคลังประวัติ (Archive)", "Archive to history")
+              }
+              aria-label={
+                archived
+                  ? tx(locale, "กู้คืนกลับมาใช้งาน", "Restore to active")
+                  : tx(locale, "เก็บเข้าคลังประวัติ", "Archive folder")
+              }
+            >
+              {archived ? (
+                <RiInboxUnarchiveLine className="h-3 w-3" />
+              ) : (
+                <RiArchiveDrawerLine className="h-3 w-3" />
+              )}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* 3D Folder Assembly */}
       <div className="folder-stage relative h-[86px] w-[124px]">
         {/* Folder Back Tab */}
@@ -69,14 +223,14 @@ export const CourseFolderCard = memo(function CourseFolderCard({
           }}
         />
 
-        {/* Peeking Real Document Sheets (fan out smoothly on hover/open) */}
+        {/* Peeking Real Document Sheets (tucked behind front cover, fan out on hover) */}
         <div className="folder-sheets pointer-events-none absolute inset-x-2 top-3 bottom-2">
           {(previewFiles.length > 0
             ? previewFiles
             : [
                 {
                   id: `${code}-empty`,
-                  title: "ยังไม่มีเอกสาร",
+                  title: tx(locale, "ยังไม่มีเอกสาร", "No files yet"),
                   kind: "handout" as const,
                   url: "",
                 },
@@ -132,7 +286,7 @@ export const CourseFolderCard = memo(function CourseFolderCard({
               {code}
             </span>
             <span className="rounded-full bg-white/22 px-1.5 py-0.5 text-[9.5px] font-bold text-white tabular-nums">
-              {count} ไฟล์
+              {count} {tx(locale, "ไฟล์", "files")}
             </span>
           </div>
           <div className="truncate text-[10.5px] font-semibold text-white/95 drop-shadow-xs">
@@ -145,12 +299,16 @@ export const CourseFolderCard = memo(function CourseFolderCard({
       <div className="mt-2.5 w-full text-center">
         <div className="truncate text-xs font-semibold">{name}</div>
         <div
-          className="mt-0.5 text-[10.5px]"
+          className="mt-0.5 truncate text-[10.5px]"
           style={{ color: selected ? "var(--accent)" : "var(--text-tertiary)" }}
         >
-          {selected ? "กำลังเปิดดูเอกสาร" : `${code} · ${count} เอกสาร`}
+          {groupName
+            ? `${groupName} · ${count} ${tx(locale, "ไฟล์", "files")}`
+            : term
+              ? `${term} · ${count} ${tx(locale, "ไฟล์", "files")}`
+              : `${code} · ${count} ${tx(locale, "ไฟล์", "files")}`}
         </div>
       </div>
-    </button>
+    </div>
   );
 });

@@ -17,6 +17,7 @@ import {
   RiLogoutBoxRLine,
   RiMoonLine,
   RiRobot2Line,
+  RiSearchLine,
   RiSettings4Line,
   RiSunLine,
   RiUserLine,
@@ -45,6 +46,7 @@ import {
 } from "@/components/base/dropdown/dropdown";
 import { toast, Toaster } from "@/components/base/toast/toast";
 import { BloomActionMenu } from "@/components/BloomActionMenu";
+import type { CourseJumpTarget } from "@/components/CoursesTab";
 import { NotificationBadge } from "@/components/NotificationBadge";
 import { OverviewTab } from "@/components/OverviewTab";
 import { useMobilePush } from "@/components/PushToggleButton";
@@ -82,6 +84,10 @@ const importStudySettingsModal = () =>
   import("@/components/StudySettingsModal").then((m) => ({
     default: m.StudySettingsModal,
   }));
+const importGlobalQuickSearchModal = () =>
+  import("@/components/GlobalQuickSearchModal").then((m) => ({
+    default: m.GlobalQuickSearchModal,
+  }));
 
 const LoginScreen = lazy(importLoginScreen);
 const TasksTab = lazy(importTasksTab);
@@ -92,6 +98,7 @@ const MessageReaderModal = lazy(importMessageReaderModal);
 const QuickAddModal = lazy(importQuickAddModal);
 const AgentStudioModal = lazy(importAgentStudioModal);
 const StudySettingsModal = lazy(importStudySettingsModal);
+const GlobalQuickSearchModal = lazy(importGlobalQuickSearchModal);
 
 function preloadTab(tab: DashboardTab): void {
   if (tab === "tasks") void importTasksTab();
@@ -251,6 +258,10 @@ export function App() {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
   const [quickSettingsMounted, setQuickSettingsMounted] = useState(false);
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [quickSearchMounted, setQuickSearchMounted] = useState(false);
+  const [courseJumpTarget, setCourseJumpTarget] =
+    useState<CourseJumpTarget | null>(null);
   const userPrefs = useUserPreferences();
 
   // Floating GlassTabBar Traveling Lens refs
@@ -314,6 +325,25 @@ export function App() {
     setQuickSettingsMounted(true);
     setQuickSettingsOpen(true);
   }, []);
+
+  const openQuickSearch = useCallback(() => {
+    setQuickSearchMounted(true);
+    setQuickSearchOpen(true);
+  }, []);
+
+  // Global Cmd/Ctrl+K shortcut for Spotlight search across active + archived folders & files
+  useEffect(() => {
+    if (!authenticated) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setQuickSearchMounted(true);
+        setQuickSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authenticated]);
 
   const mobilePush = useMobilePush(authenticated, showToast);
 
@@ -959,6 +989,15 @@ export function App() {
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={openQuickSearch}
+                  className="mac-btn-glass p-2"
+                  aria-label={tx(locale, "ค้นหาเร็ว (⌘K)", "Quick Search (⌘K)")}
+                  title={tx(locale, "ค้นหาเร็ว (⌘K)", "Quick Search (⌘K)")}
+                >
+                  <RiSearchLine className="h-3.5 w-3.5" />
+                </button>
                 <TopBarControls
                   isDark={isDark}
                   onToggleTheme={toggleTheme}
@@ -1571,6 +1610,31 @@ export function App() {
                   </p>
                 </div>
                 <div className="desktop-page-actions flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={openQuickSearch}
+                    className="mac-btn-glass flex h-9 cursor-pointer items-center gap-2 px-3 text-[12px] font-medium"
+                    style={{ color: "var(--text-secondary)" }}
+                    title={tx(
+                      locale,
+                      "ค้นหาโฟลเดอร์ ไฟล์ หรือประวัติทั้งหมด (⌘K / Ctrl+K)",
+                      "Quick Search all folders, files & archive (⌘K / Ctrl+K)",
+                    )}
+                  >
+                    <RiSearchLine className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">
+                      {tx(locale, "ค้นหาทั้งหมด", "Quick Search")}
+                    </span>
+                    <kbd
+                      className="rounded px-1.5 py-0.5 font-mono text-[10px]"
+                      style={{
+                        background: "var(--bg-inset)",
+                        color: "var(--text-tertiary)",
+                      }}
+                    >
+                      ⌘K
+                    </kbd>
+                  </button>
                   <TopBarControls
                     isDark={isDark}
                     onToggleTheme={toggleTheme}
@@ -1626,6 +1690,8 @@ export function App() {
                 >
                   <CoursesTab
                     data={coursesData}
+                    jumpTarget={courseJumpTarget}
+                    onOpenQuickSearch={openQuickSearch}
                     onFilterTasksByCourse={handleFilterTasksByCourse}
                     onRefresh={loadAll}
                     onToast={showToast}
@@ -1807,6 +1873,48 @@ export function App() {
                   await Promise.all([loadWorkspace(), loadAll({ silent: true })]);
                 }}
                 onToast={showToast}
+              />
+            </Suspense>
+          ) : null}
+
+          {/* Global Quick Search Command Palette (⌘K / Ctrl+K across active + archived folders & files) */}
+          {quickSearchMounted ? (
+            <Suspense fallback={null}>
+              <GlobalQuickSearchModal
+                open={quickSearchOpen}
+                onClose={() => setQuickSearchOpen(false)}
+                courses={coursesData?.courses ?? overview?.courses ?? []}
+                resources={coursesData?.resources ?? []}
+                tasks={tasksData?.tasks ?? overview?.all_tasks ?? []}
+                projects={coursesData?.projects ?? overview?.projects ?? []}
+                onOpenFolder={(code) => {
+                  switchTab("courses");
+                  setCourseJumpTarget({
+                    courseCode: code,
+                    seq: Date.now(),
+                  });
+                }}
+                onOpenFile={(res) => {
+                  if (res.course_code) {
+                    switchTab("courses");
+                    setCourseJumpTarget({
+                      courseCode: res.course_code,
+                      resourceId: res.id,
+                      openA4: true,
+                      seq: Date.now(),
+                    });
+                  } else if (res.url && /^https?:\/\//i.test(res.url)) {
+                    window.open(res.url, "_blank", "noopener,noreferrer");
+                  }
+                }}
+                onOpenTask={(task) => {
+                  switchTab("tasks");
+                  openEditTask(task);
+                }}
+                onOpenProjects={() => {
+                  switchTab("courses");
+                  setCourseJumpTarget(null);
+                }}
               />
             </Suspense>
           ) : null}

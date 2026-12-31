@@ -124,6 +124,26 @@ export const studyApi = {
 
   upsertCourse: (payload: Record<string, unknown>) =>
     apiPost("/api/courses", payload),
+  patchCourseMeta: (
+    code: string,
+    patch: {
+      name?: string;
+      term?: string;
+      space_kind?: "course" | "work" | "project" | "personal";
+      group_name?: string | null;
+      pinned?: boolean;
+      archived?: boolean;
+    },
+  ) =>
+    apiPatch<{ course: Record<string, unknown> }>(
+      `/api/courses/${encodeURIComponent(code)}`,
+      patch,
+    ),
+  archiveCoursesByTerm: (term: string, archived: boolean) =>
+    apiPost<{ term: string; archived: boolean; updated_count: number }>(
+      "/api/courses/archive-term",
+      { term, archived },
+    ),
   deleteCourse: (code: string) =>
     apiPost(`/api/courses/${encodeURIComponent(code)}/delete`, {}),
 

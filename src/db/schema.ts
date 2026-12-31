@@ -33,6 +33,9 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_PRIORITIES = ["low", "medium", "high", "critical"] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
+export const SPACE_KINDS = ["course", "work", "project", "personal"] as const;
+export type SpaceKind = (typeof SPACE_KINDS)[number];
+
 export const PROJECT_STATUSES = ["active", "paused", "done"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
@@ -142,6 +145,12 @@ export const courses = sqliteTable(
     owner_id: text("owner_id").notNull().default("owner"),
     name: text("name").notNull(),
     term: text("term").notNull(),
+    space_kind: text("space_kind", { enum: SPACE_KINDS })
+      .notNull()
+      .default("course"),
+    group_name: text("group_name"),
+    pinned: integer("pinned").notNull().default(0),
+    archived: integer("archived").notNull().default(0),
     instructor: text("instructor"),
     instructor_email: text("instructor_email"),
     room: text("room"),
@@ -151,7 +160,15 @@ export const courses = sqliteTable(
     mine_book_path: text("mine_book_path"),
     updated_at: text("updated_at").notNull(),
   },
-  (table) => [index("idx_courses_owner").on(table.owner_id)],
+  (table) => [
+    index("idx_courses_owner").on(table.owner_id),
+    index("idx_courses_owner_archive").on(
+      table.owner_id,
+      table.archived,
+      table.pinned,
+      table.code,
+    ),
+  ],
 );
 
 export const projects = sqliteTable(

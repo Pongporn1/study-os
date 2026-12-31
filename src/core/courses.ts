@@ -1,4 +1,4 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 import type { StudyOsDb } from "../db/client.js";
 import {
   courses,
@@ -28,10 +28,12 @@ import {
   todayBangkokDate,
 } from "./time.js";
 import {
+  archiveTermInputSchema,
   deleteCourseInputSchema,
   getCourseOverviewInputSchema,
   listCoursesInputSchema,
   NotFoundError,
+  patchCourseMetaInputSchema,
   upsertCourseInputSchema,
 } from "./validators.js";
 import type { CoreOptions } from "./agenda.js";
@@ -219,17 +221,21 @@ export async function listCourses(
 ): Promise<ListCoursesResult> {
   const input = listCoursesInputSchema.parse(rawInput ?? {});
   const ownerId = resolveOwnerId(options.ownerId);
-  const courseRows = input.term
-    ? await db
-        .select()
-        .from(courses)
-        .where(and(eq(courses.owner_id, ownerId), eq(courses.term, input.term)))
-        .orderBy(asc(courses.code))
-    : await db
-        .select()
-        .from(courses)
-        .where(eq(courses.owner_id, ownerId))
-        .orderBy(asc(courses.code));
+  const conditions = [eq(courses.owner_id, ownerId)];
+  if (input.term) {
+    conditions.push(eq(courses.term, input.term));
+  }
+  if (input.space_kind) {
+    conditions.push(eq(courses.space_kind, input.space_kind));
+  }
+  if (input.include_archived === false) {
+    conditions.push(eq(courses.archived, 0));
+  }
+  const courseRows = await db
+    .select()
+    .from(courses)
+    .where(and(...conditions))
+    .orderBy(asc(courses.archived), desc(courses.pinned), asc(courses.code));
 
   const sessionRows = await db
     .select({ course_code: sessions.course_code })
@@ -290,6 +296,10 @@ export async function upsertCourse(
       owner_id: ownerId,
       name: input.name,
       term: input.term,
+      space_kind: input.space_kind ?? "course",
+      group_name: input.group_name ?? null,
+      pinned: input.pinned ? 1 : 0,
+      archived: input.archived ? 1 : 0,
       instructor: input.instructor ?? null,
       instructor_email: input.instructor_email ?? null,
       room: input.room ?? null,
@@ -308,6 +318,18 @@ export async function upsertCourse(
     owner_id: ownerId,
     name: input.name,
     term: input.term,
+    space_kind:
+      input.space_kind !== undefined ? input.space_kind : existing.space_kind,
+    group_name:
+      input.group_name !== undefined ? input.group_name : existing.group_name,
+    pinned:
+      input.pinned !== undefined ? (input.pinned ? 1 : 0) : existing.pinned,
+    archived:
+      input.archived !== undefined
+        ? input.archived
+          ? 1
+          : 0
+        : existing.archived,
     instructor:
       input.instructor !== undefined ? input.instructor : existing.instructor,
     instructor_email:
@@ -334,6 +356,10 @@ export async function upsertCourse(
     .set({
       name: updatedRow.name,
       term: updatedRow.term,
+      space_kind: updatedRow.space_kind,
+      group_name: updatedRow.group_name,
+      pinned: updatedRow.pinned,
+      archived: updatedRow.archived,
       instructor: updatedRow.instructor,
       instructor_email: updatedRow.instructor_email,
       room: updatedRow.room,
@@ -346,6 +372,102 @@ export async function upsertCourse(
     .where(and(eq(courses.owner_id, ownerId), eq(courses.code, existing.code)));
 
   return { action: "updated", course: externalizeCourse(updatedRow, ownerId) };
+}
+
+export async function patchCourseMeta(
+  db: StudyOsDb,
+  code: string,
+  rawInput: unknown,
+  options: CoreOptions = {},
+): Promise<{ course: CourseRow }> {
+  const input = patchCourseMetaInputSchema.parse(rawInput ?? {});
+  const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
+  const internalCode = toInternalCourseCode(code, ownerId);
+  const timestamp = formatBangkokIso(now);
+
+  const [existing] = await db
+    .select()
+    .from(courses)
+    .where(and(eq(courses.owner_id, ownerId), eq(courses.code, internalCode)))
+    .limit(1);
+
+  if (!existing) {
+    throw new NotFoundError(`Course "${code}" not found`);
+  }
+
+  const nextArchived =
+    input.archived !== undefined ? (input.archived ? 1 : 0) : existing.archived;
+  // Auto-unpin when moving to archive so pinned list stays clean
+  const nextPinned =
+    input.pinned !== undefined
+      ? input.pinned
+        ? 1
+        : 0
+      : nextArchived === 1
+        ? 0
+        : existing.pinned;
+
+  const updatedRow: CourseRow = {
+    ...existing,
+    name: input.name !== undefined ? input.name : existing.name,
+    term: input.term !== undefined ? input.term : existing.term,
+    space_kind:
+      input.space_kind !== undefined ? input.space_kind : existing.space_kind,
+    group_name:
+      input.group_name !== undefined ? input.group_name : existing.group_name,
+    pinned: nextPinned,
+    archived: nextArchived,
+    updated_at: timestamp,
+  };
+
+  await db
+    .update(courses)
+    .set({
+      name: updatedRow.name,
+      term: updatedRow.term,
+      space_kind: updatedRow.space_kind,
+      group_name: updatedRow.group_name,
+      pinned: updatedRow.pinned,
+      archived: updatedRow.archived,
+      updated_at: updatedRow.updated_at,
+    })
+    .where(and(eq(courses.owner_id, ownerId), eq(courses.code, existing.code)));
+
+  return { course: externalizeCourse(updatedRow, ownerId) };
+}
+
+export async function archiveCoursesByTerm(
+  db: StudyOsDb,
+  rawInput: unknown,
+  options: CoreOptions = {},
+): Promise<{ term: string; archived: boolean; updated_count: number }> {
+  const input = archiveTermInputSchema.parse(rawInput ?? {});
+  const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
+  const timestamp = formatBangkokIso(now);
+
+  const targets = await db
+    .select({ code: courses.code })
+    .from(courses)
+    .where(and(eq(courses.owner_id, ownerId), eq(courses.term, input.term)));
+
+  if (targets.length > 0) {
+    await db
+      .update(courses)
+      .set({
+        archived: input.archived ? 1 : 0,
+        ...(input.archived ? { pinned: 0 } : {}),
+        updated_at: timestamp,
+      })
+      .where(and(eq(courses.owner_id, ownerId), eq(courses.term, input.term)));
+  }
+
+  return {
+    term: input.term,
+    archived: input.archived,
+    updated_count: targets.length,
+  };
 }
 
 export interface DeleteCourseResult {
