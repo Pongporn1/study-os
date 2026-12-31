@@ -65,6 +65,12 @@ export default defineConfig({
           if (id.includes("bot-avatars")) {
             return "vendor-bot-avatars";
           }
+          if (id.includes("pdfjs-dist")) {
+            return "vendor-pdfjs";
+          }
+          if (id.includes("mammoth")) {
+            return "vendor-mammoth";
+          }
           return undefined;
         },
       },

@@ -214,6 +214,7 @@ export interface ResourcePreviewResponse {
     | "video"
     | "image"
     | "pdf"
+    | "docx"
     | "embed"
     | "folder"
     | "external";

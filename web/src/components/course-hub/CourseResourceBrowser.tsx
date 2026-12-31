@@ -35,7 +35,10 @@ import {
   parseTags,
   resolveCategory,
 } from "@/components/course-hub/resource-meta";
-import { ResourceContentPreview } from "@/components/course-hub/ResourceContentPreview";
+import {
+  isA4DocumentResource,
+  ResourceContentPreview,
+} from "@/components/course-hub/ResourceContentPreview";
 import {
   FileTree,
   FileTreeFile,
@@ -184,6 +187,15 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
   // FileTree controlled state
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  // Explicit user click on a PDF/Word document pops open the A4 Paper Popup Modal
+  const [a4PopupSignal, setA4PopupSignal] = useState<{
+    resourceId: string;
+    seq: number;
+  } | null>(null);
+  // Quick A4 / preview popup when clicking documents in List or Grid view
+  const [listModalResource, setListModalResource] = useState<ResourceRow | null>(
+    null,
+  );
 
   const geminiCount = useMemo(
     () => resources.filter((r) => r.organized_by === "gemini_mcp").length,
@@ -342,10 +354,41 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
     }
   };
 
+  const handleUserSelectNode = (nodeId: string) => {
+    setSelectedNodeId(nodeId);
+    if (nodeId.startsWith("file:")) {
+      const item = resourceById.get(nodeId.slice(5));
+      if (item && isA4DocumentResource(item)) {
+        setA4PopupSignal((prev) => ({
+          resourceId: item.id,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+    }
+  };
+
+  const handleSelectResourceFromPreview = (resourceId: string) => {
+    setSelectedNodeId(`file:${resourceId}`);
+    const item = resourceById.get(resourceId);
+    if (item && isA4DocumentResource(item)) {
+      setA4PopupSignal((prev) => ({
+        resourceId: item.id,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    }
+  };
+
   const handleActivateFile = (nodeId: string) => {
     const rid = nodeId.startsWith("file:") ? nodeId.slice(5) : nodeId;
     const item = resourceById.get(rid);
     if (!item) return;
+    if (isA4DocumentResource(item)) {
+      setA4PopupSignal((prev) => ({
+        resourceId: item.id,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      return;
+    }
     if (isSafeExternalUrl(item.url)) {
       window.open(item.url, "_blank", "noopener,noreferrer");
     } else {
@@ -528,7 +571,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
             <div className="no-scrollbar max-h-[min(620px,calc(100dvh-280px))] min-h-[340px] overflow-y-auto p-2">
               <FileTree
                 value={selectedNodeId}
-                onValueChange={setSelectedNodeId}
+                onValueChange={handleUserSelectNode}
                 expandedIds={expandedIds}
                 onExpandedChange={setExpandedIds}
                 ariaLabel="โครงสร้างเอกสารรายวิชา"
@@ -604,7 +647,12 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 resource={selectedFile}
                 allResources={resources}
                 readOnly={readOnly}
-                onSelectResource={(id) => setSelectedNodeId(`file:${id}`)}
+                openModalSeq={
+                  a4PopupSignal?.resourceId === selectedFile.id
+                    ? a4PopupSignal.seq
+                    : 0
+                }
+                onSelectResource={handleSelectResourceFromPreview}
                 onDeleteResource={onDeleteResource}
                 onToast={onToast}
               />
@@ -639,7 +687,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => setSelectedNodeId(`file:${item.id}`)}
+                            onClick={() => handleSelectResourceFromPreview(item.id)}
                             className="inline-flex max-w-[200px] cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--bg-card-hover)]"
                             style={{
                               background:
@@ -661,9 +709,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                           resource={primaryDoc}
                           allResources={resources}
                           readOnly={readOnly}
-                          onSelectResource={(id) =>
-                            setSelectedNodeId(`file:${id}`)
-                          }
+                          onSelectResource={handleSelectResourceFromPreview}
                           onDeleteResource={onDeleteResource}
                           onToast={onToast}
                         />
@@ -725,7 +771,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                             <button
                               type="button"
                               onClick={() =>
-                                setSelectedNodeId(`file:${item.id}`)
+                                handleSelectResourceFromPreview(item.id)
                               }
                               className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
                             >
@@ -892,7 +938,20 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                             </span>
 
                             <div className="min-w-0 flex-1">
-                              {safeUrl ? (
+                              {isA4DocumentResource(r) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setListModalResource(r)}
+                                  className="block max-w-full cursor-pointer truncate text-left text-[13px] font-semibold hover:underline"
+                                  title={tx(
+                                    locale,
+                                    `เปิดอ่าน ${r.title} แบบกระดาษ A4`,
+                                    `Preview ${r.title} in A4 paper modal`,
+                                  )}
+                                >
+                                  {r.title}
+                                </button>
+                              ) : safeUrl ? (
                                 <a
                                   href={r.url}
                                   target="_blank"
@@ -1010,7 +1069,20 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                                 {badge.ext}
                               </span>
                               <div className="min-w-0 flex-1">
-                                {safeUrl ? (
+                                {isA4DocumentResource(r) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setListModalResource(r)}
+                                    className="block max-w-full cursor-pointer truncate text-left text-[13px] font-semibold hover:underline"
+                                    title={tx(
+                                      locale,
+                                      `เปิดอ่าน ${r.title} แบบกระดาษ A4`,
+                                      `Preview ${r.title} in A4 paper modal`,
+                                    )}
+                                  >
+                                    {r.title}
+                                  </button>
+                                ) : safeUrl ? (
                                   <a
                                     href={r.url}
                                     target="_blank"
@@ -1101,6 +1173,18 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
           })}
         </div>
       )}
+      {listModalResource ? (
+        <ResourceContentPreview
+          resource={listModalResource}
+          allResources={resources}
+          readOnly={readOnly}
+          modalOnly
+          openModalSeq={1}
+          onModalClose={() => setListModalResource(null)}
+          onDeleteResource={onDeleteResource}
+          onToast={onToast}
+        />
+      ) : null}
     </div>
   );
 });

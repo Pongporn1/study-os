@@ -117,6 +117,15 @@ describe("StudyOS — Gemini MCP Course Google Drive Organizer", () => {
             mime_type: "application/pdf",
           },
           {
+            id: "docx-hw-1",
+            drive_file_id: "1docxTestFileId1234567890",
+            title: "homework1.docx",
+            url: "https://drive.google.com/file/d/1docxTestFileId1234567890/view",
+            category: "homework",
+            mime_type:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          },
+          {
             id: "vid-ep-1",
             drive_file_id: null,
             title: "วิดีโอ 01.mp4",
@@ -206,6 +215,33 @@ describe("StudyOS — Gemini MCP Course Google Drive Organizer", () => {
       embed_url:
         "https://drive.google.com/file/d/1gqHyG1IGkV2U5jwJZRkCu34S2kQtrDrN/preview",
     });
+
+    const docxRes = await worker.fetch(
+      new Request("https://study-os.workers.dev/api/resources/docx-hw-1/preview", {
+        headers: ownerHeaders,
+      }),
+      env,
+    );
+    expect(docxRes.status).toBe(200);
+    expect(await docxRes.json()).toMatchObject({
+      mode: "docx",
+      media_url: "/api/resources/docx-hw-1/media",
+      embed_url:
+        "https://drive.google.com/file/d/1docxTestFileId1234567890/preview",
+    });
+
+    const downloadRes = await worker.fetch(
+      new Request(
+        "https://study-os.workers.dev/api/resources/pdf-sheet-1/media?download=1",
+        { headers: ownerHeaders },
+      ),
+      env,
+    );
+    expect(downloadRes.status).toBe(200);
+    expect(downloadRes.headers.get("content-disposition")).toContain("attachment");
+    expect(downloadRes.headers.get("content-disposition")).toContain(
+      "chapter1.pdf",
+    );
 
     const vidPreviewRes = await worker.fetch(
       new Request("https://study-os.workers.dev/api/resources/vid-ep-1/preview", {

@@ -816,11 +816,15 @@ export async function handleWebRequest(
             ? "video/webm"
             : lowerTitle.endsWith(".pdf")
               ? "application/pdf"
-              : lowerTitle.endsWith(".png")
-                ? "image/png"
-                : lowerTitle.endsWith(".jpg") || lowerTitle.endsWith(".jpeg")
-                  ? "image/jpeg"
-                  : resRow.mime_type || "application/octet-stream";
+              : lowerTitle.endsWith(".docx")
+                ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                : lowerTitle.endsWith(".doc")
+                  ? "application/msword"
+                  : lowerTitle.endsWith(".png")
+                    ? "image/png"
+                    : lowerTitle.endsWith(".jpg") || lowerTitle.endsWith(".jpeg")
+                      ? "image/jpeg"
+                      : resRow.mime_type || "application/octet-stream";
 
         const upstreamType = upstream.headers.get("content-type");
         const contentType =
@@ -828,9 +832,18 @@ export async function handleWebRequest(
             ? upstreamType
             : resRow.mime_type || fallbackType;
 
+        const wantsDownload = url.searchParams.get("download") === "1";
+        const safeRawName = resRow.title
+          .replace(/[\r\n"\\/:*?<>|]+/g, "_")
+          .trim() || "document";
+        const asciiName = safeRawName.replace(/[^\x20-\x7e]/g, "_") || "document";
+        const contentDisposition = wantsDownload
+          ? `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeRawName)}`
+          : "inline";
+
         const outHeaders = new Headers({
           "Content-Type": contentType,
-          "Content-Disposition": "inline",
+          "Content-Disposition": contentDisposition,
           "Accept-Ranges": "bytes",
           "Cache-Control": "private, max-age=300",
           "X-Content-Type-Options": "nosniff",
@@ -1132,8 +1145,12 @@ export async function handleWebRequest(
               /\.(png|jpg|jpeg|webp|gif)$/i.test(lowerTitle);
             const isPdf =
               lowerMime === "application/pdf" || lowerTitle.endsWith(".pdf");
+            const isDocx =
+              lowerMime ===
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+              lowerTitle.endsWith(".docx");
 
-            if (hasDriveOAuth && (isVideo || isImage || isPdf)) {
+            if (hasDriveOAuth && (isVideo || isImage || isPdf || isDocx)) {
               const mediaUrl = `/api/resources/${encodeURIComponent(resRow.id)}/media`;
               return createJsonResponse(200, {
                 id: resRow.id,
@@ -1142,7 +1159,9 @@ export async function handleWebRequest(
                   ? ("video" as const)
                   : isImage
                     ? ("image" as const)
-                    : ("pdf" as const),
+                    : isPdf
+                      ? ("pdf" as const)
+                      : ("docx" as const),
                 file_id: fileId,
                 url: resRow.url,
                 media_url: mediaUrl,

@@ -16,7 +16,9 @@ import {
 } from "@remixicon/react";
 import {
   Fragment,
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -26,6 +28,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { A4DocumentModal } from "@/components/course-hub/A4DocumentModal";
 import {
   detectFileBadge,
   formatBytes,
@@ -36,10 +39,32 @@ import { formatThaiDateShort, isSafeExternalUrl } from "@/lib/format";
 import { tx, useLocale } from "@/lib/i18n";
 import type { ResourcePreviewResponse, ResourceRow } from "@/lib/types";
 
+const LazyA4PdfViewer = lazy(() => import("@/components/course-hub/A4PdfViewer"));
+const LazyA4DocxViewer = lazy(() => import("@/components/course-hub/A4DocxViewer"));
+
+export function isA4DocumentResource(r: ResourceRow): boolean {
+  const lower = r.title.toLowerCase();
+  const mime = (r.mime_type ?? "").toLowerCase();
+  return (
+    mime === "application/pdf" ||
+    lower.endsWith(".pdf") ||
+    mime ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    mime === "application/msword" ||
+    lower.endsWith(".docx") ||
+    lower.endsWith(".doc")
+  );
+}
+
 interface ResourceContentPreviewProps {
   resource: ResourceRow;
   allResources: ResourceRow[];
   readOnly?: boolean;
+  /** Incrementing signal from explicit user clicks to open the A4 popup modal immediately */
+  openModalSeq?: number;
+  /** Render only the popup modal portal (used when previewing from List / Grid views) */
+  modalOnly?: boolean;
+  onModalClose?: () => void;
   onSelectResource?: (resourceId: string) => void;
   onDeleteResource?: (id: string, title: string) => void;
   onToast: (msg: string, status?: "success" | "error" | "info") => void;
@@ -78,10 +103,17 @@ function buildPublicFallbackPreview(r: ResourceRow): ResourcePreviewResponse {
         : r.url.includes("docs.google.com/presentation/d/")
           ? `https://docs.google.com/presentation/d/${encodeURIComponent(fileId)}/preview`
           : `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
+    const lowerTitle = r.title.toLowerCase();
+    const lowerMime = (r.mime_type ?? "").toLowerCase();
+    const isPdf = lowerMime === "application/pdf" || lowerTitle.endsWith(".pdf");
+    const isDocx =
+      lowerMime ===
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      lowerTitle.endsWith(".docx");
     return {
       id: r.id,
       title: r.title,
-      mode: "embed",
+      mode: isPdf ? "pdf" : isDocx ? "docx" : "embed",
       file_id: fileId,
       url: r.url,
       embed_url: embedUrl,
@@ -659,6 +691,9 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
   resource,
   allResources,
   readOnly = false,
+  openModalSeq = 0,
+  modalOnly = false,
+  onModalClose,
   onSelectResource,
   onDeleteResource,
   onToast,
@@ -674,10 +709,23 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(modalOnly || openModalSeq > 0));
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [pdfUseDriveFallback, setPdfUseDriveFallback] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastHandledSeqRef = useRef<number>(openModalSeq);
+
+  const closeModal = useCallback(() => {
+    setExpanded(false);
+    onModalClose?.();
+  }, [onModalClose]);
+
+  useEffect(() => {
+    if (openModalSeq > 0 && openModalSeq !== lastHandledSeqRef.current) {
+      lastHandledSeqRef.current = openModalSeq;
+      setExpanded(true);
+    }
+  }, [openModalSeq]);
 
   const loadPreview = useCallback(
     async (force = false) => {
@@ -730,11 +778,11 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
   useEffect(() => {
     if (!expanded) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setExpanded(false);
+      if (e.key === "Escape") closeModal();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [expanded]);
+  }, [expanded, closeModal]);
 
   const badge = detectFileBadge(resource);
   const safeUrl = isSafeExternalUrl(resource.url);
@@ -909,46 +957,194 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
     }
 
     if (preview.mode === "pdf" && (preview.media_url || preview.embed_url)) {
+      if (!isFull && expanded) {
+        return (
+          <div
+            className={`flex ${heightClass} w-full flex-col items-center justify-center gap-2 text-xs`}
+            style={{
+              background: "rgba(15, 23, 42, 0.24)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <RiFilePdf2Line className="h-7 w-7 text-rose-400 opacity-80" />
+            <span>
+              {tx(
+                locale,
+                "กำลังเปิดอ่านในหน้าต่างกระดาษ A4…",
+                "Open in A4 paper popup modal…",
+              )}
+            </span>
+          </div>
+        );
+      }
+
+      if (preview.media_url && !pdfUseDriveFallback) {
+        return (
+          <div className={`flex ${heightClass} w-full flex-col overflow-hidden`}>
+            <Suspense
+              fallback={
+                <div
+                  className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-xs"
+                  style={{
+                    background: "rgba(15, 23, 42, 0.28)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <RiLoader4Line className="h-5 w-5 animate-spin" />
+                  <span>
+                    {tx(locale, "กำลังจัดหน้ากระดาษ A4…", "Preparing A4 paper sheets…")}
+                  </span>
+                </div>
+              }
+            >
+              <LazyA4PdfViewer
+                mediaUrl={preview.media_url}
+                title={resource.title}
+                variant="inline"
+                onOpenModal={() => setExpanded(true)}
+                onSwitchToNative={() => setPdfUseDriveFallback(true)}
+                externalUrl={safeUrl ? resource.url : null}
+              />
+            </Suspense>
+          </div>
+        );
+      }
+
       const src =
         pdfUseDriveFallback && preview.embed_url
           ? preview.embed_url
           : (preview.media_url ?? preview.embed_url!);
       return (
         <div
-          className={`flex ${heightClass} w-full flex-col overflow-hidden`}
-          style={{ background: "var(--bg-card)" }}
+          className={`relative flex ${heightClass} w-full flex-col overflow-hidden`}
+          style={{ background: "rgba(15, 23, 42, 0.26)" }}
         >
-          <iframe
-            key={src}
-            src={src}
-            title={resource.title}
-            className="min-h-0 w-full flex-1 border-0"
-            allow="autoplay; fullscreen"
-            loading="lazy"
-          />
-          {preview.media_url && preview.embed_url ? (
+          <div className="flex min-h-0 flex-1 justify-center overflow-auto p-3 pb-14">
             <div
-              className="flex items-center justify-end gap-2 border-t px-3 py-1.5 text-[11px]"
+              className="h-full w-full max-w-[540px] overflow-hidden rounded-[4px] bg-white"
               style={{
-                background: "var(--bg-inset)",
-                borderColor: "var(--border-outer)",
-                color: "var(--text-tertiary)",
+                boxShadow:
+                  "0 18px 42px -14px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(15, 23, 42, 0.08)",
               }}
             >
+              <iframe
+                key={src}
+                src={src}
+                title={resource.title}
+                className="h-full w-full border-0"
+                allow="autoplay; fullscreen"
+                loading="lazy"
+              />
+            </div>
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center gap-2 px-3">
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              className="pointer-events-auto inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-xl transition-transform duration-150 hover:scale-[1.02]"
+              style={{
+                background:
+                  "linear-gradient(135deg, rgba(15, 23, 42, 0.88), rgba(30, 41, 59, 0.9))",
+                border: "1px solid rgba(255, 255, 255, 0.22)",
+              }}
+            >
+              <RiFullscreenLine className="h-3.5 w-3.5 text-sky-400" />
+              <span>
+                {tx(locale, "เปิดอ่านแบบกระดาษ A4", "Open A4 Paper Reader")}
+              </span>
+            </button>
+            {preview.media_url ? (
               <button
                 type="button"
-                onClick={() => setPdfUseDriveFallback((p) => !p)}
-                className="cursor-pointer font-medium hover:underline"
-                style={{ color: "var(--accent)" }}
+                onClick={() => setPdfUseDriveFallback(false)}
+                className="pointer-events-auto cursor-pointer rounded-full border border-white/15 bg-slate-900/80 px-3 py-2 text-[11px] font-medium text-sky-300 backdrop-blur-md hover:bg-slate-900"
               >
-                {pdfUseDriveFallback
-                  ? tx(locale, "สลับเป็นตัวอ่าน StudyOS", "Switch to Native PDF Viewer")
-                  : tx(locale, "สลับเป็น Google Drive Viewer", "Switch to Google Drive Viewer")}
+                {tx(locale, "กลับไปโหมด A4", "Back to A4 mode")}
               </button>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
       );
+    }
+
+    if (preview.mode === "docx" && (preview.media_url || preview.embed_url)) {
+      if (!isFull && expanded) {
+        return (
+          <div
+            className={`flex ${heightClass} w-full flex-col items-center justify-center gap-2 text-xs`}
+            style={{
+              background: "rgba(15, 23, 42, 0.24)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <RiFileTextLine className="h-7 w-7 text-sky-400 opacity-80" />
+            <span>
+              {tx(
+                locale,
+                "กำลังเปิดอ่านเอกสาร Word ในหน้าต่างกระดาษ A4…",
+                "Open in A4 paper popup modal…",
+              )}
+            </span>
+          </div>
+        );
+      }
+
+      if (preview.media_url && !pdfUseDriveFallback) {
+        return (
+          <div className={`flex ${heightClass} w-full flex-col overflow-hidden`}>
+            <Suspense
+              fallback={
+                <div
+                  className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-xs"
+                  style={{
+                    background: "rgba(15, 23, 42, 0.28)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <RiLoader4Line className="h-5 w-5 animate-spin" />
+                  <span>
+                    {tx(
+                      locale,
+                      "กำลังแปลงเอกสาร Word ลงกระดาษ A4…",
+                      "Preparing Word A4 paper view…",
+                    )}
+                  </span>
+                </div>
+              }
+            >
+              <LazyA4DocxViewer
+                mediaUrl={preview.media_url}
+                title={resource.title}
+                variant="inline"
+                onOpenModal={() => setExpanded(true)}
+                onSwitchToDrive={
+                  preview.embed_url
+                    ? () => setPdfUseDriveFallback(true)
+                    : undefined
+                }
+                externalUrl={safeUrl ? resource.url : null}
+              />
+            </Suspense>
+          </div>
+        );
+      }
+      if (preview.embed_url) {
+        return (
+          <div
+            className={`relative flex ${heightClass} w-full flex-col overflow-hidden`}
+            style={{ background: "rgba(15, 23, 42, 0.26)" }}
+          >
+            <iframe
+              key={preview.embed_url}
+              src={preview.embed_url}
+              title={resource.title}
+              className="min-h-0 w-full flex-1 border-0"
+              allow="autoplay; fullscreen"
+              loading="lazy"
+            />
+          </div>
+        );
+      }
     }
 
     if (preview.mode === "embed" && preview.embed_url) {
@@ -1170,18 +1366,33 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
 
         <button
           type="button"
-          onClick={() => setExpanded((prev) => !prev)}
-          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-card)]"
-          style={{ color: "var(--text-secondary)" }}
+          onClick={() => (isFull ? closeModal() : setExpanded(true))}
+          className={`flex h-7 cursor-pointer items-center justify-center gap-1 rounded-lg transition-colors hover:bg-[var(--bg-card)] ${
+            !isFull && isA4DocumentResource(resource)
+              ? "px-2 text-[11px] font-semibold"
+              : "w-7"
+          }`}
+          style={
+            !isFull && isA4DocumentResource(resource)
+              ? {
+                  background: "var(--accent-soft)",
+                  color: "var(--accent)",
+                }
+              : { color: "var(--text-secondary)" }
+          }
           title={
             isFull
               ? tx(locale, "ย่อกลับ", "Exit fullscreen")
-              : tx(locale, "ขยายเต็มจอ", "Expand preview")
+              : isA4DocumentResource(resource)
+                ? tx(locale, "เปิดอ่านแบบกระดาษ A4", "Open A4 paper popup")
+                : tx(locale, "ขยายเต็มจอ", "Expand preview")
           }
           aria-label={
             isFull
               ? tx(locale, "ย่อกลับ", "Exit fullscreen")
-              : tx(locale, "ขยายเต็มจอ", "Expand preview")
+              : isA4DocumentResource(resource)
+                ? tx(locale, "เปิดอ่านแบบกระดาษ A4", "Open A4 paper popup")
+                : tx(locale, "ขยายเต็มจอ", "Expand preview")
           }
         >
           {isFull ? (
@@ -1189,6 +1400,11 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
           ) : (
             <RiFullscreenLine className="h-3.5 w-3.5" />
           )}
+          {!isFull && isA4DocumentResource(resource) ? (
+            <span className="hidden sm:inline">
+              {tx(locale, "อ่าน A4", "A4 Popup")}
+            </span>
+          ) : null}
         </button>
 
         {safeUrl ? (
@@ -1210,7 +1426,7 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
         {isFull ? (
           <button
             type="button"
-            onClick={() => setExpanded(false)}
+            onClick={closeModal}
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-card)]"
             style={{ color: "var(--text-secondary)" }}
             aria-label={tx(locale, "ปิด", "Close")}
@@ -1270,36 +1486,61 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
       </div>
     ) : null;
 
+  const useA4Modal =
+    isA4DocumentResource(resource) ||
+    preview?.mode === "pdf" ||
+    preview?.mode === "docx" ||
+    preview?.mode === "markdown";
+
   return (
     <>
-      <div className="flex h-full flex-col overflow-hidden rounded-2xl">
-        {renderHeaderBar(false)}
-        {renderOptionalInfoDrawer()}
-        {renderContentSurface(false)}
-      </div>
+      {!modalOnly ? (
+        <div className="flex h-full flex-col overflow-hidden rounded-2xl">
+          {renderHeaderBar(false)}
+          {renderOptionalInfoDrawer()}
+          {renderContentSurface(false)}
+        </div>
+      ) : null}
 
-      {expanded && typeof document !== "undefined"
-        ? createPortal(
+      {useA4Modal ? (
+        <A4DocumentModal
+          open={expanded}
+          onClose={closeModal}
+          resource={resource}
+          preview={preview}
+          loading={loading}
+          markdownContent={
+            preview?.mode === "markdown" && preview.content !== undefined ? (
+              <MarkdownContentView
+                resourceId={resource.id}
+                content={preview.content}
+                readOnly={readOnly}
+              />
+            ) : undefined
+          }
+        />
+      ) : expanded && typeof document !== "undefined" ? (
+        createPortal(
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-3 backdrop-blur-md sm:p-6"
+            onClick={closeModal}
+          >
             <div
-              className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-3 backdrop-blur-md sm:p-6"
-              onClick={() => setExpanded(false)}
+              className="flex w-full max-w-5xl flex-col overflow-hidden rounded-2xl shadow-2xl"
+              style={{
+                background: "var(--bg-card)",
+                border: "1px solid var(--border-outer)",
+              }}
+              onClick={(e) => e.stopPropagation()}
             >
-              <div
-                className="flex w-full max-w-5xl flex-col overflow-hidden rounded-2xl shadow-2xl"
-                style={{
-                  background: "var(--bg-card)",
-                  border: "1px solid var(--border-outer)",
-                }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                {renderHeaderBar(true)}
-                {renderOptionalInfoDrawer()}
-                {renderContentSurface(true)}
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
+              {renderHeaderBar(true)}
+              {renderOptionalInfoDrawer()}
+              {renderContentSurface(true)}
+            </div>
+          </div>,
+          document.body,
+        )
+      ) : null}
     </>
   );
 });
