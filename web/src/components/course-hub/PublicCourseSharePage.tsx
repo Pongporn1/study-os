@@ -33,6 +33,7 @@ import {
 import { CourseResourceBrowser } from "@/components/course-hub/CourseResourceBrowser";
 import { CourseSessionsTimeline } from "@/components/course-hub/CourseSessionsTimeline";
 import { CourseTasksBoard } from "@/components/course-hub/CourseTasksBoard";
+import { AgentBotAvatar } from "@/components/AgentBotAvatar";
 import { CourseFolderCard } from "@/components/CourseFolderCard";
 import { StudyOsLogo } from "@/components/StudyOsLogo";
 import { TopBarControls } from "@/components/TopBarControls";
@@ -676,27 +677,59 @@ export function PublicCourseSharePage({
               ) : null}
             </div>
 
-            {data.share.custom_note ? (
+            {/* Welcome Bot greeting the visitor (+ owner's custom note) */}
+            <div className="flex items-start gap-2 pt-0.5">
+              <div className="shrink-0 pt-1">
+                <AgentBotAvatar
+                  source="mcp"
+                  size={44}
+                  interactive
+                  seedKey={`share-welcome-${data.course.code}`}
+                />
+              </div>
               <div
-                className="rounded-xl p-3 text-[11.5px] leading-relaxed"
+                className="relative min-w-0 flex-1 rounded-2xl rounded-tl-md p-2.5 text-[11.5px] leading-relaxed"
                 style={{
                   background: "var(--accent-soft)",
                   border: "1px solid var(--border-subtle)",
                 }}
               >
                 <div
-                  className="mb-0.5 text-[10px] font-bold uppercase"
+                  className="mb-0.5 flex items-center gap-1 text-[10px] font-bold"
                   style={{ color: "var(--accent)" }}
                 >
+                  <span>โบ · StudyOS Bot</span>
+                </div>
+                <p className="font-semibold">
                   {tx(
                     locale,
-                    `โน้ตจาก ${data.owner_display_name}`,
-                    `Note from ${data.owner_display_name}`,
+                    `สวัสดีครับ 👋 ยินดีต้อนรับสู่ ${data.course.code} ${data.course.name}`,
+                    `Hi there 👋 Welcome to ${data.course.code} ${data.course.name}`,
                   )}
-                </div>
-                <p>{data.share.custom_note}</p>
+                </p>
+                <p className="mt-1" style={{ color: "var(--text-secondary)" }}>
+                  {data.share.custom_note
+                    ? data.share.custom_note
+                    : tx(
+                        locale,
+                        `${data.owner_display_name} แชร์ไฟล์ ตารางเรียน และวันสอบของวิชานี้ให้คุณ เปิดดูได้เลยโดยไม่ต้องล็อกอิน`,
+                        `${data.owner_display_name} shared this course's files, sessions and exams with you. No login needed.`,
+                      )}
+                </p>
+                {data.share.custom_note ? (
+                  <p
+                    className="mt-1 text-[10px]"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    {tx(
+                      locale,
+                      `— โน้ตจาก ${data.owner_display_name}`,
+                      `— Note from ${data.owner_display_name}`,
+                    )}
+                  </p>
+                ) : null}
               </div>
-            ) : null}
+            </div>
           </div>
         </div>
 
