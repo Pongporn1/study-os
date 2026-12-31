@@ -900,63 +900,6 @@ export function PublicCourseSharePage({
                     onSelect={() => setFolderOpened(true)}
                   />
                 </div>
-
-                {/* Helpful Course Quick Glance Card beneath the 3D Folder */}
-                <div
-                  className="mac-card flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
-                  style={{ borderLeft: `3px solid ${accent}` }}
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold">{data.course.name}</span>
-                      <span
-                        className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-                        style={{
-                          background: "var(--bg-inset)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        {tx(locale, `เทอม ${data.course.term}`, `Term ${data.course.term}`)}
-                      </span>
-                    </div>
-                    <p
-                      className="text-xs leading-relaxed"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      {tx(
-                        locale,
-                        "คลิกที่โฟลเดอร์ด้านบนเพื่อดูไฟล์เอกสาร สตรีมวิดีโอการสอน อ่าน PDF แบบกระดาษ A4 และเช็กลิสต์เตรียมสอบทั้งหมดได้ทันทีโดยไม่ต้องล็อกอิน",
-                        "Click the 3D folder above to browse files, stream lecture videos, read PDFs in A4 paper mode, and follow study checklists with no login required.",
-                      )}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {data.share.show_sessions || data.share.show_tasks ? (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("overview")}
-                        className="mac-btn-glass inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
-                      >
-                        <RiCalendarEventLine className="h-3.5 w-3.5" />
-                        <span>{tx(locale, "ดูปฏิทินวิชานี้", "View Calendar")}</span>
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => setFolderOpened(true)}
-                      className="mac-btn-primary inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
-                    >
-                      <RiFolderOpenLine className="h-3.5 w-3.5" />
-                      <span>
-                        {tx(
-                          locale,
-                          `เปิดดู ${data.resources.length} ไฟล์`,
-                          `Browse ${data.resources.length} Files`,
-                        )}
-                      </span>
-                    </button>
-                  </div>
-                </div>
               </div>
             )
           ) : null}
