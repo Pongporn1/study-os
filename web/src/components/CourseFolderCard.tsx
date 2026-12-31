@@ -118,13 +118,13 @@ export const CourseFolderCard = memo(function CourseFolderCard({
           })}
         </div>
 
-        {/* Frosted Translucent 3D Front Flap */}
+        {/* Solid Specular 3D Front Flap (always sits in front of the tucked document sheets) */}
         <div
           className="folder-front absolute inset-x-0 top-5 bottom-0 flex flex-col justify-between rounded-xl p-2.5"
           style={{
-            background: `linear-gradient(155deg, ${color}ee 0%, ${color}b8 100%)`,
-            border: "1px solid rgba(255, 255, 255, 0.34)",
-            boxShadow: `inset 0 1.5px 0 rgba(255, 255, 255, 0.48), 0 8px 20px -8px rgba(0, 0, 0, 0.45)`,
+            background: `linear-gradient(155deg, ${color}fc 0%, ${color}ea 100%)`,
+            border: "1px solid rgba(255, 255, 255, 0.36)",
+            boxShadow: `inset 0 1.5px 0 rgba(255, 255, 255, 0.5), 0 8px 20px -8px rgba(0, 0, 0, 0.45)`,
           }}
         >
           <div className="flex items-center justify-between gap-1">
