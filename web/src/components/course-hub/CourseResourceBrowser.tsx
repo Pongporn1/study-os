@@ -51,6 +51,8 @@ import type { ResourceCategory, ResourceRow } from "@/lib/types";
 interface CourseResourceBrowserProps {
   resources: ResourceRow[];
   readOnly?: boolean;
+  /** When viewing via a public share link, routes preview & media requests through share-scoped public endpoints */
+  publicShareToken?: string;
   onDeleteResource?: (id: string, title: string) => void;
   onToast: (msg: string, status?: "success" | "error" | "info") => void;
 }
@@ -170,6 +172,7 @@ function buildCategoryTreeGroups(
 export const CourseResourceBrowser = memo(function CourseResourceBrowser({
   resources,
   readOnly = false,
+  publicShareToken,
   onDeleteResource,
   onToast,
 }: CourseResourceBrowserProps) {
@@ -647,6 +650,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 resource={selectedFile}
                 allResources={resources}
                 readOnly={readOnly}
+                publicShareToken={publicShareToken}
                 openModalSeq={
                   a4PopupSignal?.resourceId === selectedFile.id
                     ? a4PopupSignal.seq
@@ -709,6 +713,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                           resource={primaryDoc}
                           allResources={resources}
                           readOnly={readOnly}
+                          publicShareToken={publicShareToken}
                           onSelectResource={handleSelectResourceFromPreview}
                           onDeleteResource={onDeleteResource}
                           onToast={onToast}
@@ -1178,6 +1183,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
           resource={listModalResource}
           allResources={resources}
           readOnly={readOnly}
+          publicShareToken={publicShareToken}
           modalOnly
           openModalSeq={1}
           onModalClose={() => setListModalResource(null)}

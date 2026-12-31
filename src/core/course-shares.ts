@@ -15,6 +15,7 @@ import {
 } from "../db/schema.js";
 import type { CoreOptions } from "./agenda.js";
 import {
+  isPrimaryOwner,
   resolveOwnerId,
   toExternalCourseCode,
   toInternalCourseCode,
@@ -424,5 +425,68 @@ export async function getPublicSharedCourse(
     resources: publicResources,
     sessions: publicSessions,
     tasks: publicTasks,
+  };
+}
+
+export interface ResolvedPublicSharedResource {
+  resource: ResourceRow;
+  ownerId: string;
+  isPrimaryOwnerShare: boolean;
+}
+
+/**
+ * Resolves a single resource strictly scoped to an active public share link
+ * with `enabled = 1` and `show_resources = 1`.
+ * Rejects resources from other courses, disabled/rotated shares, and private `mine_note` rows.
+ */
+export async function resolvePublicSharedResource(
+  db: StudyOsDb,
+  shareToken: string,
+  resourceId: string,
+): Promise<ResolvedPublicSharedResource> {
+  const cleanToken = shareToken.trim();
+  const cleanResourceId = resourceId.trim();
+  if (!cleanToken || !cleanResourceId) {
+    throw new NotFoundError("Shared resource not found");
+  }
+
+  const [share] = await db
+    .select()
+    .from(courseShares)
+    .where(
+      and(
+        eq(courseShares.share_token, cleanToken),
+        eq(courseShares.enabled, 1),
+        eq(courseShares.show_resources, 1),
+      ),
+    )
+    .limit(1);
+
+  if (!share) {
+    throw new NotFoundError("Shared course link is invalid or disabled");
+  }
+
+  const shareOwnerId = resolveOwnerId(share.owner_id);
+  const [resRow] = await db
+    .select()
+    .from(resources)
+    .where(
+      and(
+        eq(resources.owner_id, shareOwnerId),
+        eq(resources.course_code, share.course_code),
+        eq(resources.id, cleanResourceId),
+        ne(resources.kind, "mine_note"),
+      ),
+    )
+    .limit(1);
+
+  if (!resRow) {
+    throw new NotFoundError(`Shared resource "${cleanResourceId}" not found`);
+  }
+
+  return {
+    resource: resRow,
+    ownerId: shareOwnerId,
+    isPrimaryOwnerShare: isPrimaryOwner(shareOwnerId),
   };
 }

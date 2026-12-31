@@ -9,6 +9,7 @@ import {
   pushSubscriptions,
   resources,
   sessions,
+  type ResourceRow,
 } from "../db/schema.js";
 import {
   deleteSession,
@@ -31,6 +32,7 @@ import {
 import {
   getPublicSharedCourse,
   listCourseShares,
+  resolvePublicSharedResource,
   upsertCourseShare,
 } from "../core/course-shares.js";
 import { getDashboardOverview } from "../core/dashboard.js";
@@ -349,6 +351,274 @@ export interface WebRouterOptions {
  * Handles `/health`, `/login`, `/logout`, `/`, `/tasks`, `/proposals`, and `/api/*`.
  * Returns `null` if the pathname is not handled (caller returns 404).
  */
+function hasServerDriveOAuth(options: WebRouterOptions): boolean {
+  return Boolean(
+    options.driveCheckDeps?.driveClient ||
+      (options.env?.GOOGLE_CLIENT_ID?.trim() &&
+        options.env?.GOOGLE_CLIENT_SECRET?.trim() &&
+        options.env?.GOOGLE_REFRESH_TOKEN?.trim()),
+  );
+}
+
+function getServerDriveClient(options: WebRouterOptions) {
+  return (
+    options.driveCheckDeps?.driveClient ??
+    createGoogleDriveClientFromEnv(options.env, options.fetchFn)
+  );
+}
+
+async function buildResourcePreviewResponse(
+  resRow: ResourceRow,
+  params: {
+    canUseServerDrive: boolean;
+    mediaUrl: string;
+    options: WebRouterOptions;
+  },
+): Promise<Response> {
+  const { canUseServerDrive, mediaUrl, options } = params;
+  const fileId = extractDriveFileId(resRow.drive_file_id, resRow.url);
+  const lowerTitle = resRow.title.toLowerCase();
+  const lowerMime = (resRow.mime_type ?? "").toLowerCase();
+  const isFolder =
+    resRow.kind === "drive_folder" ||
+    lowerMime === "application/vnd.google-apps.folder" ||
+    resRow.url.includes("/drive/folders/");
+
+  if (isFolder && fileId) {
+    let folderItems: Array<{
+      id: string;
+      name: string;
+      mimeType: string;
+      modifiedTime: string;
+      webViewLink: string;
+      size: number | null;
+    }> = [];
+    if (canUseServerDrive) {
+      try {
+        const listed = await getServerDriveClient(options).listFolderFiles(
+          fileId,
+        );
+        folderItems = listed.map((f) => ({
+          id: f.id,
+          name: f.name,
+          mimeType: f.mimeType,
+          modifiedTime: f.modifiedTime,
+          webViewLink: f.webViewLink,
+          size: f.size ?? null,
+        }));
+      } catch {
+        // Fall back to empty live list (UI still links to Drive folder)
+      }
+    }
+    return createJsonResponse(200, {
+      id: resRow.id,
+      title: resRow.title,
+      mode: "folder" as const,
+      file_id: fileId,
+      url: resRow.url,
+      mime_type: resRow.mime_type,
+      items: folderItems,
+    });
+  }
+
+  const isMarkdown =
+    lowerTitle.endsWith(".md") ||
+    lowerTitle.endsWith(".markdown") ||
+    lowerMime === "text/markdown" ||
+    lowerMime === "text/x-markdown" ||
+    lowerMime === "application/vnd.google-apps.document";
+  const isPlainText =
+    isMarkdown ||
+    lowerMime.startsWith("text/") ||
+    lowerMime === "application/json" ||
+    /\.(txt|json|csv|log|ts|tsx|js|jsx|py|sql|yaml|yml|xml|html|css)$/i.test(
+      lowerTitle,
+    );
+
+  if (fileId && isPlainText && canUseServerDrive) {
+    try {
+      const client = getServerDriveClient(options);
+      if (client.readFileText) {
+        const data = await client.readFileText(fileId, resRow.mime_type);
+        return createJsonResponse(200, {
+          id: resRow.id,
+          title: resRow.title,
+          mode: isMarkdown ? ("markdown" as const) : ("text" as const),
+          file_id: fileId,
+          url: resRow.url,
+          mime_type: resRow.mime_type,
+          content: data.text,
+          truncated: data.truncated,
+          byte_length: data.byteLength,
+        });
+      }
+    } catch {
+      // Fall through to Google Drive iframe preview if raw media fetch fails
+    }
+  }
+
+  if (fileId) {
+    const embedUrl = resRow.url.includes("docs.google.com/document/d/")
+      ? `https://docs.google.com/document/d/${encodeURIComponent(fileId)}/preview`
+      : resRow.url.includes("docs.google.com/spreadsheets/d/")
+        ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(fileId)}/preview`
+        : resRow.url.includes("docs.google.com/presentation/d/")
+          ? `https://docs.google.com/presentation/d/${encodeURIComponent(fileId)}/preview`
+          : `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
+
+    const isVideo =
+      lowerMime.startsWith("video/") ||
+      /\.(mp4|mov|webm|m4v|mkv)$/i.test(lowerTitle);
+    const isImage =
+      lowerMime.startsWith("image/") ||
+      /\.(png|jpg|jpeg|webp|gif)$/i.test(lowerTitle);
+    const isPdf =
+      lowerMime === "application/pdf" || lowerTitle.endsWith(".pdf");
+    const isDocx =
+      lowerMime ===
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      lowerTitle.endsWith(".docx");
+
+    if (canUseServerDrive && (isVideo || isImage || isPdf || isDocx)) {
+      return createJsonResponse(200, {
+        id: resRow.id,
+        title: resRow.title,
+        mode: isVideo
+          ? ("video" as const)
+          : isImage
+            ? ("image" as const)
+            : isPdf
+              ? ("pdf" as const)
+              : ("docx" as const),
+        file_id: fileId,
+        url: resRow.url,
+        media_url: mediaUrl,
+        embed_url: embedUrl,
+        mime_type: resRow.mime_type,
+      });
+    }
+
+    return createJsonResponse(200, {
+      id: resRow.id,
+      title: resRow.title,
+      mode: isPdf
+        ? ("pdf" as const)
+        : isDocx
+          ? ("docx" as const)
+          : ("embed" as const),
+      file_id: fileId,
+      url: resRow.url,
+      embed_url: embedUrl,
+      mime_type: resRow.mime_type,
+    });
+  }
+
+  return createJsonResponse(200, {
+    id: resRow.id,
+    title: resRow.title,
+    mode: "external" as const,
+    file_id: null,
+    url: resRow.url,
+    mime_type: resRow.mime_type,
+    summary: resRow.summary,
+  });
+}
+
+async function streamResourceMediaResponse(
+  request: Request,
+  url: URL,
+  resRow: ResourceRow,
+  options: WebRouterOptions,
+): Promise<Response> {
+  const fileId = extractDriveFileId(resRow.drive_file_id, resRow.url);
+  if (!fileId) {
+    return createJsonResponse(400, {
+      error: "NOT_A_DRIVE_FILE",
+      message: "Resource does not reference a Google Drive file",
+    });
+  }
+
+  const client = getServerDriveClient(options);
+  if (!client.streamFileMedia) {
+    return createJsonResponse(501, {
+      error: "NOT_IMPLEMENTED",
+      message: "Drive media streaming is unavailable",
+    });
+  }
+
+  const upstream = await client.streamFileMedia(
+    fileId,
+    request.headers.get("range"),
+  );
+
+  if (!upstream.ok && upstream.status !== 206) {
+    return createJsonResponse(upstream.status === 404 ? 404 : 502, {
+      error: "UPSTREAM_DRIVE_ERROR",
+      message: `Google Drive returned HTTP ${upstream.status}`,
+    });
+  }
+
+  const lowerTitle = resRow.title.toLowerCase();
+  const fallbackType = lowerTitle.endsWith(".mp4")
+    ? "video/mp4"
+    : lowerTitle.endsWith(".webm")
+      ? "video/webm"
+      : lowerTitle.endsWith(".pdf")
+        ? "application/pdf"
+        : lowerTitle.endsWith(".docx")
+          ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          : lowerTitle.endsWith(".doc")
+            ? "application/msword"
+            : lowerTitle.endsWith(".png")
+              ? "image/png"
+              : lowerTitle.endsWith(".jpg") || lowerTitle.endsWith(".jpeg")
+                ? "image/jpeg"
+                : resRow.mime_type || "application/octet-stream";
+
+  const upstreamType = upstream.headers.get("content-type");
+  const contentType =
+    upstreamType && upstreamType !== "application/octet-stream"
+      ? upstreamType
+      : resRow.mime_type || fallbackType;
+
+  const wantsDownload = url.searchParams.get("download") === "1";
+  const safeRawName =
+    resRow.title.replace(/[\r\n"\\/:*?<>|]+/g, "_").trim() || "document";
+  const asciiName = safeRawName.replace(/[^\x20-\x7e]/g, "_") || "document";
+  const contentDisposition = wantsDownload
+    ? `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeRawName)}`
+    : "inline";
+
+  const outHeaders = new Headers({
+    "Content-Type": contentType,
+    "Content-Disposition": contentDisposition,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, max-age=300",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": "frame-ancestors 'self'",
+    "Referrer-Policy": "same-origin",
+  });
+
+  for (const h of ["content-length", "content-range", "etag"]) {
+    const val = upstream.headers.get(h);
+    if (val) outHeaders.set(h, val);
+  }
+
+  if (request.method.toUpperCase() === "HEAD") {
+    void upstream.body?.cancel();
+    return new Response(null, {
+      status: upstream.status,
+      headers: outHeaders,
+    });
+  }
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: outHeaders,
+  });
+}
+
 export async function handleWebRequest(
   request: Request,
   options: WebRouterOptions,
@@ -668,6 +938,78 @@ export async function handleWebRequest(
       }
     }
 
+    // Public share-scoped resource preview (no login required; strictly scoped to enabled share + course + non-private resource)
+    const publicResourcePreviewMatch =
+      /^\/api\/public\/courses\/([^/]+)\/resources\/([^/]+)\/preview$/.exec(
+        pathname,
+      );
+    if (
+      publicResourcePreviewMatch &&
+      publicResourcePreviewMatch[1] &&
+      publicResourcePreviewMatch[2]
+    ) {
+      if (method !== "GET") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      try {
+        const shareToken = decodeURIComponent(publicResourcePreviewMatch[1]);
+        const resourceId = decodeURIComponent(publicResourcePreviewMatch[2]);
+        const resolved = await resolvePublicSharedResource(
+          options.db,
+          shareToken,
+          resourceId,
+        );
+        const canUseServerDrive =
+          resolved.isPrimaryOwnerShare && hasServerDriveOAuth(options);
+        const mediaUrl = `/api/public/courses/${encodeURIComponent(shareToken)}/resources/${encodeURIComponent(resolved.resource.id)}/media`;
+        return await buildResourcePreviewResponse(resolved.resource, {
+          canUseServerDrive,
+          mediaUrl,
+          options,
+        });
+      } catch (error) {
+        return createApiErrorResponse(error);
+      }
+    }
+
+    // Public share-scoped Range media streaming proxy (videos, PDFs, Word .docx, images in shared course)
+    const publicResourceMediaMatch =
+      /^\/api\/public\/courses\/([^/]+)\/resources\/([^/]+)\/media$/.exec(
+        pathname,
+      );
+    if (
+      publicResourceMediaMatch &&
+      publicResourceMediaMatch[1] &&
+      publicResourceMediaMatch[2]
+    ) {
+      if (method !== "GET" && method !== "HEAD") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      try {
+        const shareToken = decodeURIComponent(publicResourceMediaMatch[1]);
+        const resourceId = decodeURIComponent(publicResourceMediaMatch[2]);
+        const resolved = await resolvePublicSharedResource(
+          options.db,
+          shareToken,
+          resourceId,
+        );
+        if (!resolved.isPrimaryOwnerShare || !hasServerDriveOAuth(options)) {
+          return createJsonResponse(403, {
+            error: "FORBIDDEN",
+            message: "Direct media streaming is not available for this shared course",
+          });
+        }
+        return await streamResourceMediaResponse(
+          request,
+          url,
+          resolved.resource,
+          options,
+        );
+      } catch (error) {
+        return createApiErrorResponse(error);
+      }
+    }
+
     if (pathname === "/api/auth/login") {
       if (method !== "POST") {
         return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
@@ -776,99 +1118,7 @@ export async function handleWebRequest(
           throw new NotFoundError(`Resource "${resourceId}" not found`);
         }
 
-        const fileId = extractDriveFileId(resRow.drive_file_id, resRow.url);
-        if (!fileId) {
-          return createJsonResponse(400, {
-            error: "NOT_A_DRIVE_FILE",
-            message: "Resource does not reference a Google Drive file",
-          });
-        }
-
-        const client =
-          options.driveCheckDeps?.driveClient ??
-          createGoogleDriveClientFromEnv(options.env, options.fetchFn);
-        if (!client.streamFileMedia) {
-          return createJsonResponse(501, {
-            error: "NOT_IMPLEMENTED",
-            message: "Drive media streaming is unavailable",
-          });
-        }
-
-        const upstream = await client.streamFileMedia(
-          fileId,
-          request.headers.get("range"),
-        );
-
-        if (!upstream.ok && upstream.status !== 206) {
-          return createJsonResponse(
-            upstream.status === 404 ? 404 : 502,
-            {
-              error: "UPSTREAM_DRIVE_ERROR",
-              message: `Google Drive returned HTTP ${upstream.status}`,
-            },
-          );
-        }
-
-        const lowerTitle = resRow.title.toLowerCase();
-        const fallbackType = lowerTitle.endsWith(".mp4")
-          ? "video/mp4"
-          : lowerTitle.endsWith(".webm")
-            ? "video/webm"
-            : lowerTitle.endsWith(".pdf")
-              ? "application/pdf"
-              : lowerTitle.endsWith(".docx")
-                ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                : lowerTitle.endsWith(".doc")
-                  ? "application/msword"
-                  : lowerTitle.endsWith(".png")
-                    ? "image/png"
-                    : lowerTitle.endsWith(".jpg") || lowerTitle.endsWith(".jpeg")
-                      ? "image/jpeg"
-                      : resRow.mime_type || "application/octet-stream";
-
-        const upstreamType = upstream.headers.get("content-type");
-        const contentType =
-          upstreamType && upstreamType !== "application/octet-stream"
-            ? upstreamType
-            : resRow.mime_type || fallbackType;
-
-        const wantsDownload = url.searchParams.get("download") === "1";
-        const safeRawName = resRow.title
-          .replace(/[\r\n"\\/:*?<>|]+/g, "_")
-          .trim() || "document";
-        const asciiName = safeRawName.replace(/[^\x20-\x7e]/g, "_") || "document";
-        const contentDisposition = wantsDownload
-          ? `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeRawName)}`
-          : "inline";
-
-        const outHeaders = new Headers({
-          "Content-Type": contentType,
-          "Content-Disposition": contentDisposition,
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "private, max-age=300",
-          "X-Content-Type-Options": "nosniff",
-          "X-Frame-Options": "SAMEORIGIN",
-          "Content-Security-Policy": "frame-ancestors 'self'",
-          "Referrer-Policy": "same-origin",
-        });
-
-        for (const h of ["content-length", "content-range", "etag"]) {
-          const val = upstream.headers.get(h);
-          if (val) outHeaders.set(h, val);
-        }
-
-        if (method === "HEAD") {
-          void upstream.body?.cancel();
-          return new Response(null, {
-            status: upstream.status,
-            headers: outHeaders,
-          });
-        }
-
-        return new Response(upstream.body, {
-          status: upstream.status,
-          headers: outHeaders,
-        });
+        return await streamResourceMediaResponse(request, url, resRow, options);
       } catch (error) {
         return createApiErrorResponse(error);
       }
@@ -1034,161 +1284,12 @@ export async function handleWebRequest(
             throw new NotFoundError(`Resource "${resourceId}" not found`);
           }
 
-          const fileId = extractDriveFileId(resRow.drive_file_id, resRow.url);
-          const lowerTitle = resRow.title.toLowerCase();
-          const lowerMime = (resRow.mime_type ?? "").toLowerCase();
-          const isFolder =
-            resRow.kind === "drive_folder" ||
-            lowerMime === "application/vnd.google-apps.folder" ||
-            resRow.url.includes("/drive/folders/");
-
-          const hasDriveOAuth = Boolean(
-            isOwner &&
-              (options.driveCheckDeps?.driveClient ||
-                (options.env?.GOOGLE_CLIENT_ID?.trim() &&
-                  options.env?.GOOGLE_CLIENT_SECRET?.trim() &&
-                  options.env?.GOOGLE_REFRESH_TOKEN?.trim())),
-          );
-
-          const getDriveClient = () =>
-            options.driveCheckDeps?.driveClient ??
-            createGoogleDriveClientFromEnv(options.env, options.fetchFn);
-
-          if (isFolder && fileId) {
-            let folderItems: Array<{
-              id: string;
-              name: string;
-              mimeType: string;
-              modifiedTime: string;
-              webViewLink: string;
-              size: number | null;
-            }> = [];
-            if (hasDriveOAuth) {
-              try {
-                const listed = await getDriveClient().listFolderFiles(fileId);
-                folderItems = listed.map((f) => ({
-                  id: f.id,
-                  name: f.name,
-                  mimeType: f.mimeType,
-                  modifiedTime: f.modifiedTime,
-                  webViewLink: f.webViewLink,
-                  size: f.size ?? null,
-                }));
-              } catch {
-                // Fall back to empty live list (UI still links to Drive folder)
-              }
-            }
-            return createJsonResponse(200, {
-              id: resRow.id,
-              title: resRow.title,
-              mode: "folder" as const,
-              file_id: fileId,
-              url: resRow.url,
-              mime_type: resRow.mime_type,
-              items: folderItems,
-            });
-          }
-
-          const isMarkdown =
-            lowerTitle.endsWith(".md") ||
-            lowerTitle.endsWith(".markdown") ||
-            lowerMime === "text/markdown" ||
-            lowerMime === "text/x-markdown" ||
-            lowerMime === "application/vnd.google-apps.document";
-          const isPlainText =
-            isMarkdown ||
-            lowerMime.startsWith("text/") ||
-            lowerMime === "application/json" ||
-            /\.(txt|json|csv|log|ts|tsx|js|jsx|py|sql|yaml|yml|xml|html|css)$/i.test(
-              lowerTitle,
-            );
-
-          if (fileId && isPlainText && hasDriveOAuth) {
-            try {
-              const client = getDriveClient();
-              if (client.readFileText) {
-                const data = await client.readFileText(
-                  fileId,
-                  resRow.mime_type,
-                );
-                return createJsonResponse(200, {
-                  id: resRow.id,
-                  title: resRow.title,
-                  mode: isMarkdown ? ("markdown" as const) : ("text" as const),
-                  file_id: fileId,
-                  url: resRow.url,
-                  mime_type: resRow.mime_type,
-                  content: data.text,
-                  truncated: data.truncated,
-                  byte_length: data.byteLength,
-                });
-              }
-            } catch {
-              // Fall through to Google Drive iframe preview if raw media fetch fails
-            }
-          }
-
-          if (fileId) {
-            const embedUrl = resRow.url.includes("docs.google.com/document/d/")
-              ? `https://docs.google.com/document/d/${encodeURIComponent(fileId)}/preview`
-              : resRow.url.includes("docs.google.com/spreadsheets/d/")
-                ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(fileId)}/preview`
-                : resRow.url.includes("docs.google.com/presentation/d/")
-                  ? `https://docs.google.com/presentation/d/${encodeURIComponent(fileId)}/preview`
-                  : `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
-
-            const isVideo =
-              lowerMime.startsWith("video/") ||
-              /\.(mp4|mov|webm|m4v|mkv)$/i.test(lowerTitle);
-            const isImage =
-              lowerMime.startsWith("image/") ||
-              /\.(png|jpg|jpeg|webp|gif)$/i.test(lowerTitle);
-            const isPdf =
-              lowerMime === "application/pdf" || lowerTitle.endsWith(".pdf");
-            const isDocx =
-              lowerMime ===
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-              lowerTitle.endsWith(".docx");
-
-            if (hasDriveOAuth && (isVideo || isImage || isPdf || isDocx)) {
-              const mediaUrl = `/api/resources/${encodeURIComponent(resRow.id)}/media`;
-              return createJsonResponse(200, {
-                id: resRow.id,
-                title: resRow.title,
-                mode: isVideo
-                  ? ("video" as const)
-                  : isImage
-                    ? ("image" as const)
-                    : isPdf
-                      ? ("pdf" as const)
-                      : ("docx" as const),
-                file_id: fileId,
-                url: resRow.url,
-                media_url: mediaUrl,
-                embed_url: embedUrl,
-                mime_type: resRow.mime_type,
-              });
-            }
-
-            return createJsonResponse(200, {
-              id: resRow.id,
-              title: resRow.title,
-              mode: "embed" as const,
-              file_id: fileId,
-              url: resRow.url,
-              embed_url: embedUrl,
-              mime_type: resRow.mime_type,
-            });
-          }
-
-          return createJsonResponse(200, {
-            id: resRow.id,
-            title: resRow.title,
-            mode: "external" as const,
-            file_id: null,
-            url: resRow.url,
-            mime_type: resRow.mime_type,
-            summary: resRow.summary,
+          const canUseServerDrive = isOwner && hasServerDriveOAuth(options);
+          const mediaUrl = `/api/resources/${encodeURIComponent(resRow.id)}/media`;
+          return await buildResourcePreviewResponse(resRow, {
+            canUseServerDrive,
+            mediaUrl,
+            options,
           });
         }
 

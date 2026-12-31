@@ -318,4 +318,9 @@ export const studyApi = {
     apiGet<PublicSharedCourseResponse>(
       `/api/public/courses/${encodeURIComponent(shareToken)}`,
     ),
+
+  getPublicResourcePreview: (shareToken: string, resourceId: string) =>
+    apiGet<ResourcePreviewResponse>(
+      `/api/public/courses/${encodeURIComponent(shareToken)}/resources/${encodeURIComponent(resourceId)}/preview`,
+    ),
 };

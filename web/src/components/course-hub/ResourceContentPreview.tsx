@@ -60,6 +60,8 @@ interface ResourceContentPreviewProps {
   resource: ResourceRow;
   allResources: ResourceRow[];
   readOnly?: boolean;
+  /** Public course share token so friends can stream videos, A4 PDFs, Word & Markdown without login */
+  publicShareToken?: string;
   /** Incrementing signal from explicit user clicks to open the A4 popup modal immediately */
   openModalSeq?: number;
   /** Render only the popup modal portal (used when previewing from List / Grid views) */
@@ -691,6 +693,7 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
   resource,
   allResources,
   readOnly = false,
+  publicShareToken,
   openModalSeq = 0,
   modalOnly = false,
   onModalClose,
@@ -699,13 +702,15 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
   onToast,
 }: ResourceContentPreviewProps) {
   const locale = useLocale();
+  const canFetchLivePreview = !readOnly || Boolean(publicShareToken);
+  const cacheKey = `${publicShareToken ?? "auth"}:${resource.id}`;
   const [preview, setPreview] = useState<ResourcePreviewResponse | null>(() =>
-    readOnly
+    !canFetchLivePreview
       ? buildPublicFallbackPreview(resource)
-      : (previewCache.get(resource.id) ?? null),
+      : (previewCache.get(cacheKey) ?? null),
   );
   const [loading, setLoading] = useState<boolean>(
-    () => !readOnly && !previewCache.has(resource.id),
+    () => canFetchLivePreview && !previewCache.has(cacheKey),
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
@@ -729,14 +734,14 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
 
   const loadPreview = useCallback(
     async (force = false) => {
-      if (readOnly) {
+      if (!canFetchLivePreview) {
         setPreview(buildPublicFallbackPreview(resource));
         setLoading(false);
         setErrorMsg(null);
         return;
       }
       if (!force) {
-        const cached = previewCache.get(resource.id);
+        const cached = previewCache.get(cacheKey);
         if (cached) {
           setPreview(cached);
           setLoading(false);
@@ -747,8 +752,10 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
       setLoading(true);
       setErrorMsg(null);
       try {
-        const data = await studyApi.getResourcePreview(resource.id);
-        previewCache.set(resource.id, data);
+        const data = publicShareToken
+          ? await studyApi.getPublicResourcePreview(publicShareToken, resource.id)
+          : await studyApi.getResourcePreview(resource.id);
+        previewCache.set(cacheKey, data);
         setPreview(data);
       } catch (err) {
         const fallback = buildPublicFallbackPreview(resource);
@@ -760,7 +767,7 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
         setLoading(false);
       }
     },
-    [resource, readOnly],
+    [resource, canFetchLivePreview, publicShareToken, cacheKey],
   );
 
   useEffect(() => {
@@ -838,7 +845,7 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
           <MarkdownContentView
             resourceId={resource.id}
             content={preview.content}
-            readOnly={readOnly}
+            readOnly={false}
           />
           {preview.truncated ? (
             <p
@@ -1337,7 +1344,7 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        {!readOnly ? (
+        {canFetchLivePreview ? (
           <button
             type="button"
             onClick={() => void loadPreview(true)}
@@ -1514,7 +1521,7 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
               <MarkdownContentView
                 resourceId={resource.id}
                 content={preview.content}
-                readOnly={readOnly}
+                readOnly={false}
               />
             ) : undefined
           }
