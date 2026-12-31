@@ -11,6 +11,12 @@ import {
   type TaskType,
 } from "../db/schema.js";
 import {
+  resolveOwnerId,
+  scopeEntityId,
+  toExternalCourseCode,
+  toInternalCourseCode,
+} from "./tenant.js";
+import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
   computeDeadlineMetrics,
@@ -28,6 +34,7 @@ import {
 
 export interface CoreOptions {
   now?: Date;
+  ownerId?: string;
 }
 
 export interface AgendaSessionItem {
@@ -86,6 +93,13 @@ export interface OverrideSessionResult {
   sessions: SessionRow[];
 }
 
+function externalizeSession(row: SessionRow, ownerId: string): SessionRow {
+  return {
+    ...row,
+    course_code: toExternalCourseCode(row.course_code, ownerId),
+  };
+}
+
 /**
  * Only 'class', 'makeup', and 'exam' count as scheduled in-person/attendance sessions.
  * 'no_class' and 'self_study' are explicitly separated and never reported as regular classes.
@@ -101,6 +115,7 @@ export async function getAgenda(
 ): Promise<AgendaResult> {
   const input = getAgendaInputSchema.parse(rawInput ?? {});
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const today = todayBangkokDate(now);
 
   let fromDate: string;
@@ -131,7 +146,13 @@ export async function getAgenda(
     })
     .from(sessions)
     .leftJoin(courses, eq(sessions.course_code, courses.code))
-    .where(and(gte(sessions.date, fromDate), lte(sessions.date, toDate)))
+    .where(
+      and(
+        eq(sessions.owner_id, ownerId),
+        gte(sessions.date, fromDate),
+        lte(sessions.date, toDate),
+      ),
+    )
     .orderBy(asc(sessions.date), asc(sessions.start_time), asc(sessions.course_code));
 
   const classes: AgendaSessionItem[] = [];
@@ -142,7 +163,7 @@ export async function getAgenda(
     const hasClass = isScheduledClassStatus(s.status);
     const item: AgendaSessionItem = {
       id: s.id,
-      course_code: s.course_code,
+      course_code: toExternalCourseCode(s.course_code, ownerId),
       course_name: row.course_name,
       room: row.room,
       session_no: s.session_no,
@@ -166,7 +187,7 @@ export async function getAgenda(
   const allDueTaskRows = await db
     .select()
     .from(tasks)
-    .where(isNotNull(tasks.due_at));
+    .where(and(eq(tasks.owner_id, ownerId), isNotNull(tasks.due_at)));
 
   const tasksDue: AgendaTaskItem[] = [];
   for (const t of allDueTaskRows) {
@@ -178,7 +199,7 @@ export async function getAgenda(
       const metrics = computeDeadlineMetrics(t.due_at, now);
       tasksDue.push({
         id: t.id,
-        course_code: t.course_code,
+        course_code: toExternalCourseCode(t.course_code, ownerId),
         project_id: t.project_id,
         title: t.title,
         type: t.type,
@@ -221,12 +242,20 @@ export async function overrideSession(
 ): Promise<OverrideSessionResult> {
   const input = overrideSessionInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
+  const internalCourseCode = toInternalCourseCode(input.course_code, ownerId);
   const timestamp = formatBangkokIso(now);
 
   const existing = await db
     .select()
     .from(sessions)
-    .where(and(eq(sessions.course_code, input.course_code), eq(sessions.date, input.date)))
+    .where(
+      and(
+        eq(sessions.owner_id, ownerId),
+        eq(sessions.course_code, internalCourseCode),
+        eq(sessions.date, input.date),
+      ),
+    )
     .orderBy(asc(sessions.start_time), asc(sessions.id));
 
   if (existing.length === 0) {
@@ -244,15 +273,28 @@ export async function overrideSession(
       override_note: input.override_note,
       updated_at: timestamp,
     })
-    .where(and(eq(sessions.course_code, input.course_code), eq(sessions.date, input.date)));
+    .where(
+      and(
+        eq(sessions.owner_id, ownerId),
+        eq(sessions.course_code, internalCourseCode),
+        eq(sessions.date, input.date),
+      ),
+    );
 
   const updated = await db
     .select()
     .from(sessions)
-    .where(and(eq(sessions.course_code, input.course_code), eq(sessions.date, input.date)))
+    .where(
+      and(
+        eq(sessions.owner_id, ownerId),
+        eq(sessions.course_code, internalCourseCode),
+        eq(sessions.date, input.date),
+      ),
+    )
     .orderBy(asc(sessions.start_time), asc(sessions.id));
 
-  const primary = updated[0];
+  const externalized = updated.map((r) => externalizeSession(r, ownerId));
+  const primary = externalized[0];
   if (!primary) {
     throw new NotFoundError(
       `Updated session could not be reloaded for "${input.course_code}" on ${input.date}`,
@@ -260,10 +302,10 @@ export async function overrideSession(
   }
 
   return {
-    updated_count: updated.length,
+    updated_count: externalized.length,
     previous_statuses: previousStatuses,
     session: primary,
-    sessions: updated,
+    sessions: externalized,
   };
 }
 
@@ -279,30 +321,36 @@ export async function upsertSession(
 ): Promise<UpsertSessionResult> {
   const input = upsertSessionInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
+  const internalCourseCode = toInternalCourseCode(input.course_code, ownerId);
   const timestamp = formatBangkokIso(now);
 
   const [course] = await db
     .select({ code: courses.code })
     .from(courses)
-    .where(eq(courses.code, input.course_code))
+    .where(
+      and(eq(courses.owner_id, ownerId), eq(courses.code, internalCourseCode)),
+    )
     .limit(1);
 
   if (!course) {
     throw new NotFoundError(`Course "${input.course_code}" does not exist`);
   }
 
-  const sessionId = input.id ?? `${input.course_code}-${input.date}`;
+  const rawSessionId = input.id ?? `${input.course_code}-${input.date}`;
+  const sessionId = scopeEntityId(rawSessionId, ownerId);
 
   const [existing] = await db
     .select()
     .from(sessions)
-    .where(eq(sessions.id, sessionId))
+    .where(and(eq(sessions.owner_id, ownerId), eq(sessions.id, sessionId)))
     .limit(1);
 
   if (!existing) {
     const newRow: SessionRow = {
       id: sessionId,
-      course_code: input.course_code,
+      owner_id: ownerId,
+      course_code: internalCourseCode,
       session_no: input.session_no ?? null,
       date: input.date,
       start_time: input.start_time ?? null,
@@ -314,12 +362,13 @@ export async function upsertSession(
       updated_at: timestamp,
     };
     await db.insert(sessions).values(newRow);
-    return { action: "created", session: newRow };
+    return { action: "created", session: externalizeSession(newRow, ownerId) };
   }
 
   const updatedRow: SessionRow = {
     id: existing.id,
-    course_code: input.course_code,
+    owner_id: ownerId,
+    course_code: internalCourseCode,
     session_no:
       input.session_no !== undefined ? input.session_no : existing.session_no,
     date: input.date,
@@ -350,9 +399,9 @@ export async function upsertSession(
       override_note: updatedRow.override_note,
       updated_at: updatedRow.updated_at,
     })
-    .where(eq(sessions.id, existing.id));
+    .where(and(eq(sessions.owner_id, ownerId), eq(sessions.id, existing.id)));
 
-  return { action: "updated", session: updatedRow };
+  return { action: "updated", session: externalizeSession(updatedRow, ownerId) };
 }
 
 export interface DeleteSessionResult {
@@ -364,28 +413,39 @@ export interface DeleteSessionResult {
 export async function deleteSession(
   db: StudyOsDb,
   rawInput: unknown,
+  options: CoreOptions = {},
 ): Promise<DeleteSessionResult> {
   const input = deleteSessionInputSchema.parse(rawInput);
+  const ownerId = resolveOwnerId(options.ownerId);
 
   if (input.id) {
     const [existing] = await db
       .select({ id: sessions.id })
       .from(sessions)
-      .where(eq(sessions.id, input.id))
+      .where(and(eq(sessions.owner_id, ownerId), eq(sessions.id, input.id)))
       .limit(1);
     if (!existing) {
       throw new NotFoundError(`Session "${input.id}" not found`);
     }
-    await db.delete(sessions).where(eq(sessions.id, input.id));
+    await db
+      .delete(sessions)
+      .where(and(eq(sessions.owner_id, ownerId), eq(sessions.id, input.id)));
     return { deleted: true, deleted_count: 1, deleted_ids: [input.id] };
   }
 
   const courseCode = input.course_code!;
+  const internalCourseCode = toInternalCourseCode(courseCode, ownerId);
   const date = input.date!;
   const matching = await db
     .select({ id: sessions.id })
     .from(sessions)
-    .where(and(eq(sessions.course_code, courseCode), eq(sessions.date, date)));
+    .where(
+      and(
+        eq(sessions.owner_id, ownerId),
+        eq(sessions.course_code, internalCourseCode),
+        eq(sessions.date, date),
+      ),
+    );
 
   if (matching.length === 0) {
     throw new NotFoundError(
@@ -395,7 +455,13 @@ export async function deleteSession(
 
   await db
     .delete(sessions)
-    .where(and(eq(sessions.course_code, courseCode), eq(sessions.date, date)));
+    .where(
+      and(
+        eq(sessions.owner_id, ownerId),
+        eq(sessions.course_code, internalCourseCode),
+        eq(sessions.date, date),
+      ),
+    );
 
   return {
     deleted: true,

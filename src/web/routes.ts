@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z, ZodError } from "zod";
 import type { StudyOsDb } from "../db/client.js";
 import {
@@ -49,6 +49,7 @@ import {
   toggleTaskStatus,
   upsertTask,
 } from "../core/tasks.js";
+import { toExternalCourseCode } from "../core/tenant.js";
 import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
@@ -98,11 +99,14 @@ import {
   type CheckDriveUpdatesDeps,
 } from "../sync/google-drive.js";
 import {
-  authenticateHeaders,
+  authenticateRequest,
   buildLogoutSetCookieHeader,
   buildSessionSetCookieHeader,
+  clearLoginFailures,
   constantTimeTokenEqual,
   isCsrfOriginAllowed,
+  isLoginRateLimited,
+  recordLoginFailure,
   sanitizeNextPath,
 } from "./auth.js";
 import {
@@ -306,11 +310,19 @@ function createApiErrorResponse(error: unknown): Response {
   });
 }
 
-async function getPendingProposalsCount(db: StudyOsDb): Promise<number> {
+async function getPendingProposalsCount(
+  db: StudyOsDb,
+  ownerId: string,
+): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)` })
     .from(ingestProposals)
-    .where(eq(ingestProposals.status, "pending"));
+    .where(
+      and(
+        eq(ingestProposals.owner_id, ownerId),
+        eq(ingestProposals.status, "pending"),
+      ),
+    );
   return Number(row?.count ?? 0);
 }
 
@@ -362,8 +374,8 @@ export async function handleWebRequest(
   if (pathname === "/login") {
     if (method === "GET") {
       const next = sanitizeNextPath(url.searchParams.get("next") ?? undefined);
-      const auth = authenticateHeaders(request.headers, options.authToken);
-      if (auth !== "none") {
+      const session = authenticateRequest(request.headers, options.authToken, now);
+      if (session) {
         return createRedirectResponse(302, next);
       }
       return createHtmlResponse(
@@ -380,6 +392,26 @@ export async function handleWebRequest(
         });
       }
 
+      if (isLoginRateLimited(request, now.getTime())) {
+        const wantsJson =
+          (request.headers.get("content-type") ?? "").includes("application/json") ||
+          (request.headers.get("accept") ?? "").includes("application/json");
+        if (wantsJson) {
+          return createJsonResponse(429, {
+            error: "TOO_MANY_REQUESTS",
+            message: "Too many failed login attempts. Please wait and try again.",
+          });
+        }
+        return createHtmlResponse(
+          429,
+          renderLoginPage({
+            next: "/",
+            errorMessage: "ลองใส่ Token ผิดหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่",
+            todayLabel: today,
+          }),
+        );
+      }
+
       try {
         const { data, isJson } = await parseLoginBody(request);
         const parsed = loginBodySchema.safeParse(data);
@@ -390,6 +422,7 @@ export async function handleWebRequest(
           !parsed.success ||
           !constantTimeTokenEqual(parsed.data.token, options.authToken)
         ) {
+          recordLoginFailure(request, now.getTime());
           if (
             isJson ||
             (request.headers.get("accept") ?? "").includes("application/json")
@@ -409,9 +442,12 @@ export async function handleWebRequest(
           );
         }
 
+        clearLoginFailures(request);
         const setCookie = buildSessionSetCookieHeader(
           request,
           options.authToken,
+          { loginProvider: "token" },
+          now,
         );
         if (isJson) {
           return createJsonResponse(
@@ -452,11 +488,12 @@ export async function handleWebRequest(
       return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
     }
 
-    const auth = authenticateHeaders(request.headers, options.authToken);
-    if (auth === "none") {
+    const session = authenticateRequest(request.headers, options.authToken, now);
+    if (!session) {
       const nextParam = encodeURIComponent(`${pathname}${url.search}`);
       return createRedirectResponse(302, `/login?next=${nextParam}`);
     }
+    const ownerId = session.ownerId;
 
     try {
       if (pathname === "/") {
@@ -465,12 +502,15 @@ export async function handleWebRequest(
         const overview = await getDashboardOverview(
           options.db,
           { anchorDate },
-          { now },
+          { now, ownerId },
         );
         return createHtmlResponse(200, renderWeekPage(overview));
       }
 
-      const pendingProposalsCount = await getPendingProposalsCount(options.db);
+      const pendingProposalsCount = await getPendingProposalsCount(
+        options.db,
+        ownerId,
+      );
 
       if (pathname === "/tasks") {
         const rawCourse = url.searchParams.get("course");
@@ -480,18 +520,26 @@ export async function handleWebRequest(
         const viewProjects = url.searchParams.get("view") === "projects";
         const viewReminders = url.searchParams.get("view") === "reminders";
 
-        const [courseRows, projectRes, taskItems] = await Promise.all([
-          options.db.select().from(courses).orderBy(asc(courses.code)),
-          listProjects(options.db),
+        const [rawCourseRows, projectRes, taskItems] = await Promise.all([
+          options.db
+            .select()
+            .from(courses)
+            .where(eq(courses.owner_id, ownerId))
+            .orderBy(asc(courses.code)),
+          listProjects(options.db, {}, { ownerId }),
           listAllTasks(
             options.db,
             {
               course_code: activeCourse ?? undefined,
               project_only: viewProjects,
             },
-            { now },
+            { now, ownerId },
           ),
         ]);
+        const courseRows = rawCourseRows.map((c) => ({
+          ...c,
+          code: toExternalCourseCode(c.code, ownerId),
+        }));
 
         const filteredTasks = viewReminders
           ? taskItems.filter((t) => t.type === "reminder")
@@ -516,10 +564,10 @@ export async function handleWebRequest(
         const tab = hubTabSchema.parse(url.searchParams.get("tab") ?? undefined);
         const [courseList, projectList, resourceRes, watchRes] =
           await Promise.all([
-            listCourses(options.db),
-            listProjects(options.db),
-            manageResources(options.db, { action: "list" }, { now }),
-            manageDriveWatches(options.db, { action: "list" }),
+            listCourses(options.db, {}, { ownerId }),
+            listProjects(options.db, {}, { ownerId }),
+            manageResources(options.db, { action: "list" }, { now, ownerId }),
+            manageDriveWatches(options.db, { action: "list" }, { ownerId }),
           ]);
 
         return createHtmlResponse(
@@ -539,7 +587,7 @@ export async function handleWebRequest(
       const tab = proposalsTabSchema.parse(
         url.searchParams.get("tab") ?? undefined,
       );
-      const proposals = await listProposals(options.db);
+      const proposals = await listProposals(options.db, undefined, { ownerId });
       return createHtmlResponse(
         200,
         renderProposalsPage({ proposals, tab, today, pendingProposalsCount }),
@@ -556,9 +604,19 @@ export async function handleWebRequest(
       if (method !== "GET") {
         return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
       }
-      const auth = authenticateHeaders(request.headers, options.authToken);
+      const session = authenticateRequest(request.headers, options.authToken, now);
       return createJsonResponse(200, {
-        authenticated: auth !== "none",
+        authenticated: session !== null,
+        user: session
+          ? {
+              id: session.ownerId,
+              role: session.role,
+              email: session.email,
+              name: session.name,
+              avatar_url: session.avatarUrl,
+              auth_method: session.loginProvider,
+            }
+          : null,
         today,
         timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
         google_login_enabled: isGoogleWebLoginConfigured(options.env),
@@ -617,6 +675,12 @@ export async function handleWebRequest(
           message: "Cross-origin POST rejected",
         });
       }
+      if (isLoginRateLimited(request, now.getTime())) {
+        return createJsonResponse(429, {
+          error: "TOO_MANY_REQUESTS",
+          message: "Too many failed login attempts. Please wait and try again.",
+        });
+      }
       try {
         const raw = await parseJsonBody(request);
         const parsed = loginBodySchema.safeParse(raw);
@@ -624,11 +688,13 @@ export async function handleWebRequest(
           !parsed.success ||
           !constantTimeTokenEqual(parsed.data.token, options.authToken)
         ) {
+          recordLoginFailure(request, now.getTime());
           return createJsonResponse(401, {
             error: "UNAUTHORIZED",
             message: "Invalid authentication token",
           });
         }
+        clearLoginFailures(request);
         return createJsonResponse(
           200,
           { ok: true, today },
@@ -636,6 +702,8 @@ export async function handleWebRequest(
             "Set-Cookie": buildSessionSetCookieHeader(
               request,
               options.authToken,
+              { loginProvider: "token" },
+              now,
             ),
           },
         );
@@ -661,14 +729,21 @@ export async function handleWebRequest(
       );
     }
 
-    const auth = authenticateHeaders(request.headers, options.authToken);
-    if (auth === "none") {
+    const session = authenticateRequest(request.headers, options.authToken, now);
+    if (!session) {
       return createJsonResponse(
         401,
         { error: "UNAUTHORIZED", message: "Authentication required" },
         { "WWW-Authenticate": 'Bearer realm="study-os"' },
       );
     }
+    const ownerId = session.ownerId;
+    const isOwner = session.role === "owner";
+    const userDefaults = {
+      displayName: session.name,
+      email: session.email,
+      avatarUrl: session.avatarUrl,
+    };
 
     if (method === "GET") {
       try {
@@ -681,7 +756,7 @@ export async function handleWebRequest(
           const overview = await getDashboardOverview(
             options.db,
             { anchorDate },
-            { now },
+            { now, ownerId },
           );
           const exams = overview.all_tasks.filter((t) => t.type === "exam");
           const nearestExam =
@@ -728,12 +803,12 @@ export async function handleWebRequest(
           const filterType = rawType ? taskTypeSchema.parse(rawType) : undefined;
 
           const [courseList, projectList, taskItems] = await Promise.all([
-            listCourses(options.db),
-            listProjects(options.db),
+            listCourses(options.db, {}, { ownerId }),
+            listProjects(options.db, {}, { ownerId }),
             listAllTasks(
               options.db,
               { course_code: activeCourse, project_only: projectOnly },
-              { now },
+              { now, ownerId },
             ),
           ]);
 
@@ -759,21 +834,30 @@ export async function handleWebRequest(
             projectList,
             resourceRes,
             watchRes,
-            allSessions,
+            rawSessions,
             allTasksRes,
             shares,
           ] = await Promise.all([
-            listCourses(options.db, rawTerm ? { term: rawTerm } : {}),
-            listProjects(options.db),
-            manageResources(options.db, { action: "list" }, { now }),
-            manageDriveWatches(options.db, { action: "list" }),
+            listCourses(
+              options.db,
+              rawTerm ? { term: rawTerm } : {},
+              { ownerId },
+            ),
+            listProjects(options.db, {}, { ownerId }),
+            manageResources(options.db, { action: "list" }, { now, ownerId }),
+            manageDriveWatches(options.db, { action: "list" }, { ownerId }),
             options.db
               .select()
               .from(sessions)
+              .where(eq(sessions.owner_id, ownerId))
               .orderBy(asc(sessions.date), asc(sessions.start_time)),
-            listAllTasks(options.db, {}, { now }),
-            listCourseShares(options.db),
+            listAllTasks(options.db, {}, { now, ownerId }),
+            listCourseShares(options.db, { ownerId }),
           ]);
+          const allSessions = rawSessions.map((s) => ({
+            ...s,
+            course_code: toExternalCourseCode(s.course_code, ownerId),
+          }));
 
           return createJsonResponse(200, {
             timezone,
@@ -796,7 +880,7 @@ export async function handleWebRequest(
           const overview = await getCourseOverview(
             options.db,
             { course_code: code },
-            { now },
+            { now, ownerId },
           );
           return createJsonResponse(200, overview);
         }
@@ -806,10 +890,14 @@ export async function handleWebRequest(
           const status = rawStatus
             ? proposalStatusSchema.parse(rawStatus)
             : undefined;
-          const summary = await listProposalsSummary(options.db, {
-            ...(status ? { status } : {}),
-            limit: 100,
-          });
+          const summary = await listProposalsSummary(
+            options.db,
+            {
+              ...(status ? { status } : {}),
+              limit: 100,
+            },
+            { ownerId },
+          );
           const pendingCount =
             status === "pending"
               ? summary.count
@@ -829,7 +917,8 @@ export async function handleWebRequest(
           const vapid = resolveVapidFromEnv(options.env);
           const subs = await options.db
             .select({ endpoint: pushSubscriptions.endpoint })
-            .from(pushSubscriptions);
+            .from(pushSubscriptions)
+            .where(eq(pushSubscriptions.owner_id, ownerId));
           return createJsonResponse(200, {
             enabled: Boolean(vapid),
             public_key: vapid?.publicKey ?? null,
@@ -838,12 +927,16 @@ export async function handleWebRequest(
         }
 
         if (pathname === "/api/workspace") {
-          const snap = await getWorkspaceSnapshot(options.db, { now });
+          const snap = await getWorkspaceSnapshot(options.db, {
+            now,
+            ownerId,
+            userDefaults,
+          });
           return createJsonResponse(200, snap);
         }
 
         if (pathname === "/api/agents") {
-          const agents = await ensureDefaultAgents(options.db, now);
+          const agents = await ensureDefaultAgents(options.db, now, ownerId);
           return createJsonResponse(200, { agents });
         }
 
@@ -863,6 +956,7 @@ export async function handleWebRequest(
             limit,
             ...(source ? { source } : {}),
             include_archived: includeArchived,
+            ownerId,
           });
           return createJsonResponse(200, {
             timezone,
@@ -884,7 +978,7 @@ export async function handleWebRequest(
       return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
     }
 
-    if (auth === "cookie" && !isCsrfOriginAllowed(request)) {
+    if (session.authMethod === "cookie" && !isCsrfOriginAllowed(request)) {
       return createJsonResponse(403, {
         error: "CSRF_FORBIDDEN",
         message: "Cross-origin write rejected",
@@ -897,7 +991,7 @@ export async function handleWebRequest(
           const profile = await updateWorkspaceProfile(
             options.db,
             await parseJsonBody(request),
-            { now },
+            { now, ownerId, userDefaults },
           );
           return createJsonResponse(200, { profile });
         }
@@ -908,7 +1002,7 @@ export async function handleWebRequest(
             options.db,
             id,
             await parseJsonBody(request),
-            { now },
+            { now, ownerId },
           );
           return createJsonResponse(200, result);
         }
@@ -935,7 +1029,7 @@ export async function handleWebRequest(
             weight_pct: parsed.weight_pct,
             notes: parsed.notes,
           },
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(
           result.action === "created" ? 201 : 200,
@@ -949,7 +1043,7 @@ export async function handleWebRequest(
         const updated = await toggleTaskStatus(
           options.db,
           { task_id: taskId },
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(200, { task: updated });
       }
@@ -957,7 +1051,11 @@ export async function handleWebRequest(
       const deleteTaskMatch = /^\/api\/tasks\/([^/]+)\/delete$/.exec(pathname);
       if (deleteTaskMatch && deleteTaskMatch[1]) {
         const taskId = decodeURIComponent(deleteTaskMatch[1]);
-        const deleted = await deleteTask(options.db, { id: taskId });
+        const deleted = await deleteTask(
+          options.db,
+          { id: taskId },
+          { ownerId },
+        );
         return createJsonResponse(200, deleted);
       }
 
@@ -965,7 +1063,7 @@ export async function handleWebRequest(
         const result = await upsertSession(
           options.db,
           await parseJsonBody(request),
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(
           result.action === "created" ? 201 : 200,
@@ -977,7 +1075,7 @@ export async function handleWebRequest(
         const result = await overrideSession(
           options.db,
           await parseJsonBody(request),
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(200, result);
       }
@@ -986,6 +1084,7 @@ export async function handleWebRequest(
         const result = await deleteSession(
           options.db,
           await parseJsonBody(request),
+          { ownerId },
         );
         return createJsonResponse(200, result);
       }
@@ -994,7 +1093,7 @@ export async function handleWebRequest(
         const result = await upsertCourse(
           options.db,
           await parseJsonBody(request),
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(
           result.action === "created" ? 201 : 200,
@@ -1007,7 +1106,7 @@ export async function handleWebRequest(
       );
       if (deleteCourseMatch && deleteCourseMatch[1]) {
         const code = decodeURIComponent(deleteCourseMatch[1]);
-        const result = await deleteCourse(options.db, { code });
+        const result = await deleteCourse(options.db, { code }, { ownerId });
         return createJsonResponse(200, result);
       }
 
@@ -1020,7 +1119,7 @@ export async function handleWebRequest(
           options.db,
           code,
           await parseJsonBody(request),
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(200, { share });
       }
@@ -1029,7 +1128,7 @@ export async function handleWebRequest(
         const result = await upsertProject(
           options.db,
           await parseJsonBody(request),
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(
           result.action === "created" ? 201 : 200,
@@ -1042,7 +1141,7 @@ export async function handleWebRequest(
       );
       if (deleteProjectMatch && deleteProjectMatch[1]) {
         const id = decodeURIComponent(deleteProjectMatch[1]);
-        const result = await deleteProject(options.db, { id });
+        const result = await deleteProject(options.db, { id }, { ownerId });
         return createJsonResponse(200, result);
       }
 
@@ -1050,7 +1149,7 @@ export async function handleWebRequest(
         const result = await manageResources(
           options.db,
           await parseJsonBody(request),
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(
           result.action === "created" ? 201 : 200,
@@ -1062,6 +1161,7 @@ export async function handleWebRequest(
         const result = await manageDriveWatches(
           options.db,
           await parseJsonBody(request),
+          { ownerId },
         );
         return createJsonResponse(
           result.action === "created" ? 201 : 200,
@@ -1070,10 +1170,16 @@ export async function handleWebRequest(
       }
 
       if (pathname === "/api/notify/run") {
+        if (!isOwner) {
+          return createJsonResponse(403, {
+            error: "FORBIDDEN",
+            message: "Only the workspace owner can run server notification jobs",
+          });
+        }
         const result = await runNotifications(
           options.db,
           await parseJsonBody(request),
-          { now, env: options.env },
+          { now, ownerId, env: options.env },
         );
         return createJsonResponse(200, result);
       }
@@ -1082,13 +1188,13 @@ export async function handleWebRequest(
         const result = await sendCustomNotification(
           options.db,
           await parseJsonBody(request),
-          { now, env: options.env },
+          { now, ownerId, env: options.env },
         );
         return createJsonResponse(200, result);
       }
 
       if (pathname === "/api/agent-feed/mark-all-read") {
-        const res = await markAllAgentFeedRead(options.db, { now });
+        const res = await markAllAgentFeedRead(options.db, { now, ownerId });
         return createJsonResponse(200, res);
       }
 
@@ -1099,8 +1205,15 @@ export async function handleWebRequest(
           .parse(await parseJsonBody(request));
         await options.db
           .delete(notificationLogs)
-          .where(eq(notificationLogs.dedupe_key, body.dedupe_key));
-        await archiveAgentFeedByDedupeKey(options.db, body.dedupe_key);
+          .where(
+            and(
+              eq(notificationLogs.owner_id, ownerId),
+              eq(notificationLogs.dedupe_key, body.dedupe_key),
+            ),
+          );
+        await archiveAgentFeedByDedupeKey(options.db, body.dedupe_key, {
+          ownerId,
+        });
         return createJsonResponse(200, {
           dismissed: true,
           dedupe_key: body.dedupe_key,
@@ -1132,6 +1245,7 @@ export async function handleWebRequest(
             user_agent: request.headers.get("user-agent")?.slice(0, 200) ?? null,
           },
           now,
+          ownerId,
         );
         return createJsonResponse(200, {
           subscribed: true,
@@ -1145,7 +1259,11 @@ export async function handleWebRequest(
             endpoint: z.string().trim().url(),
           })
           .parse(await parseJsonBody(request));
-        const res = await removePushSubscription(options.db, body.endpoint);
+        const res = await removePushSubscription(
+          options.db,
+          body.endpoint,
+          ownerId,
+        );
         return createJsonResponse(200, res);
       }
 
@@ -1158,7 +1276,7 @@ export async function handleWebRequest(
             url: "/",
             tag: `study-os-test-${now.getTime()}`,
           },
-          { env: options.env, now },
+          { env: options.env, now, ownerId },
         );
         return createJsonResponse(200, {
           ok: res.sent_count > 0,
@@ -1179,7 +1297,7 @@ export async function handleWebRequest(
             action,
             ...(body.note !== undefined ? { note: body.note } : {}),
           },
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(200, result);
       }
@@ -1188,7 +1306,7 @@ export async function handleWebRequest(
         const result = await upsertWorkspaceMember(
           options.db,
           await parseJsonBody(request),
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(
           result.action === "created" ? 201 : 200,
@@ -1201,7 +1319,7 @@ export async function handleWebRequest(
       );
       if (deleteMemberMatch && deleteMemberMatch[1]) {
         const id = decodeURIComponent(deleteMemberMatch[1]);
-        const result = await deleteWorkspaceMember(options.db, id);
+        const result = await deleteWorkspaceMember(options.db, id, { ownerId });
         return createJsonResponse(200, result);
       }
 
@@ -1209,7 +1327,7 @@ export async function handleWebRequest(
         const result = await upsertStudyAgent(
           options.db,
           await parseJsonBody(request),
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(
           result.action === "created" ? 201 : 200,
@@ -1220,7 +1338,7 @@ export async function handleWebRequest(
       const deleteAgentMatch = /^\/api\/agents\/([^/]+)\/delete$/.exec(pathname);
       if (deleteAgentMatch && deleteAgentMatch[1]) {
         const id = decodeURIComponent(deleteAgentMatch[1]);
-        const result = await deleteStudyAgent(options.db, id);
+        const result = await deleteStudyAgent(options.db, id, { ownerId });
         return createJsonResponse(200, result);
       }
 
@@ -1231,7 +1349,7 @@ export async function handleWebRequest(
           options.db,
           id,
           await parseJsonBody(request),
-          { now, env: options.env },
+          { now, ownerId, env: options.env },
         );
         return createJsonResponse(200, result);
       }
@@ -1290,7 +1408,7 @@ export async function handleWebRequest(
             course_code: body.course_code ?? null,
             payload,
           },
-          { now },
+          { now, ownerId },
         );
         return createJsonResponse(201, {
           proposal: {
@@ -1305,6 +1423,12 @@ export async function handleWebRequest(
       }
 
       if (pathname === "/api/sync/calendar") {
+        if (!isOwner) {
+          return createJsonResponse(403, {
+            error: "FORBIDDEN",
+            message: "Only the workspace owner can sync the server Google Calendar",
+          });
+        }
         const parsed = syncCalendarInputSchema.parse(
           await parseJsonBody(request),
         );
@@ -1318,6 +1442,12 @@ export async function handleWebRequest(
       }
 
       if (pathname === "/api/sync/drive") {
+        if (!isOwner) {
+          return createJsonResponse(403, {
+            error: "FORBIDDEN",
+            message: "Only the workspace owner can sync server Google Drive watches",
+          });
+        }
         const parsed = checkDriveUpdatesInputSchema.parse(
           await parseJsonBody(request),
         );

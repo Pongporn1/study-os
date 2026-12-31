@@ -1,8 +1,44 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { OWNER_USER_ID } from "../core/tenant.js";
 
 export const SESSION_COOKIE_NAME = "study_os_session";
-const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
-const SESSION_HMAC_DOMAIN = "study-os-web-session-v1";
+const SESSION_MAX_AGE_SECONDS = 14 * 24 * 60 * 60; // 14 days
+const SESSION_HMAC_DOMAIN_V1 = "study-os-web-session-v1";
+const SESSION_HMAC_DOMAIN_V2 = "study-os-web-session-v2";
+
+export type SessionRole = "owner" | "user";
+export type LoginProvider = "google" | "token" | "bearer";
+
+export interface SessionPrincipal {
+  ownerId: string;
+  role: SessionRole;
+  email: string | null;
+  name: string | null;
+  avatarUrl: string | null;
+  authMethod: "bearer" | "cookie";
+  loginProvider: LoginProvider;
+}
+
+export interface SessionCookiePayloadInput {
+  ownerId?: string;
+  role?: SessionRole;
+  email?: string | null;
+  name?: string | null;
+  avatarUrl?: string | null;
+  loginProvider?: "google" | "token";
+}
+
+interface SignedSessionV2Claims {
+  v: 2;
+  uid: string;
+  role: SessionRole;
+  email: string | null;
+  name: string | null;
+  pic: string | null;
+  prov: "google" | "token";
+  iat: number;
+  exp: number;
+}
 
 function sha256(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
@@ -22,13 +58,48 @@ export function constantTimeTokenEqual(
 }
 
 /**
- * Derives a deterministic session cookie value via HMAC-SHA256 so the raw secret
- * is never placed directly inside the cookie string.
+ * Legacy v1 deterministic cookie value (kept ONLY for test assertions proving v1 cookies are rejected).
  */
 export function deriveSessionCookieValue(authToken: string): string {
   return createHmac("sha256", authToken)
-    .update(SESSION_HMAC_DOMAIN, "utf8")
+    .update(SESSION_HMAC_DOMAIN_V1, "utf8")
     .digest("hex");
+}
+
+function signSessionV2(
+  claims: SignedSessionV2Claims,
+  authToken: string,
+): string {
+  const encoded = Buffer.from(JSON.stringify(claims), "utf8").toString(
+    "base64url",
+  );
+  const sig = createHmac("sha256", authToken)
+    .update(`${SESSION_HMAC_DOMAIN_V2}:${encoded}`, "utf8")
+    .digest("base64url");
+  return `v2.${encoded}.${sig}`;
+}
+
+export function createSignedSessionCookieValue(
+  authToken: string,
+  input: SessionCookiePayloadInput = {},
+  now: Date = new Date(),
+): string {
+  const nowSec = Math.floor(now.getTime() / 1000);
+  const ownerId = input.ownerId?.trim() || OWNER_USER_ID;
+  const role: SessionRole =
+    input.role ?? (ownerId === OWNER_USER_ID ? "owner" : "user");
+  const claims: SignedSessionV2Claims = {
+    v: 2,
+    uid: ownerId,
+    role,
+    email: input.email?.trim().toLowerCase() || null,
+    name: input.name?.trim().slice(0, 120) || null,
+    pic: input.avatarUrl?.trim().slice(0, 500) || null,
+    prov: input.loginProvider ?? "token",
+    iat: nowSec,
+    exp: nowSec + SESSION_MAX_AGE_SECONDS,
+  };
+  return signSessionV2(claims, authToken);
 }
 
 export function parseCookies(
@@ -67,32 +138,128 @@ export function isValidBearerHeader(
   return constantTimeTokenEqual(provided, expectedToken);
 }
 
+/**
+ * Strictly verifies signed expiring v2 session cookies.
+ * Legacy v1 static hex cookies are REJECTED immediately to revoke all pre-upgrade sessions.
+ */
+export function verifySessionCookie(
+  cookieHeader: string | null | undefined,
+  expectedToken: string,
+  now: Date = new Date(),
+): SessionPrincipal | null {
+  const cookies = parseCookies(cookieHeader);
+  const raw = cookies.get(SESSION_COOKIE_NAME);
+  if (!raw || !raw.startsWith("v2.")) {
+    return null;
+  }
+  const parts = raw.split(".");
+  if (parts.length !== 3) {
+    return null;
+  }
+  const encoded = parts[1];
+  const providedSig = parts[2];
+  if (!encoded || !providedSig) {
+    return null;
+  }
+
+  const expectedSig = createHmac("sha256", expectedToken)
+    .update(`${SESSION_HMAC_DOMAIN_V2}:${encoded}`, "utf8")
+    .digest("base64url");
+  if (!constantTimeTokenEqual(providedSig, expectedSig)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf8"),
+    ) as Partial<SignedSessionV2Claims>;
+    const nowSec = Math.floor(now.getTime() / 1000);
+    if (
+      parsed.v !== 2 ||
+      typeof parsed.uid !== "string" ||
+      !parsed.uid.trim() ||
+      (parsed.role !== "owner" && parsed.role !== "user") ||
+      typeof parsed.exp !== "number" ||
+      parsed.exp <= nowSec
+    ) {
+      return null;
+    }
+
+    // Defense-in-depth: prevent role/uid mismatch
+    if (parsed.role === "owner" && parsed.uid !== OWNER_USER_ID) {
+      return null;
+    }
+    if (parsed.role === "user" && parsed.uid === OWNER_USER_ID) {
+      return null;
+    }
+
+    return {
+      ownerId: parsed.uid,
+      role: parsed.role,
+      email: typeof parsed.email === "string" ? parsed.email : null,
+      name: typeof parsed.name === "string" ? parsed.name : null,
+      avatarUrl: typeof parsed.pic === "string" ? parsed.pic : null,
+      authMethod: "cookie",
+      loginProvider: parsed.prov === "google" ? "google" : "token",
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function isValidSessionCookie(
   cookieHeader: string | null | undefined,
   expectedToken: string,
+  now: Date = new Date(),
 ): boolean {
-  const cookies = parseCookies(cookieHeader);
-  const raw = cookies.get(SESSION_COOKIE_NAME);
-  if (!raw) {
-    return false;
-  }
-  const expectedCookie = deriveSessionCookieValue(expectedToken);
-  return constantTimeTokenEqual(raw, expectedCookie);
+  return verifySessionCookie(cookieHeader, expectedToken, now) !== null;
+}
+
+/**
+ * Only returns true when the cookie belongs to the primary workspace owner.
+ * Used to guard owner-only surfaces like MCP OAuth 2.1 consent.
+ */
+export function isOwnerSessionCookie(
+  cookieHeader: string | null | undefined,
+  expectedToken: string,
+  now: Date = new Date(),
+): boolean {
+  const principal = verifySessionCookie(cookieHeader, expectedToken, now);
+  return (
+    principal !== null &&
+    principal.role === "owner" &&
+    principal.ownerId === OWNER_USER_ID
+  );
 }
 
 export type AuthMethod = "bearer" | "cookie" | "none";
 
+export function authenticateRequest(
+  headers: Headers,
+  expectedToken: string,
+  now: Date = new Date(),
+): SessionPrincipal | null {
+  if (isValidBearerHeader(headers.get("authorization"), expectedToken)) {
+    return {
+      ownerId: OWNER_USER_ID,
+      role: "owner",
+      email: null,
+      name: null,
+      avatarUrl: null,
+      authMethod: "bearer",
+      loginProvider: "bearer",
+    };
+  }
+  return verifySessionCookie(headers.get("cookie"), expectedToken, now);
+}
+
 export function authenticateHeaders(
   headers: Headers,
   expectedToken: string,
+  now: Date = new Date(),
 ): AuthMethod {
-  if (isValidBearerHeader(headers.get("authorization"), expectedToken)) {
-    return "bearer";
-  }
-  if (isValidSessionCookie(headers.get("cookie"), expectedToken)) {
-    return "cookie";
-  }
-  return "none";
+  const principal = authenticateRequest(headers, expectedToken, now);
+  return principal ? principal.authMethod : "none";
 }
 
 function isHttpsRequest(request: Request): boolean {
@@ -110,8 +277,10 @@ function isHttpsRequest(request: Request): boolean {
 export function buildSessionSetCookieHeader(
   request: Request,
   authToken: string,
+  principalInput: SessionCookiePayloadInput = {},
+  now: Date = new Date(),
 ): string {
-  const value = deriveSessionCookieValue(authToken);
+  const value = createSignedSessionCookieValue(authToken, principalInput, now);
   const attrs = [
     `${SESSION_COOKIE_NAME}=${value}`,
     "HttpOnly",
@@ -156,7 +325,7 @@ function getExpectedHost(request: Request): string | null {
 }
 
 /**
- * Verifies Origin / Referer / Sec-Fetch-Site on state-changing POST requests
+ * Verifies Origin / Referer / Sec-Fetch-Site on state-changing POST/PATCH requests
  * to defend cookie-authenticated endpoints against CSRF.
  */
 export function isCsrfOriginAllowed(request: Request): boolean {
@@ -219,4 +388,48 @@ export function sanitizeNextPath(rawNext: string | undefined): string {
     return "/";
   }
   return trimmed;
+}
+
+// Lightweight per-isolate login brute-force throttle for static token form
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 10;
+const loginFailuresByIp = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIpKey(request: Request): string {
+  return (
+    request.headers.get("cf-connecting-ip")?.trim() ||
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "local"
+  );
+}
+
+export function isLoginRateLimited(request: Request, nowMs: number): boolean {
+  const key = getClientIpKey(request);
+  const entry = loginFailuresByIp.get(key);
+  if (!entry) return false;
+  if (entry.resetAt <= nowMs) {
+    loginFailuresByIp.delete(key);
+    return false;
+  }
+  return entry.count >= LOGIN_MAX_FAILURES;
+}
+
+export function recordLoginFailure(request: Request, nowMs: number): void {
+  const key = getClientIpKey(request);
+  const existing = loginFailuresByIp.get(key);
+  if (!existing || existing.resetAt <= nowMs) {
+    loginFailuresByIp.set(key, { count: 1, resetAt: nowMs + LOGIN_WINDOW_MS });
+  } else {
+    existing.count += 1;
+  }
+  // Keep map bounded
+  if (loginFailuresByIp.size > 500) {
+    for (const [k, v] of loginFailuresByIp) {
+      if (v.resetAt <= nowMs) loginFailuresByIp.delete(k);
+    }
+  }
+}
+
+export function clearLoginFailures(request: Request): void {
+  loginFailuresByIp.delete(getClientIpKey(request));
 }

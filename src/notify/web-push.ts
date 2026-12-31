@@ -1,6 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { StudyOsDb } from "../db/client.js";
 import { pushSubscriptions } from "../db/schema.js";
+import { resolveOwnerId } from "../core/tenant.js";
 import { formatBangkokIso } from "../core/time.js";
 
 const TEXT_ENCODER = new TextEncoder();
@@ -370,9 +371,11 @@ export async function broadcastWebPush(
   options: {
     env?: Record<string, string | undefined>;
     now?: Date;
+    ownerId?: string;
     fetchFn?: typeof fetch;
   } = {},
 ): Promise<WebPushBroadcastResult> {
+  const ownerId = resolveOwnerId(options.ownerId);
   const vapid = resolveVapidFromEnv(options.env ?? process.env);
   if (!vapid) {
     return {
@@ -385,7 +388,10 @@ export async function broadcastWebPush(
     };
   }
 
-  const subs = await db.select().from(pushSubscriptions);
+  const subs = await db
+    .select()
+    .from(pushSubscriptions)
+    .where(eq(pushSubscriptions.owner_id, ownerId));
   if (subs.length === 0) {
     return {
       configured: true,
@@ -416,7 +422,12 @@ export async function broadcastWebPush(
         } else if (res.expired) {
           await db
             .delete(pushSubscriptions)
-            .where(eq(pushSubscriptions.endpoint, sub.endpoint));
+            .where(
+              and(
+                eq(pushSubscriptions.owner_id, ownerId),
+                eq(pushSubscriptions.endpoint, sub.endpoint),
+              ),
+            );
           removedCount += 1;
         } else {
           failedCount += 1;
@@ -448,12 +459,15 @@ export async function upsertPushSubscription(
     user_agent?: string | null;
   },
   now: Date = new Date(),
+  ownerIdInput?: string,
 ): Promise<{ endpoint: string; total_subscriptions: number }> {
+  const ownerId = resolveOwnerId(ownerIdInput);
   const iso = formatBangkokIso(now);
   await db
     .insert(pushSubscriptions)
     .values({
       endpoint: input.endpoint,
+      owner_id: ownerId,
       p256dh: input.p256dh,
       auth: input.auth,
       user_agent: input.user_agent ?? null,
@@ -463,6 +477,7 @@ export async function upsertPushSubscription(
     .onConflictDoUpdate({
       target: pushSubscriptions.endpoint,
       set: {
+        owner_id: ownerId,
         p256dh: input.p256dh,
         auth: input.auth,
         user_agent: input.user_agent ?? null,
@@ -472,19 +487,28 @@ export async function upsertPushSubscription(
 
   const all = await db
     .select({ endpoint: pushSubscriptions.endpoint })
-    .from(pushSubscriptions);
+    .from(pushSubscriptions)
+    .where(eq(pushSubscriptions.owner_id, ownerId));
   return { endpoint: input.endpoint, total_subscriptions: all.length };
 }
 
 export async function removePushSubscription(
   db: StudyOsDb,
   endpoint: string,
+  ownerIdInput?: string,
 ): Promise<{ removed: boolean; total_subscriptions: number }> {
+  const ownerId = resolveOwnerId(ownerIdInput);
   await db
     .delete(pushSubscriptions)
-    .where(eq(pushSubscriptions.endpoint, endpoint));
+    .where(
+      and(
+        eq(pushSubscriptions.owner_id, ownerId),
+        eq(pushSubscriptions.endpoint, endpoint),
+      ),
+    );
   const all = await db
     .select({ endpoint: pushSubscriptions.endpoint })
-    .from(pushSubscriptions);
+    .from(pushSubscriptions)
+    .where(eq(pushSubscriptions.owner_id, ownerId));
   return { removed: true, total_subscriptions: all.length };
 }

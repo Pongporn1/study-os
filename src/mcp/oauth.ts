@@ -13,7 +13,7 @@ import {
   buildSessionSetCookieHeader,
   constantTimeTokenEqual,
   isCsrfOriginAllowed,
-  isValidSessionCookie,
+  isOwnerSessionCookie,
   parseCookies,
 } from "../web/auth.js";
 import { escapeHtml, renderLayout } from "../web/layout.js";
@@ -1049,9 +1049,10 @@ export async function handleMcpOAuthRequest(
         DOMAIN_TX,
       );
 
-      const alreadySignedIn = isValidSessionCookie(
+      const alreadySignedIn = isOwnerSessionCookie(
         request.headers.get("cookie"),
         options.authToken,
+        options.now,
       );
 
       logOAuthEvent("oauth_authorize_screen", {
@@ -1136,9 +1137,10 @@ export async function handleMcpOAuthRequest(
         );
       }
 
-      const hasValidSession = isValidSessionCookie(
+      const hasValidSession = isOwnerSessionCookie(
         request.headers.get("cookie"),
         options.authToken,
+        options.now,
       );
       const hasValidTokenInput =
         submittedToken.length > 0 &&
@@ -1192,7 +1194,12 @@ export async function handleMcpOAuthRequest(
       if (hasValidTokenInput && !hasValidSession) {
         headers.append(
           "Set-Cookie",
-          buildSessionSetCookieHeader(request, options.authToken),
+          buildSessionSetCookieHeader(
+            request,
+            options.authToken,
+            { loginProvider: "token" },
+            options.now,
+          ),
         );
       }
       return new Response(null, { status: 302, headers });

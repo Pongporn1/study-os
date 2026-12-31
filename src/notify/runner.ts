@@ -8,6 +8,7 @@ import {
 } from "../db/schema.js";
 import { getAgenda } from "../core/agenda.js";
 import { createAgentFeedItem } from "../core/agent-feed.js";
+import { isPrimaryOwner, OWNER_USER_ID, resolveOwnerId } from "../core/tenant.js";
 import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
@@ -71,6 +72,7 @@ export interface RunNotificationsResult {
 
 export interface RunNotificationsDeps {
   now?: Date;
+  ownerId?: string;
   env?: Record<string, string | undefined>;
   channels?: ConfiguredChannel[];
   fetchFn?: typeof fetch;
@@ -80,13 +82,24 @@ async function buildMorningMessages(
   db: StudyOsDb,
   targetDate: string,
   refNow: Date,
+  ownerId: string = OWNER_USER_ID,
 ): Promise<NotificationMessageItem[]> {
-  const agenda = await getAgenda(db, { date: targetDate }, { now: refNow });
+  const agenda = await getAgenda(
+    db,
+    { date: targetDate },
+    { now: refNow, ownerId },
+  );
 
   const openDueTasks = await db
     .select()
     .from(tasks)
-    .where(and(ne(tasks.status, "done"), isNotNull(tasks.due_at)));
+    .where(
+      and(
+        eq(tasks.owner_id, ownerId),
+        ne(tasks.status, "done"),
+        isNotNull(tasks.due_at),
+      ),
+    );
 
   const nowMs = refNow.getTime();
   const tasksDueWithin72h: MorningTaskPreview[] = [];
@@ -151,11 +164,18 @@ async function buildMorningMessages(
 async function buildDeadlineAlertMessages(
   db: StudyOsDb,
   refNow: Date,
+  ownerId: string = OWNER_USER_ID,
 ): Promise<NotificationMessageItem[]> {
   const openDueTasks = await db
     .select()
     .from(tasks)
-    .where(and(ne(tasks.status, "done"), isNotNull(tasks.due_at)));
+    .where(
+      and(
+        eq(tasks.owner_id, ownerId),
+        ne(tasks.status, "done"),
+        isNotNull(tasks.due_at),
+      ),
+    );
 
   const nowMs = refNow.getTime();
   const candidates: Array<{
@@ -214,6 +234,7 @@ export async function runNotifications(
 ): Promise<RunNotificationsResult> {
   const input = runNotificationsInputSchema.parse(rawInput);
   const realNow = deps.now ?? new Date();
+  const ownerId = resolveOwnerId(deps.ownerId);
   const todayBangkok = todayBangkokDate(realNow);
   const targetDate = input.date ?? todayBangkok;
 
@@ -224,13 +245,15 @@ export async function runNotifications(
       : realNow;
 
   const asOf = formatBangkokIso(refNow);
-  const channels = deps.channels ?? resolveChannelsFromEnv(deps.env ?? process.env);
+  const channels = isPrimaryOwner(ownerId)
+    ? (deps.channels ?? resolveChannelsFromEnv(deps.env ?? process.env))
+    : [];
   const fetchFn = deps.fetchFn ?? fetch;
 
   const messages =
     input.mode === "morning"
-      ? await buildMorningMessages(db, targetDate, refNow)
-      : await buildDeadlineAlertMessages(db, refNow);
+      ? await buildMorningMessages(db, targetDate, refNow, ownerId)
+      : await buildDeadlineAlertMessages(db, refNow, ownerId);
 
   const warnings: string[] = [];
   const useAgentFallback = channels.length === 0;
@@ -250,6 +273,7 @@ export async function runNotifications(
         .from(notificationLogs)
         .where(
           and(
+            eq(notificationLogs.owner_id, ownerId),
             eq(notificationLogs.dedupe_key, msg.dedupe_key),
             eq(notificationLogs.channel, ch.channel),
           ),
@@ -284,6 +308,7 @@ export async function runNotifications(
         .values({
           dedupe_key: msg.dedupe_key,
           channel: ch.channel,
+          owner_id: ownerId,
           sent_at: formatBangkokIso(realNow),
           summary:
             ch.channel === "agent" ? msg.text.slice(0, 600) : msg.summary,
@@ -321,7 +346,7 @@ export async function runNotifications(
             date: targetDate,
           },
         },
-        { now: realNow },
+        { now: realNow, ownerId },
       );
 
       await broadcastWebPush(
@@ -335,7 +360,7 @@ export async function runNotifications(
           url: input.mode === "morning" ? "/" : "/tasks",
           tag: msg.dedupe_key,
         },
-        { env: deps.env, now: realNow, fetchFn },
+        { env: deps.env, now: realNow, ownerId, fetchFn },
       );
     }
   }
@@ -380,9 +405,13 @@ export async function sendCustomNotification(
 ): Promise<SendCustomNotificationResult> {
   const input = sendCustomNotificationInputSchema.parse(rawInput);
   const realNow = deps.now ?? new Date();
+  const ownerId = resolveOwnerId(deps.ownerId);
+  const primaryOwner = isPrimaryOwner(ownerId);
   const asOf = formatBangkokIso(realNow);
-  const allChannels =
-    deps.channels ?? resolveChannelsFromEnv(deps.env ?? process.env);
+  // External Telegram/Discord webhooks belong exclusively to the primary workspace owner.
+  const allChannels = primaryOwner
+    ? (deps.channels ?? resolveChannelsFromEnv(deps.env ?? process.env))
+    : [];
   const selectedChannels =
     input.channel === "all"
       ? allChannels
@@ -392,7 +421,8 @@ export async function sendCustomNotification(
   const text = input.title
     ? `🔔 ${input.title}\n${input.message}`
     : `🔔 ${input.message}`;
-  const dedupeKey = `custom:${realNow.getTime()}:${randomBytes(4).toString("hex")}`;
+  const rawDedupeKey = `custom:${realNow.getTime()}:${randomBytes(4).toString("hex")}`;
+  const dedupeKey = primaryOwner ? rawDedupeKey : `${ownerId}:${rawDedupeKey}`;
   const agentSummary = input.title
     ? `${input.title}\n${input.message}`.slice(0, 600)
     : input.message.slice(0, 600);
@@ -422,6 +452,7 @@ export async function sendCustomNotification(
       .values({
         dedupe_key: dedupeKey,
         channel: "agent",
+        owner_id: ownerId,
         sent_at: asOf,
         summary: agentSummary,
       })
@@ -460,6 +491,7 @@ export async function sendCustomNotification(
       .values({
         dedupe_key: dedupeKey,
         channel: ch.channel,
+        owner_id: ownerId,
         sent_at: asOf,
         summary,
       })
@@ -492,7 +524,7 @@ export async function sendCustomNotification(
             : {}),
         },
       },
-      { now: realNow },
+      { now: realNow, ownerId },
     );
 
     await broadcastWebPush(
@@ -503,7 +535,7 @@ export async function sendCustomNotification(
         url: "/",
         tag: dedupeKey,
       },
-      { env: deps.env, now: realNow, fetchFn },
+      { env: deps.env, now: realNow, ownerId, fetchFn },
     );
   }
 

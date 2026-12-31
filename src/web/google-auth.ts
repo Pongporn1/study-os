@@ -1,7 +1,13 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { StudyOsDb } from "../db/client.js";
-import { workspaceMembers, workspaceProfiles } from "../db/schema.js";
+import { users, workspaceProfiles } from "../db/schema.js";
+import {
+  deriveGoogleUserId,
+  OWNER_USER_ID,
+  workspaceProfileIdForOwner,
+} from "../core/tenant.js";
+import { formatBangkokIso } from "../core/time.js";
 import {
   buildSessionSetCookieHeader,
   constantTimeTokenEqual,
@@ -26,7 +32,7 @@ interface SignedOAuthStatePayload {
 export interface GoogleWebOAuthConfig {
   clientId: string;
   clientSecret: string;
-  allowedEmails: string[];
+  ownerEmails: string[];
 }
 
 function isHttpsRequest(request: Request): boolean {
@@ -61,11 +67,11 @@ export function resolveGoogleWebOAuthConfig(
   if (!clientId || !clientSecret) {
     return null;
   }
-  const allowedEmails = (env.GOOGLE_ALLOWED_EMAILS ?? "")
+  const ownerEmails = (env.GOOGLE_ALLOWED_EMAILS ?? "")
     .split(/[,\s;]+/)
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  return { clientId, clientSecret, allowedEmails };
+  return { clientId, clientSecret, ownerEmails };
 }
 
 export function isGoogleWebLoginConfigured(
@@ -133,7 +139,11 @@ function verifyStateCookie(
   }
 }
 
-function buildOAuthStateCookieHeader(request: Request, value: string, maxAgeSec: number): string {
+function buildOAuthStateCookieHeader(
+  request: Request,
+  value: string,
+  maxAgeSec: number,
+): string {
   const attrs = [
     `${OAUTH_STATE_COOKIE}=${value}`,
     "HttpOnly",
@@ -147,10 +157,7 @@ function buildOAuthStateCookieHeader(request: Request, value: string, maxAgeSec:
   return attrs.join("; ");
 }
 
-function redirectWithCookies(
-  location: string,
-  cookies: string[],
-): Response {
+function redirectWithCookies(location: string, cookies: string[]): Response {
   const headers = new Headers({
     Location: location,
     "Cache-Control": "no-store",
@@ -201,37 +208,38 @@ export function handleGoogleLoginStart(
   ]);
 }
 
-async function isEmailAuthorizedForWorkspace(
+/**
+ * Strictly checks whether an email belongs to the primary workspace owner.
+ * NEVER grants owner access based on `workspace_members`!
+ * Any other verified Google user gets their own completely isolated account.
+ */
+async function isPrimaryOwnerEmail(
   db: StudyOsDb,
   email: string,
-  envAllowedEmails: string[],
+  envOwnerEmails: string[],
 ): Promise<boolean> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return false;
-  if (envAllowedEmails.includes(normalized)) {
+  if (envOwnerEmails.includes(normalized)) {
     return true;
   }
 
-  // Also allow the workspace owner email or active team/org member emails stored in D1
-  const profiles = await db
-    .select({ email: workspaceProfiles.email })
-    .from(workspaceProfiles);
-  for (const p of profiles) {
-    if (p.email && p.email.trim().toLowerCase() === normalized) {
-      return true;
-    }
-  }
-
-  const members = await db
-    .select({ email: workspaceMembers.email, status: workspaceMembers.status })
-    .from(workspaceMembers);
-  for (const m of members) {
-    if (
-      m.email &&
-      m.status !== "revoked" &&
-      m.email.trim().toLowerCase() === normalized
-    ) {
-      return true;
+  // Fallback ONLY to the primary owner's default profile row if GOOGLE_ALLOWED_EMAILS is unset
+  if (envOwnerEmails.length === 0) {
+    try {
+      const [defaultProfile] = await db
+        .select({ email: workspaceProfiles.email })
+        .from(workspaceProfiles)
+        .where(eq(workspaceProfiles.id, "default"))
+        .limit(1);
+      if (
+        defaultProfile?.email &&
+        defaultProfile.email.trim().toLowerCase() === normalized
+      ) {
+        return true;
+      }
+    } catch {
+      return false;
     }
   }
 
@@ -254,6 +262,7 @@ export async function handleGoogleLoginCallback(
   }
 
   const now = deps.now ?? new Date();
+  const timestamp = formatBangkokIso(now);
   const url = new URL(request.url);
   const oauthErr = url.searchParams.get("error");
   if (oauthErr) {
@@ -338,31 +347,89 @@ export async function handleGoogleLoginCallback(
       ]);
     }
 
-    const allowed = await isEmailAuthorizedForWorkspace(
-      db,
-      email,
-      config.allowedEmails,
-    );
-    if (!allowed) {
-      return redirectWithCookies(
-        `/login?error=google_unauthorized&email=${encodeURIComponent(email)}`,
-        [clearStateCookie],
-      );
+    const isOwner = await isPrimaryOwnerEmail(db, email, config.ownerEmails);
+    const ownerId = isOwner ? OWNER_USER_ID : deriveGoogleUserId(email);
+    const role = isOwner ? ("owner" as const) : ("user" as const);
+    const displayName =
+      profile.name?.trim().slice(0, 80) || email.split("@")[0] || "StudyOS User";
+    const avatarUrl = profile.picture?.trim().slice(0, 500) || null;
+
+    // Provision / refresh user directory entry (never blocks login if table absent in legacy tests)
+    try {
+      const [existingUser] = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, email))
+        .limit(1);
+      if (!existingUser) {
+        await db
+          .insert(users)
+          .values({
+            id: ownerId,
+            email,
+            name: displayName,
+            avatar_url: avatarUrl,
+            role,
+            created_at: timestamp,
+            updated_at: timestamp,
+          })
+          .onConflictDoUpdate({
+            target: users.id,
+            set: {
+              email,
+              name: displayName,
+              avatar_url: avatarUrl,
+              role,
+              updated_at: timestamp,
+            },
+          });
+      } else {
+        await db
+          .update(users)
+          .set({
+            name: displayName,
+            avatar_url: avatarUrl,
+            role,
+            updated_at: timestamp,
+          })
+          .where(eq(users.email, email));
+      }
+    } catch {
+      // Best-effort user registry sync
     }
 
-    // Best-effort hydrate empty workspace profile email/avatar without overwriting user edits
+    // Provision isolated personal workspace profile for this account ONLY (never touch owner's row for non-owners!)
     try {
+      const profileId = workspaceProfileIdForOwner(ownerId);
       const [wsProfile] = await db
         .select()
         .from(workspaceProfiles)
-        .where(eq(workspaceProfiles.id, "default"))
+        .where(eq(workspaceProfiles.id, profileId))
         .limit(1);
-      if (wsProfile && !wsProfile.email) {
+
+      if (!wsProfile && !isOwner) {
+        await db
+          .insert(workspaceProfiles)
+          .values({
+            id: profileId,
+            owner_id: ownerId,
+            display_name: displayName,
+            email,
+            role_title: "Personal Account",
+            workspace_name: `${displayName}'s StudyOS`,
+            workspace_mode: "personal",
+            avatar_color: "blue",
+            avatar_url: avatarUrl,
+            share_code: `sos_${randomBytes(4).toString("hex")}`,
+            updated_at: timestamp,
+          })
+          .onConflictDoNothing();
+      } else if (wsProfile && isOwner && !wsProfile.email) {
         await db
           .update(workspaceProfiles)
           .set({
             email,
-            avatar_url: wsProfile.avatar_url ?? profile.picture ?? null,
+            avatar_url: wsProfile.avatar_url ?? avatarUrl,
           })
           .where(eq(workspaceProfiles.id, "default"));
       }
@@ -370,7 +437,19 @@ export async function handleGoogleLoginCallback(
       // Never block sign-in if profile table hasn't been initialized yet
     }
 
-    const sessionCookie = buildSessionSetCookieHeader(request, authToken);
+    const sessionCookie = buildSessionSetCookieHeader(
+      request,
+      authToken,
+      {
+        ownerId,
+        role,
+        email,
+        name: displayName,
+        avatarUrl,
+        loginProvider: "google",
+      },
+      now,
+    );
     return redirectWithCookies(statePayload.next, [
       clearStateCookie,
       sessionCookie,

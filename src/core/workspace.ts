@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { StudyOsDb } from "../db/client.js";
 import {
@@ -21,6 +21,12 @@ import {
   type WorkspaceProfileRow,
 } from "../db/schema.js";
 import { createAgentFeedItem } from "./agent-feed.js";
+import {
+  isPrimaryOwner,
+  resolveOwnerId,
+  scopeEntityId,
+  workspaceProfileIdForOwner,
+} from "./tenant.js";
 import { formatBangkokIso } from "./time.js";
 import { NotFoundError } from "./validators.js";
 import { broadcastWebPush } from "../notify/web-push.js";
@@ -279,27 +285,48 @@ function toAgentDto(row: StudyAgentRow): StudyAgentDto {
   };
 }
 
+export interface WorkspaceUserDefaults {
+  displayName?: string | null;
+  email?: string | null;
+  avatarUrl?: string | null;
+}
+
 export async function ensureDefaultWorkspace(
   db: StudyOsDb,
   now: Date = new Date(),
+  ownerIdInput?: string,
+  defaults?: WorkspaceUserDefaults,
 ): Promise<WorkspaceProfileRow> {
+  const ownerId = resolveOwnerId(ownerIdInput);
+  const profileId = workspaceProfileIdForOwner(ownerId);
+
   const [existing] = await db
     .select()
     .from(workspaceProfiles)
-    .where(eq(workspaceProfiles.id, "default"))
+    .where(eq(workspaceProfiles.id, profileId))
     .limit(1);
   if (existing) return existing;
 
   const timestamp = formatBangkokIso(now);
+  const primary = isPrimaryOwner(ownerId);
+  const fallbackName = primary
+    ? "Pongporn"
+    : defaults?.displayName?.trim() ||
+      defaults?.email?.split("@")[0] ||
+      "StudyOS User";
+
   const created: WorkspaceProfileRow = {
-    id: "default",
-    display_name: "Pongporn",
-    email: null,
-    role_title: "CPE Student · Workspace Owner",
-    workspace_name: "StudyOS Workspace",
+    id: profileId,
+    owner_id: ownerId,
+    display_name: fallbackName,
+    email: defaults?.email ?? null,
+    role_title: primary ? "CPE Student · Workspace Owner" : "Personal Account",
+    workspace_name: primary
+      ? "StudyOS Workspace"
+      : `${fallbackName}'s StudyOS`,
     workspace_mode: "personal",
     avatar_color: "blue",
-    avatar_url: null,
+    avatar_url: defaults?.avatarUrl ?? null,
     share_code: `sos_${randomBytes(4).toString("hex")}`,
     updated_at: timestamp,
   };
@@ -307,7 +334,7 @@ export async function ensureDefaultWorkspace(
   const [row] = await db
     .select()
     .from(workspaceProfiles)
-    .where(eq(workspaceProfiles.id, "default"))
+    .where(eq(workspaceProfiles.id, profileId))
     .limit(1);
   return row ?? created;
 }
@@ -315,10 +342,13 @@ export async function ensureDefaultWorkspace(
 export async function ensureDefaultAgents(
   db: StudyOsDb,
   now: Date = new Date(),
+  ownerIdInput?: string,
 ): Promise<StudyAgentDto[]> {
+  const ownerId = resolveOwnerId(ownerIdInput);
   const existing = await db
     .select()
     .from(studyAgents)
+    .where(eq(studyAgents.owner_id, ownerId))
     .orderBy(asc(studyAgents.created_at));
   if (existing.length > 0) {
     return existing.map(toAgentDto);
@@ -330,7 +360,8 @@ export async function ensureDefaultAgents(
     await db
       .insert(studyAgents)
       .values({
-        id: def.id,
+        id: scopeEntityId(def.id, ownerId),
+        owner_id: ownerId,
         name: def.name,
         short_name: def.short_name,
         source_key: def.source_key,
@@ -352,19 +383,25 @@ export async function ensureDefaultAgents(
   const rows = await db
     .select()
     .from(studyAgents)
+    .where(eq(studyAgents.owner_id, ownerId))
     .orderBy(asc(studyAgents.created_at));
   return rows.map(toAgentDto);
 }
 
 export async function getWorkspaceSnapshot(
   db: StudyOsDb,
-  options: { now?: Date } = {},
+  options: { now?: Date; ownerId?: string; userDefaults?: WorkspaceUserDefaults } = {},
 ): Promise<WorkspaceSnapshot> {
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const [profile, members, agents] = await Promise.all([
-    ensureDefaultWorkspace(db, now),
-    db.select().from(workspaceMembers).orderBy(asc(workspaceMembers.created_at)),
-    ensureDefaultAgents(db, now),
+    ensureDefaultWorkspace(db, now, ownerId, options.userDefaults),
+    db
+      .select()
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.owner_id, ownerId))
+      .orderBy(asc(workspaceMembers.created_at)),
+    ensureDefaultAgents(db, now, ownerId),
   ]);
   return { profile, members, agents };
 }
@@ -372,11 +409,18 @@ export async function getWorkspaceSnapshot(
 export async function updateWorkspaceProfile(
   db: StudyOsDb,
   rawInput: unknown,
-  options: { now?: Date } = {},
+  options: { now?: Date; ownerId?: string; userDefaults?: WorkspaceUserDefaults } = {},
 ): Promise<WorkspaceProfileRow> {
   const patch = workspaceProfilePatchSchema.parse(rawInput);
   const now = options.now ?? new Date();
-  const existing = await ensureDefaultWorkspace(db, now);
+  const ownerId = resolveOwnerId(options.ownerId);
+  const profileId = workspaceProfileIdForOwner(ownerId);
+  const existing = await ensureDefaultWorkspace(
+    db,
+    now,
+    ownerId,
+    options.userDefaults,
+  );
   const timestamp = formatBangkokIso(now);
 
   const next: WorkspaceProfileRow = {
@@ -409,7 +453,12 @@ export async function updateWorkspaceProfile(
       share_code: next.share_code,
       updated_at: next.updated_at,
     })
-    .where(eq(workspaceProfiles.id, "default"));
+    .where(
+      and(
+        eq(workspaceProfiles.owner_id, ownerId),
+        eq(workspaceProfiles.id, profileId),
+      ),
+    );
 
   return next;
 }
@@ -417,22 +466,26 @@ export async function updateWorkspaceProfile(
 export async function upsertWorkspaceMember(
   db: StudyOsDb,
   rawInput: unknown,
-  options: { now?: Date } = {},
+  options: { now?: Date; ownerId?: string } = {},
 ): Promise<{ action: "created" | "updated"; member: WorkspaceMemberRow }> {
   const input = upsertWorkspaceMemberSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const timestamp = formatBangkokIso(now);
-  const id = input.id ?? `mem_${now.getTime()}_${randomBytes(3).toString("hex")}`;
+  const rawId =
+    input.id ?? `mem_${now.getTime()}_${randomBytes(3).toString("hex")}`;
+  const id = scopeEntityId(rawId, ownerId);
 
   const [existing] = await db
     .select()
     .from(workspaceMembers)
-    .where(eq(workspaceMembers.id, id))
+    .where(and(eq(workspaceMembers.owner_id, ownerId), eq(workspaceMembers.id, id)))
     .limit(1);
 
   if (!existing) {
     const row: WorkspaceMemberRow = {
       id,
+      owner_id: ownerId,
       name: input.name,
       email: input.email ?? null,
       role: input.role as WorkspaceMemberRole,
@@ -465,41 +518,50 @@ export async function upsertWorkspaceMember(
       avatar_color: updated.avatar_color,
       status: updated.status,
     })
-    .where(eq(workspaceMembers.id, id));
+    .where(
+      and(eq(workspaceMembers.owner_id, ownerId), eq(workspaceMembers.id, id)),
+    );
   return { action: "updated", member: updated };
 }
 
 export async function deleteWorkspaceMember(
   db: StudyOsDb,
   id: string,
+  options: { ownerId?: string } = {},
 ): Promise<{ deleted: true; id: string }> {
+  const ownerId = resolveOwnerId(options.ownerId);
   const [existing] = await db
     .select()
     .from(workspaceMembers)
-    .where(eq(workspaceMembers.id, id))
+    .where(and(eq(workspaceMembers.owner_id, ownerId), eq(workspaceMembers.id, id)))
     .limit(1);
   if (!existing) {
     throw new NotFoundError(`Member "${id}" not found`);
   }
-  await db.delete(workspaceMembers).where(eq(workspaceMembers.id, id));
+  await db
+    .delete(workspaceMembers)
+    .where(and(eq(workspaceMembers.owner_id, ownerId), eq(workspaceMembers.id, id)));
   return { deleted: true, id };
 }
 
 export async function upsertStudyAgent(
   db: StudyOsDb,
   rawInput: unknown,
-  options: { now?: Date } = {},
+  options: { now?: Date; ownerId?: string } = {},
 ): Promise<{ action: "created" | "updated"; agent: StudyAgentDto }> {
   const input = upsertStudyAgentSchema.parse(rawInput);
   const now = options.now ?? new Date();
-  await ensureDefaultAgents(db, now);
+  const ownerId = resolveOwnerId(options.ownerId);
+  await ensureDefaultAgents(db, now, ownerId);
   const timestamp = formatBangkokIso(now);
 
-  const id = input.id ?? `agent_${now.getTime()}_${randomBytes(3).toString("hex")}`;
+  const rawId =
+    input.id ?? `agent_${now.getTime()}_${randomBytes(3).toString("hex")}`;
+  const id = scopeEntityId(rawId, ownerId);
   const [existing] = await db
     .select()
     .from(studyAgents)
-    .where(eq(studyAgents.id, id))
+    .where(and(eq(studyAgents.owner_id, ownerId), eq(studyAgents.id, id)))
     .limit(1);
 
   const shortName = input.short_name?.trim() || input.name.slice(0, 22);
@@ -507,6 +569,7 @@ export async function upsertStudyAgent(
   if (!existing) {
     const row: StudyAgentRow = {
       id,
+      owner_id: ownerId,
       name: input.name,
       short_name: shortName,
       source_key: input.source_key,
@@ -547,12 +610,12 @@ export async function upsertStudyAgent(
       enabled: input.enabled ? 1 : 0,
       updated_at: timestamp,
     })
-    .where(eq(studyAgents.id, id));
+    .where(and(eq(studyAgents.owner_id, ownerId), eq(studyAgents.id, id)));
 
   const [updated] = await db
     .select()
     .from(studyAgents)
-    .where(eq(studyAgents.id, id))
+    .where(and(eq(studyAgents.owner_id, ownerId), eq(studyAgents.id, id)))
     .limit(1);
 
   return { action: "updated", agent: toAgentDto(updated ?? existing) };
@@ -561,11 +624,13 @@ export async function upsertStudyAgent(
 export async function deleteStudyAgent(
   db: StudyOsDb,
   id: string,
+  options: { ownerId?: string } = {},
 ): Promise<{ deleted: true; id: string }> {
+  const ownerId = resolveOwnerId(options.ownerId);
   const [existing] = await db
     .select()
     .from(studyAgents)
-    .where(eq(studyAgents.id, id))
+    .where(and(eq(studyAgents.owner_id, ownerId), eq(studyAgents.id, id)))
     .limit(1);
   if (!existing) {
     throw new NotFoundError(`Agent "${id}" not found`);
@@ -573,7 +638,9 @@ export async function deleteStudyAgent(
   if (existing.is_builtin === 1) {
     throw new Error("Cannot delete a built-in system agent; disable it instead.");
   }
-  await db.delete(studyAgents).where(eq(studyAgents.id, id));
+  await db
+    .delete(studyAgents)
+    .where(and(eq(studyAgents.owner_id, ownerId), eq(studyAgents.id, id)));
   return { deleted: true, id };
 }
 
@@ -581,16 +648,22 @@ export async function runStudyAgentNow(
   db: StudyOsDb,
   id: string,
   rawInput: unknown,
-  deps: { now?: Date; env?: Record<string, string | undefined>; fetchFn?: typeof fetch } = {},
+  deps: {
+    now?: Date;
+    ownerId?: string;
+    env?: Record<string, string | undefined>;
+    fetchFn?: typeof fetch;
+  } = {},
 ): Promise<{ ok: true; feed_item_id: string | null; agent: StudyAgentDto }> {
   const input = runStudyAgentSchema.parse(rawInput ?? {});
   const now = deps.now ?? new Date();
-  await ensureDefaultAgents(db, now);
+  const ownerId = resolveOwnerId(deps.ownerId);
+  await ensureDefaultAgents(db, now, ownerId);
 
   const [row] = await db
     .select()
     .from(studyAgents)
-    .where(eq(studyAgents.id, id))
+    .where(and(eq(studyAgents.owner_id, ownerId), eq(studyAgents.id, id)))
     .limit(1);
   if (!row) {
     throw new NotFoundError(`Agent "${id}" not found`);
@@ -624,7 +697,7 @@ export async function runStudyAgentNow(
         scope: agent.scope,
       },
     },
-    { now },
+    { now, ownerId },
   );
 
   await broadcastWebPush(
@@ -635,7 +708,7 @@ export async function runStudyAgentNow(
       url: "/",
       tag: `agent-run-${agent.id}-${now.getTime()}`,
     },
-    { env: deps.env, now, fetchFn: deps.fetchFn },
+    { env: deps.env, now, ownerId, fetchFn: deps.fetchFn },
   );
 
   return {

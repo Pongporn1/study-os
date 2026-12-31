@@ -46,6 +46,7 @@ import {
 } from "@/lib/preferences";
 import type {
   AgentFeedItem,
+  AuthUser,
   CoursesResponse,
   OverviewResponse,
   ProposalsResponse,
@@ -82,6 +83,8 @@ interface StudySettingsModalProps {
   proposalsData: ProposalsResponse | null;
   feedItems: AgentFeedItem[];
   workspace: WorkspaceSnapshot | null;
+  authUser?: AuthUser | null;
+  isOwner?: boolean;
   onRefreshAll: () => Promise<void>;
   onRefreshWorkspace: () => Promise<void>;
   onOpenAgentCreator: () => void;
@@ -122,6 +125,8 @@ export function StudySettingsModal({
   proposalsData,
   feedItems,
   workspace,
+  authUser = null,
+  isOwner = true,
   onRefreshAll,
   onRefreshWorkspace,
   onOpenAgentCreator,
@@ -1434,126 +1439,141 @@ export function StudySettingsModal({
             {/* 6. MCP, REAL GOOGLE SYNC & REAL FILE UPLOAD */}
             {page === "mcp" ? (
               <div className="space-y-4">
-                <div
-                  className="space-y-2.5 rounded-2xl p-4"
-                  style={{
-                    background: "var(--bg-inset)",
-                    border: "1px solid var(--border-outer)",
-                  }}
-                >
-                  <div className="flex items-center gap-2 text-xs font-bold">
-                    <RiTerminalBoxLine className="h-4 w-4 text-text-brand" />
-                    <span>MCP Server Endpoint (24 Tools · OAuth 2.1 + Bearer)</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <code
-                      className="flex-1 truncate rounded-xl px-3 py-2 text-xs"
-                      style={{ background: "var(--bg-card)" }}
+                {isOwner ? (
+                  <>
+                    <div
+                      className="space-y-2.5 rounded-2xl p-4"
+                      style={{
+                        background: "var(--bg-inset)",
+                        border: "1px solid var(--border-outer)",
+                      }}
                     >
-                      {mcpUrl}
-                    </code>
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      leadingIcon={RiFileCopyLine}
-                      onClick={() => void copyText(mcpUrl, "MCP URL")}
-                    >
-                      คัดลอก URL
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      leadingIcon={RiFileCopyLine}
-                      onClick={() =>
-                        void copyText(mcpJsonSnippet, "MCP JSON Config")
-                      }
-                    >
-                      คัดลอก JSON
-                    </Button>
-                  </div>
-                </div>
+                      <div className="flex items-center gap-2 text-xs font-bold">
+                        <RiTerminalBoxLine className="h-4 w-4 text-text-brand" />
+                        <span>MCP Server Endpoint (24 Tools · OAuth 2.1 + Bearer)</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code
+                          className="flex-1 truncate rounded-xl px-3 py-2 text-xs"
+                          style={{ background: "var(--bg-card)" }}
+                        >
+                          {mcpUrl}
+                        </code>
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          leadingIcon={RiFileCopyLine}
+                          onClick={() => void copyText(mcpUrl, "MCP URL")}
+                        >
+                          คัดลอก URL
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          leadingIcon={RiFileCopyLine}
+                          onClick={() =>
+                            void copyText(mcpJsonSnippet, "MCP JSON Config")
+                          }
+                        >
+                          คัดลอก JSON
+                        </Button>
+                      </div>
+                    </div>
 
-                {/* Real Calendar & Drive Sync */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {/* Real Calendar & Drive Sync */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div
+                        className="space-y-2.5 rounded-2xl p-4"
+                        style={{
+                          background: "var(--bg-inset)",
+                          border: "1px solid var(--border-outer)",
+                        }}
+                      >
+                        <div className="flex items-center gap-2 text-xs font-bold">
+                          <RiCalendarCheckLine className="h-4 w-4 text-text-brand" />
+                          <span>Google Calendar Sync</span>
+                        </div>
+                        <div
+                          className="text-[11px]"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          ซิงก์แล้ว {overview?.sync_telemetry.calendar_synced_count ?? 0} อีเวนต์
+                          {overview?.sync_telemetry.last_calendar_sync_at
+                            ? ` · ล่าสุด ${overview.sync_telemetry.last_calendar_sync_at.slice(0, 16).replace("T", " ")}`
+                            : ""}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="secondary"
+                            size="xs"
+                            loading={busyKey === "cal-dry"}
+                            onClick={() => void handleSyncCalendar(true)}
+                          >
+                            ทดสอบ (Dry-run)
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="xs"
+                            loading={busyKey === "cal-live"}
+                            onClick={() => void handleSyncCalendar(false)}
+                          >
+                            ซิงก์จริง
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div
+                        className="space-y-2.5 rounded-2xl p-4"
+                        style={{
+                          background: "var(--bg-inset)",
+                          border: "1px solid var(--border-outer)",
+                        }}
+                      >
+                        <div className="flex items-center gap-2 text-xs font-bold">
+                          <RiFolderLine className="h-4 w-4 text-emerald-500" />
+                          <span>Google Drive Watch ({driveWatches.length} โฟลเดอร์)</span>
+                        </div>
+                        <div
+                          className="text-[11px]"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          {driveWatches.length > 0
+                            ? driveWatches.map((w) => w.course_code).join(", ")
+                            : "ยังไม่มีโฟลเดอร์ที่เฝ้าดู"}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="secondary"
+                            size="xs"
+                            loading={busyKey === "drive-dry"}
+                            onClick={() => void handleCheckDrive(true)}
+                          >
+                            สแกนทดสอบ
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="xs"
+                            loading={busyKey === "drive-live"}
+                            onClick={() => void handleCheckDrive(false)}
+                          >
+                            สแกนไฟล์ใหม่
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
                   <div
-                    className="space-y-2.5 rounded-2xl p-4"
+                    className="rounded-2xl p-4 text-xs leading-relaxed"
                     style={{
                       background: "var(--bg-inset)",
+                      color: "var(--text-secondary)",
                       border: "1px solid var(--border-outer)",
                     }}
                   >
-                    <div className="flex items-center gap-2 text-xs font-bold">
-                      <RiCalendarCheckLine className="h-4 w-4 text-text-brand" />
-                      <span>Google Calendar Sync</span>
-                    </div>
-                    <div
-                      className="text-[11px]"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      ซิงก์แล้ว {overview?.sync_telemetry.calendar_synced_count ?? 0} อีเวนต์
-                      {overview?.sync_telemetry.last_calendar_sync_at
-                        ? ` · ล่าสุด ${overview.sync_telemetry.last_calendar_sync_at.slice(0, 16).replace("T", " ")}`
-                        : ""}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        loading={busyKey === "cal-dry"}
-                        onClick={() => void handleSyncCalendar(true)}
-                      >
-                        ทดสอบ (Dry-run)
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="xs"
-                        loading={busyKey === "cal-live"}
-                        onClick={() => void handleSyncCalendar(false)}
-                      >
-                        ซิงก์จริง
-                      </Button>
-                    </div>
+                    บัญชี {authUser?.email || "ส่วนตัว"} ใช้พื้นที่ฐานข้อมูลแยกอิสระ — การเชื่อมต่อ MCP, Google Calendar และ Google Drive ระดับเซิร์ฟเวอร์สงวนไว้สำหรับเจ้าของระบบ (Workspace Owner) เท่านั้น แต่คุณสามารถอัปโหลดไฟล์งานเข้า Proposals ด้านล่างได้ตามปกติ
                   </div>
-
-                  <div
-                    className="space-y-2.5 rounded-2xl p-4"
-                    style={{
-                      background: "var(--bg-inset)",
-                      border: "1px solid var(--border-outer)",
-                    }}
-                  >
-                    <div className="flex items-center gap-2 text-xs font-bold">
-                      <RiFolderLine className="h-4 w-4 text-emerald-500" />
-                      <span>Google Drive Watch ({driveWatches.length} โฟลเดอร์)</span>
-                    </div>
-                    <div
-                      className="text-[11px]"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      {driveWatches.length > 0
-                        ? driveWatches.map((w) => w.course_code).join(", ")
-                        : "ยังไม่มีโฟลเดอร์ที่เฝ้าดู"}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        loading={busyKey === "drive-dry"}
-                        onClick={() => void handleCheckDrive(true)}
-                      >
-                        สแกนทดสอบ
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="xs"
-                        loading={busyKey === "drive-live"}
-                        onClick={() => void handleCheckDrive(false)}
-                      >
-                        สแกนไฟล์ใหม่
-                      </Button>
-                    </div>
-                  </div>
-                </div>
+                )}
 
                 {/* Real Upload Ingest */}
                 <div

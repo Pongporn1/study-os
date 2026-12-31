@@ -107,6 +107,7 @@ import { applyThemeCleanly } from "@/lib/theme";
 import type {
   AgentAlertSource,
   AgentFeedItem,
+  AuthUser,
   CoursesResponse,
   DashboardTab,
   OverviewResponse,
@@ -193,8 +194,10 @@ export function App() {
   );
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [googleLoginEnabled, setGoogleLoginEnabled] = useState(false);
   const [today, setToday] = useState("2026-12-28");
+  const isOwner = authUser?.role === "owner";
 
   const [activeTab, setActiveTab] = useState<DashboardTab>(() =>
     pathnameToTab(window.location.pathname),
@@ -424,12 +427,14 @@ export function App() {
           setModalDate(res.today);
         }
         setAuthenticated(res.authenticated);
+        setAuthUser(res.user ?? null);
         setGoogleLoginEnabled(Boolean(res.google_login_enabled));
         setAuthChecked(true);
       })
       .catch(() => {
         if (!mounted) return;
         setAuthenticated(false);
+        setAuthUser(null);
         setAuthChecked(true);
       });
     return () => {
@@ -445,6 +450,7 @@ export function App() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthenticated(false);
+        setAuthUser(null);
       }
     }
   }, []);
@@ -457,6 +463,7 @@ export function App() {
         if (err instanceof ApiError && err.status === 401) {
           authFailed = true;
           setAuthenticated(false);
+          setAuthUser(null);
           return;
         }
         if (!opts?.silent && !authFailed) {
@@ -554,6 +561,7 @@ export function App() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthenticated(false);
+        setAuthUser(null);
       }
     }
   }, []);
@@ -841,11 +849,14 @@ export function App() {
     try {
       await studyApi.logout();
       setAuthenticated(false);
+      setAuthUser(null);
       setOverview(null);
       setTasksData(null);
       setCoursesData(null);
       setProposalsData(null);
       setWorkspace(null);
+      setFeedItems([]);
+      setFeedUnreadCount(0);
       showToast("ออกจากระบบแล้ว", "info");
     } catch {
       showToast("ออกจากระบบไม่สำเร็จ", "error");
@@ -897,6 +908,10 @@ export function App() {
             onToggleTheme={toggleTheme}
             onAuthenticated={() => {
               setAuthenticated(true);
+              void studyApi
+                .getAuthStatus()
+                .then((res) => setAuthUser(res.user ?? null))
+                .catch(() => {});
               if (window.location.pathname === "/login") {
                 window.history.replaceState({}, "", "/");
                 setActiveTab("overview");
@@ -1116,11 +1131,31 @@ export function App() {
                           )}
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-semibold">
-                            {workspace?.profile.display_name || "ผู้ใช้งาน StudyOS"}
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[13px] font-semibold">
+                              {workspace?.profile.display_name ||
+                                authUser?.name ||
+                                "ผู้ใช้งาน StudyOS"}
+                            </span>
+                            <span
+                              className="shrink-0 rounded px-1.5 py-px text-[9.5px] font-bold uppercase"
+                              style={{
+                                background: isOwner
+                                  ? "var(--accent-soft)"
+                                  : "var(--success-soft)",
+                                color: isOwner
+                                  ? "var(--accent)"
+                                  : "var(--success)",
+                              }}
+                            >
+                              {isOwner
+                                ? tx(locale, "เจ้าของ", "Owner")
+                                : tx(locale, "ส่วนตัว", "Private")}
+                            </span>
                           </div>
                           <div className="truncate text-[11px] text-text-secondary">
-                            {workspace?.profile.email ||
+                            {authUser?.email ||
+                              workspace?.profile.email ||
                               `${workspace?.members.length ?? 1} สมาชิก · ${workspace?.agents.filter((a) => a.enabled).length ?? 4} Agents`}
                           </div>
                         </div>
@@ -1621,6 +1656,8 @@ export function App() {
                     overview={overview}
                     coursesData={coursesData}
                     workspace={workspace}
+                    authUser={authUser}
+                    isOwner={isOwner}
                     onRefresh={loadAll}
                     onRefreshWorkspace={loadWorkspace}
                     onSwitchToProposals={() => switchTab("proposals")}
@@ -1793,6 +1830,8 @@ export function App() {
                 proposalsData={proposalsData}
                 feedItems={feedItems}
                 workspace={workspace}
+                authUser={authUser}
+                isOwner={isOwner}
                 onRefreshAll={handleRefreshAll}
                 onRefreshWorkspace={loadWorkspace}
                 onOpenAgentCreator={() => {

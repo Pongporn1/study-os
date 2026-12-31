@@ -8,6 +8,7 @@ import {
   type AgentFeedItemRow,
   type AgentFeedSource,
 } from "../db/schema.js";
+import { resolveOwnerId, scopeEntityId } from "./tenant.js";
 import { formatBangkokIso } from "./time.js";
 import { dateStringSchema, NotFoundError } from "./validators.js";
 
@@ -127,40 +128,56 @@ function inferJumpDate(text: string): string | null {
   return parsed.success ? parsed.data : null;
 }
 
-async function countUnreadActive(db: StudyOsDb): Promise<number> {
+async function countUnreadActive(
+  db: StudyOsDb,
+  ownerId: string,
+): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)` })
     .from(agentFeedItems)
-    .where(and(eq(agentFeedItems.archived, 0), isNull(agentFeedItems.read_at)));
+    .where(
+      and(
+        eq(agentFeedItems.owner_id, ownerId),
+        eq(agentFeedItems.archived, 0),
+        isNull(agentFeedItems.read_at),
+      ),
+    );
   return Number(row?.count ?? 0);
 }
 
 /**
- * Inserts a new item into `agent_feed_items`.
- * Deduplicates silently when `dedupe_key` already exists in the table.
+ * Inserts a new item into `agent_feed_items` scoped to `ownerId`.
+ * Deduplicates silently when `dedupe_key` already exists for this owner.
  */
 export async function createAgentFeedItem(
   db: StudyOsDb,
   input: CreateAgentFeedItemInput,
-  options: { now?: Date } = {},
+  options: { now?: Date; ownerId?: string } = {},
 ): Promise<AgentFeedItemDto | null> {
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const createdAt = input.created_at ?? formatBangkokIso(now);
 
   if (input.dedupe_key) {
     const [existing] = await db
       .select()
       .from(agentFeedItems)
-      .where(eq(agentFeedItems.dedupe_key, input.dedupe_key))
+      .where(
+        and(
+          eq(agentFeedItems.owner_id, ownerId),
+          eq(agentFeedItems.dedupe_key, input.dedupe_key),
+        ),
+      )
       .limit(1);
     if (existing) {
       return toDto(existing);
     }
   }
 
-  const id =
+  const rawId =
     input.id?.trim() ||
     `af_${now.getTime()}_${randomBytes(3).toString("hex")}`;
+  const id = scopeEntityId(rawId, ownerId);
   const fullBody = (input.full_body ?? input.body).trim();
   const shortBody = input.body.replace(/\s+/g, " ").trim().slice(0, 220);
   const combined = `${input.title}\n${fullBody}`;
@@ -173,6 +190,7 @@ export async function createAgentFeedItem(
 
   const rowValues = {
     id,
+    owner_id: ownerId,
     source: input.source,
     title: input.title.trim().slice(0, 200),
     body: shortBody || input.title.trim().slice(0, 200),
@@ -193,7 +211,7 @@ export async function createAgentFeedItem(
   const [saved] = await db
     .select()
     .from(agentFeedItems)
-    .where(eq(agentFeedItems.id, id))
+    .where(and(eq(agentFeedItems.owner_id, ownerId), eq(agentFeedItems.id, id)))
     .limit(1);
   return saved ? toDto(saved) : null;
 }
@@ -204,10 +222,12 @@ export async function listAgentFeed(
     limit?: number;
     source?: AgentFeedSource;
     include_archived?: boolean;
+    ownerId?: string;
   } = {},
 ): Promise<ListAgentFeedResult> {
   const limit = Math.min(Math.max(Math.floor(options.limit ?? 20), 1), 100);
-  const conditions = [];
+  const ownerId = resolveOwnerId(options.ownerId);
+  const conditions = [eq(agentFeedItems.owner_id, ownerId)];
 
   if (!options.include_archived) {
     conditions.push(eq(agentFeedItems.archived, 0));
@@ -216,21 +236,14 @@ export async function listAgentFeed(
     conditions.push(eq(agentFeedItems.source, options.source));
   }
 
-  const rows =
-    conditions.length > 0
-      ? await db
-          .select()
-          .from(agentFeedItems)
-          .where(and(...conditions))
-          .orderBy(desc(agentFeedItems.created_at), desc(agentFeedItems.id))
-          .limit(limit)
-      : await db
-          .select()
-          .from(agentFeedItems)
-          .orderBy(desc(agentFeedItems.created_at), desc(agentFeedItems.id))
-          .limit(limit);
+  const rows = await db
+    .select()
+    .from(agentFeedItems)
+    .where(and(...conditions))
+    .orderBy(desc(agentFeedItems.created_at), desc(agentFeedItems.id))
+    .limit(limit);
 
-  const unreadCount = await countUnreadActive(db);
+  const unreadCount = await countUnreadActive(db, ownerId);
   return {
     items: rows.map(toDto),
     unreadCount,
@@ -242,15 +255,16 @@ export async function updateAgentFeedItem(
   db: StudyOsDb,
   id: string,
   rawPatch: unknown,
-  options: { now?: Date } = {},
+  options: { now?: Date; ownerId?: string } = {},
 ): Promise<{ item: AgentFeedItemDto; unreadCount: number }> {
   const patch = updateAgentFeedItemSchema.parse(rawPatch);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
 
   const [existing] = await db
     .select()
     .from(agentFeedItems)
-    .where(eq(agentFeedItems.id, id))
+    .where(and(eq(agentFeedItems.owner_id, ownerId), eq(agentFeedItems.id, id)))
     .limit(1);
 
   if (!existing) {
@@ -275,15 +289,15 @@ export async function updateAgentFeedItem(
       starred: nextStarred,
       archived: nextArchived,
     })
-    .where(eq(agentFeedItems.id, id));
+    .where(and(eq(agentFeedItems.owner_id, ownerId), eq(agentFeedItems.id, id)));
 
   const [updated] = await db
     .select()
     .from(agentFeedItems)
-    .where(eq(agentFeedItems.id, id))
+    .where(and(eq(agentFeedItems.owner_id, ownerId), eq(agentFeedItems.id, id)))
     .limit(1);
 
-  const unreadCount = await countUnreadActive(db);
+  const unreadCount = await countUnreadActive(db, ownerId);
   return {
     item: toDto(updated ?? existing),
     unreadCount,
@@ -292,17 +306,24 @@ export async function updateAgentFeedItem(
 
 export async function markAllAgentFeedRead(
   db: StudyOsDb,
-  options: { now?: Date } = {},
+  options: { now?: Date; ownerId?: string } = {},
 ): Promise<{ marked_count: number; unreadCount: number }> {
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const readAt = formatBangkokIso(now);
 
-  const beforeUnread = await countUnreadActive(db);
+  const beforeUnread = await countUnreadActive(db, ownerId);
   if (beforeUnread > 0) {
     await db
       .update(agentFeedItems)
       .set({ read_at: readAt })
-      .where(and(eq(agentFeedItems.archived, 0), isNull(agentFeedItems.read_at)));
+      .where(
+        and(
+          eq(agentFeedItems.owner_id, ownerId),
+          eq(agentFeedItems.archived, 0),
+          isNull(agentFeedItems.read_at),
+        ),
+      );
   }
 
   return {
@@ -314,9 +335,16 @@ export async function markAllAgentFeedRead(
 export async function archiveAgentFeedByDedupeKey(
   db: StudyOsDb,
   dedupeKey: string,
+  options: { ownerId?: string } = {},
 ): Promise<void> {
+  const ownerId = resolveOwnerId(options.ownerId);
   await db
     .update(agentFeedItems)
     .set({ archived: 1 })
-    .where(eq(agentFeedItems.dedupe_key, dedupeKey));
+    .where(
+      and(
+        eq(agentFeedItems.owner_id, ownerId),
+        eq(agentFeedItems.dedupe_key, dedupeKey),
+      ),
+    );
 }

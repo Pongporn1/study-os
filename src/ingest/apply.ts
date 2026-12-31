@@ -15,6 +15,13 @@ import {
   type ProposalStatus,
 } from "../db/schema.js";
 import { createAgentFeedItem } from "../core/agent-feed.js";
+import {
+  resolveOwnerId,
+  scopeEntityId,
+  toExternalCourseCode,
+  toInternalCourseCode,
+  toInternalCourseCodeNullable,
+} from "../core/tenant.js";
 import { formatBangkokIso, todayBangkokDate } from "../core/time.js";
 import {
   ConflictError,
@@ -68,6 +75,16 @@ function generateProposalId(now: Date): string {
   return `prop_${yyyymmdd}_${suffix}`;
 }
 
+function externalizeProposal(
+  row: IngestProposalRow,
+  ownerId: string,
+): IngestProposalRow {
+  return {
+    ...row,
+    course_code: toExternalCourseCode(row.course_code, ownerId),
+  };
+}
+
 /**
  * Stages a validated ingest proposal in `ingest_proposals` with status='pending'.
  * NEVER modifies courses, sessions, tasks, or resources directly.
@@ -79,17 +96,23 @@ export async function proposeIngest(
 ): Promise<ProposeIngestResult> {
   const input = proposeIngestInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const createdAt = formatBangkokIso(now);
 
-  const diff = await computeIngestDiff(db, input.payload);
-  const proposalId = generateProposalId(now);
+  const diff = await computeIngestDiff(db, input.payload, ownerId);
+  const proposalId = scopeEntityId(generateProposalId(now), ownerId);
   const previewText = formatDiffPreview(proposalId, input.source_ref, diff);
+  const internalCourseCode = toInternalCourseCodeNullable(
+    input.course_code ?? null,
+    ownerId,
+  );
 
   await db.insert(ingestProposals).values({
     id: proposalId,
+    owner_id: ownerId,
     source_kind: input.source_kind,
     source_ref: input.source_ref,
-    course_code: input.course_code ?? null,
+    course_code: internalCourseCode,
     payload_json: JSON.stringify(input.payload),
     diff_summary_json: JSON.stringify(diff),
     status: "pending",
@@ -118,7 +141,7 @@ export async function proposeIngest(
         counts: diff.counts,
       },
     },
-    { now },
+    { now, ownerId },
   );
 
   return {
@@ -136,34 +159,51 @@ export async function proposeIngest(
 export async function listProposals(
   db: StudyOsDb,
   status?: ProposalStatus,
+  options: CoreOptions = {},
 ): Promise<IngestProposalRow[]> {
+  const ownerId = resolveOwnerId(options.ownerId);
   if (status !== undefined) {
     const validStatus = proposalStatusSchema.parse(status);
-    return db
+    const rows = await db
       .select()
       .from(ingestProposals)
-      .where(eq(ingestProposals.status, validStatus))
+      .where(
+        and(
+          eq(ingestProposals.owner_id, ownerId),
+          eq(ingestProposals.status, validStatus),
+        ),
+      )
       .orderBy(desc(ingestProposals.created_at), desc(ingestProposals.id));
+    return rows.map((r) => externalizeProposal(r, ownerId));
   }
-  return db
+  const rows = await db
     .select()
     .from(ingestProposals)
+    .where(eq(ingestProposals.owner_id, ownerId))
     .orderBy(desc(ingestProposals.created_at), desc(ingestProposals.id));
+  return rows.map((r) => externalizeProposal(r, ownerId));
 }
 
 export async function getProposal(
   db: StudyOsDb,
   proposalId: string,
+  options: CoreOptions = {},
 ): Promise<IngestProposalRow> {
+  const ownerId = resolveOwnerId(options.ownerId);
   const [row] = await db
     .select()
     .from(ingestProposals)
-    .where(eq(ingestProposals.id, proposalId))
+    .where(
+      and(
+        eq(ingestProposals.owner_id, ownerId),
+        eq(ingestProposals.id, proposalId),
+      ),
+    )
     .limit(1);
   if (!row) {
     throw new NotFoundError(`Proposal "${proposalId}" not found`);
   }
-  return row;
+  return externalizeProposal(row, ownerId);
 }
 
 /**
@@ -179,9 +219,10 @@ export async function reviewProposal(
 ): Promise<ReviewProposalResult> {
   const input = reviewProposalInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const decidedAt = formatBangkokIso(now);
 
-  const proposal = await getProposal(db, input.proposal_id);
+  const proposal = await getProposal(db, input.proposal_id, { ownerId });
   if (proposal.status !== "pending") {
     throw new ConflictError(
       `Proposal "${proposal.id}" has status "${proposal.status}" and cannot be reviewed again`,
@@ -196,7 +237,12 @@ export async function reviewProposal(
         decided_at: decidedAt,
         decision_note: input.note ?? null,
       })
-      .where(eq(ingestProposals.id, proposal.id));
+      .where(
+        and(
+          eq(ingestProposals.owner_id, ownerId),
+          eq(ingestProposals.id, proposal.id),
+        ),
+      );
 
     return {
       proposal_id: proposal.id,
@@ -216,27 +262,46 @@ export async function reviewProposal(
   if (db instanceof DrizzleD1Database) {
     const d1Db = db as DrizzleD1Database<typeof schema>;
     const existingCourses = new Map(
-      (await d1Db.select().from(courses)).map((r) => [r.code, r]),
+      (
+        await d1Db
+          .select()
+          .from(courses)
+          .where(eq(courses.owner_id, ownerId))
+      ).map((r) => [r.code, r]),
     );
     const existingSessions = new Map(
-      (await d1Db.select().from(sessions)).map((r) => [r.id, r]),
+      (
+        await d1Db
+          .select()
+          .from(sessions)
+          .where(eq(sessions.owner_id, ownerId))
+      ).map((r) => [r.id, r]),
     );
     const existingTasks = new Map(
-      (await d1Db.select().from(tasks)).map((r) => [r.id, r]),
+      (
+        await d1Db.select().from(tasks).where(eq(tasks.owner_id, ownerId))
+      ).map((r) => [r.id, r]),
     );
     const existingResources = new Map(
-      (await d1Db.select().from(resources)).map((r) => [r.id, r]),
+      (
+        await d1Db
+          .select()
+          .from(resources)
+          .where(eq(resources.owner_id, ownerId))
+      ).map((r) => [r.id, r]),
     );
 
     const statements: BatchItem<"sqlite">[] = [];
     let protectedDone = 0;
 
     for (const c of parsedPayload.courses) {
-      const existing = existingCourses.get(c.code);
+      const internalCode = toInternalCourseCode(c.code, ownerId);
+      const existing = existingCourses.get(internalCode);
       if (!existing) {
         statements.push(
           d1Db.insert(courses).values({
-            code: c.code,
+            code: internalCode,
+            owner_id: ownerId,
             name: c.name,
             term: c.term,
             instructor: c.instructor ?? null,
@@ -276,18 +341,26 @@ export async function reviewProposal(
                   : existing.mine_book_path,
               updated_at: decidedAt,
             })
-            .where(eq(courses.code, c.code)),
+            .where(
+              and(
+                eq(courses.owner_id, ownerId),
+                eq(courses.code, internalCode),
+              ),
+            ),
         );
       }
     }
 
     for (const s of parsedPayload.sessions) {
-      const existing = existingSessions.get(s.id);
+      const sid = scopeEntityId(s.id, ownerId);
+      const internalCourseCode = toInternalCourseCode(s.course_code, ownerId);
+      const existing = existingSessions.get(sid);
       if (!existing) {
         statements.push(
           d1Db.insert(sessions).values({
-            id: s.id,
-            course_code: s.course_code,
+            id: sid,
+            owner_id: ownerId,
+            course_code: internalCourseCode,
             session_no: s.session_no ?? null,
             date: s.date,
             start_time: s.start_time ?? null,
@@ -304,7 +377,7 @@ export async function reviewProposal(
           d1Db
             .update(sessions)
             .set({
-              course_code: s.course_code,
+              course_code: internalCourseCode,
               session_no:
                 s.session_no !== undefined ? s.session_no : existing.session_no,
               date: s.date,
@@ -322,19 +395,33 @@ export async function reviewProposal(
                   : existing.override_note,
               updated_at: decidedAt,
             })
-            .where(eq(sessions.id, s.id)),
+            .where(
+              and(eq(sessions.owner_id, ownerId), eq(sessions.id, sid)),
+            ),
         );
       }
     }
 
     for (const t of parsedPayload.tasks) {
-      const existing = existingTasks.get(t.id);
+      const tid = scopeEntityId(t.id, ownerId);
+      const internalCourseCode =
+        t.course_code !== undefined
+          ? toInternalCourseCodeNullable(t.course_code, ownerId)
+          : undefined;
+      const scopedProjectId =
+        t.project_id !== undefined
+          ? t.project_id
+            ? scopeEntityId(t.project_id, ownerId)
+            : null
+          : undefined;
+      const existing = existingTasks.get(tid);
       if (!existing) {
         statements.push(
           d1Db.insert(tasks).values({
-            id: t.id,
-            course_code: t.course_code ?? null,
-            project_id: t.project_id ?? null,
+            id: tid,
+            owner_id: ownerId,
+            course_code: internalCourseCode ?? null,
+            project_id: scopedProjectId ?? null,
             title: t.title,
             type: t.type,
             due_at: t.due_at ?? null,
@@ -355,11 +442,13 @@ export async function reviewProposal(
             .update(tasks)
             .set({
               course_code:
-                t.course_code !== undefined
-                  ? t.course_code
+                internalCourseCode !== undefined
+                  ? internalCourseCode
                   : existing.course_code,
               project_id:
-                t.project_id !== undefined ? t.project_id : existing.project_id,
+                scopedProjectId !== undefined
+                  ? scopedProjectId
+                  : existing.project_id,
               title: t.title,
               type: t.type,
               due_at: t.due_at !== undefined ? t.due_at : existing.due_at,
@@ -373,19 +462,31 @@ export async function reviewProposal(
               notes: t.notes !== undefined ? t.notes : existing.notes,
               updated_at: decidedAt,
             })
-            .where(eq(tasks.id, t.id)),
+            .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, tid))),
         );
       }
     }
 
     for (const r of parsedPayload.resources) {
-      const existing = existingResources.get(r.id);
+      const rid = scopeEntityId(r.id, ownerId);
+      const internalCourseCode =
+        r.course_code !== undefined
+          ? toInternalCourseCodeNullable(r.course_code, ownerId)
+          : undefined;
+      const scopedProjectId =
+        r.project_id !== undefined
+          ? r.project_id
+            ? scopeEntityId(r.project_id, ownerId)
+            : null
+          : undefined;
+      const existing = existingResources.get(rid);
       if (!existing) {
         statements.push(
           d1Db.insert(resources).values({
-            id: r.id,
-            course_code: r.course_code ?? null,
-            project_id: r.project_id ?? null,
+            id: rid,
+            owner_id: ownerId,
+            course_code: internalCourseCode ?? null,
+            project_id: scopedProjectId ?? null,
             title: r.title,
             kind: r.kind,
             url: r.url,
@@ -398,17 +499,21 @@ export async function reviewProposal(
             .update(resources)
             .set({
               course_code:
-                r.course_code !== undefined
-                  ? r.course_code
+                internalCourseCode !== undefined
+                  ? internalCourseCode
                   : existing.course_code,
               project_id:
-                r.project_id !== undefined ? r.project_id : existing.project_id,
+                scopedProjectId !== undefined
+                  ? scopedProjectId
+                  : existing.project_id,
               title: r.title,
               kind: r.kind,
               url: r.url,
               last_checked_at: r.last_checked_at ?? decidedAt,
             })
-            .where(eq(resources.id, r.id)),
+            .where(
+              and(eq(resources.owner_id, ownerId), eq(resources.id, rid)),
+            ),
         );
       }
     }
@@ -422,6 +527,7 @@ export async function reviewProposal(
       })
       .where(
         and(
+          eq(ingestProposals.owner_id, ownerId),
           eq(ingestProposals.id, proposal.id),
           eq(ingestProposals.status, "pending"),
         ),
@@ -453,7 +559,12 @@ export async function reviewProposal(
     const [fresh] = await tx
       .select()
       .from(ingestProposals)
-      .where(eq(ingestProposals.id, proposal.id))
+      .where(
+        and(
+          eq(ingestProposals.owner_id, ownerId),
+          eq(ingestProposals.id, proposal.id),
+        ),
+      )
       .limit(1);
 
     if (!fresh || fresh.status !== "pending") {
@@ -466,15 +577,19 @@ export async function reviewProposal(
 
     // 1. Courses
     for (const c of parsedPayload.courses) {
+      const internalCode = toInternalCourseCode(c.code, ownerId);
       const [existing] = await tx
         .select()
         .from(courses)
-        .where(eq(courses.code, c.code))
+        .where(
+          and(eq(courses.owner_id, ownerId), eq(courses.code, internalCode)),
+        )
         .limit(1);
 
       if (!existing) {
         await tx.insert(courses).values({
-          code: c.code,
+          code: internalCode,
+          owner_id: ownerId,
           name: c.name,
           term: c.term,
           instructor: c.instructor ?? null,
@@ -512,22 +627,27 @@ export async function reviewProposal(
                 : existing.mine_book_path,
             updated_at: decidedAt,
           })
-          .where(eq(courses.code, c.code));
+          .where(
+            and(eq(courses.owner_id, ownerId), eq(courses.code, internalCode)),
+          );
       }
     }
 
     // 2. Sessions
     for (const s of parsedPayload.sessions) {
+      const sid = scopeEntityId(s.id, ownerId);
+      const internalCourseCode = toInternalCourseCode(s.course_code, ownerId);
       const [existing] = await tx
         .select()
         .from(sessions)
-        .where(eq(sessions.id, s.id))
+        .where(and(eq(sessions.owner_id, ownerId), eq(sessions.id, sid)))
         .limit(1);
 
       if (!existing) {
         await tx.insert(sessions).values({
-          id: s.id,
-          course_code: s.course_code,
+          id: sid,
+          owner_id: ownerId,
+          course_code: internalCourseCode,
           session_no: s.session_no ?? null,
           date: s.date,
           start_time: s.start_time ?? null,
@@ -542,7 +662,7 @@ export async function reviewProposal(
         await tx
           .update(sessions)
           .set({
-            course_code: s.course_code,
+            course_code: internalCourseCode,
             session_no:
               s.session_no !== undefined ? s.session_no : existing.session_no,
             date: s.date,
@@ -558,23 +678,35 @@ export async function reviewProposal(
                 : existing.override_note,
             updated_at: decidedAt,
           })
-          .where(eq(sessions.id, s.id));
+          .where(and(eq(sessions.owner_id, ownerId), eq(sessions.id, sid)));
       }
     }
 
     // 3. Tasks (enforce protected_done_status inside transaction!)
     for (const t of parsedPayload.tasks) {
+      const tid = scopeEntityId(t.id, ownerId);
+      const internalCourseCode =
+        t.course_code !== undefined
+          ? toInternalCourseCodeNullable(t.course_code, ownerId)
+          : undefined;
+      const scopedProjectId =
+        t.project_id !== undefined
+          ? t.project_id
+            ? scopeEntityId(t.project_id, ownerId)
+            : null
+          : undefined;
       const [existing] = await tx
         .select()
         .from(tasks)
-        .where(eq(tasks.id, t.id))
+        .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, tid)))
         .limit(1);
 
       if (!existing) {
         await tx.insert(tasks).values({
-          id: t.id,
-          course_code: t.course_code ?? null,
-          project_id: t.project_id ?? null,
+          id: tid,
+          owner_id: ownerId,
+          course_code: internalCourseCode ?? null,
+          project_id: scopedProjectId ?? null,
           title: t.title,
           type: t.type,
           due_at: t.due_at ?? null,
@@ -594,11 +726,13 @@ export async function reviewProposal(
           .update(tasks)
           .set({
             course_code:
-              t.course_code !== undefined
-                ? t.course_code
+              internalCourseCode !== undefined
+                ? internalCourseCode
                 : existing.course_code,
             project_id:
-              t.project_id !== undefined ? t.project_id : existing.project_id,
+              scopedProjectId !== undefined
+                ? scopedProjectId
+                : existing.project_id,
             title: t.title,
             type: t.type,
             due_at: t.due_at !== undefined ? t.due_at : existing.due_at,
@@ -610,23 +744,35 @@ export async function reviewProposal(
             notes: t.notes !== undefined ? t.notes : existing.notes,
             updated_at: decidedAt,
           })
-          .where(eq(tasks.id, t.id));
+          .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, tid)));
       }
     }
 
     // 4. Resources
     for (const r of parsedPayload.resources) {
+      const rid = scopeEntityId(r.id, ownerId);
+      const internalCourseCode =
+        r.course_code !== undefined
+          ? toInternalCourseCodeNullable(r.course_code, ownerId)
+          : undefined;
+      const scopedProjectId =
+        r.project_id !== undefined
+          ? r.project_id
+            ? scopeEntityId(r.project_id, ownerId)
+            : null
+          : undefined;
       const [existing] = await tx
         .select()
         .from(resources)
-        .where(eq(resources.id, r.id))
+        .where(and(eq(resources.owner_id, ownerId), eq(resources.id, rid)))
         .limit(1);
 
       if (!existing) {
         await tx.insert(resources).values({
-          id: r.id,
-          course_code: r.course_code ?? null,
-          project_id: r.project_id ?? null,
+          id: rid,
+          owner_id: ownerId,
+          course_code: internalCourseCode ?? null,
+          project_id: scopedProjectId ?? null,
           title: r.title,
           kind: r.kind,
           url: r.url,
@@ -637,17 +783,19 @@ export async function reviewProposal(
           .update(resources)
           .set({
             course_code:
-              r.course_code !== undefined
-                ? r.course_code
+              internalCourseCode !== undefined
+                ? internalCourseCode
                 : existing.course_code,
             project_id:
-              r.project_id !== undefined ? r.project_id : existing.project_id,
+              scopedProjectId !== undefined
+                ? scopedProjectId
+                : existing.project_id,
             title: r.title,
             kind: r.kind,
             url: r.url,
             last_checked_at: r.last_checked_at ?? decidedAt,
           })
-          .where(eq(resources.id, r.id));
+          .where(and(eq(resources.owner_id, ownerId), eq(resources.id, rid)));
       }
     }
 
@@ -658,7 +806,12 @@ export async function reviewProposal(
         decided_at: decidedAt,
         decision_note: input.note ?? null,
       })
-      .where(eq(ingestProposals.id, proposal.id));
+      .where(
+        and(
+          eq(ingestProposals.owner_id, ownerId),
+          eq(ingestProposals.id, proposal.id),
+        ),
+      );
 
     return {
       courses: parsedPayload.courses.length,

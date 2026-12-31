@@ -15,6 +15,12 @@ import {
 } from "../db/schema.js";
 import type { CoreOptions } from "./agenda.js";
 import {
+  resolveOwnerId,
+  toExternalCourseCode,
+  toInternalCourseCode,
+  workspaceProfileIdForOwner,
+} from "./tenant.js";
+import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
   computeDeadlineMetrics,
@@ -93,9 +99,9 @@ export interface PublicSharedCoursePayload {
   tasks: PublicCourseTaskDto[];
 }
 
-function toDto(row: CourseShareRow): CourseShareDto {
+function toDto(row: CourseShareRow, ownerId: string): CourseShareDto {
   return {
-    course_code: row.course_code,
+    course_code: toExternalCourseCode(row.course_code, ownerId),
     share_token: row.share_token,
     enabled: row.enabled === 1,
     show_resources: row.show_resources === 1,
@@ -111,13 +117,18 @@ function generateShareToken(): string {
   return `cs_${randomBytes(15).toString("base64url")}`;
 }
 
-export async function listCourseShares(db: StudyOsDb): Promise<CourseShareDto[]> {
+export async function listCourseShares(
+  db: StudyOsDb,
+  options: CoreOptions = {},
+): Promise<CourseShareDto[]> {
+  const ownerId = resolveOwnerId(options.ownerId);
   try {
     const rows = await db
       .select()
       .from(courseShares)
+      .where(eq(courseShares.owner_id, ownerId))
       .orderBy(asc(courseShares.course_code));
-    return rows.map(toDto);
+    return rows.map((r) => toDto(r, ownerId));
   } catch {
     return [];
   }
@@ -131,12 +142,16 @@ export async function upsertCourseShare(
 ): Promise<CourseShareDto> {
   const input = upsertCourseShareSchema.parse(rawInput ?? {});
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
+  const internalCourseCode = toInternalCourseCode(courseCode, ownerId);
   const timestamp = formatBangkokIso(now);
 
   const [course] = await db
     .select({ code: courses.code })
     .from(courses)
-    .where(eq(courses.code, courseCode))
+    .where(
+      and(eq(courses.owner_id, ownerId), eq(courses.code, internalCourseCode)),
+    )
     .limit(1);
   if (!course) {
     throw new NotFoundError(`Course "${courseCode}" does not exist`);
@@ -145,12 +160,18 @@ export async function upsertCourseShare(
   const [existing] = await db
     .select()
     .from(courseShares)
-    .where(eq(courseShares.course_code, courseCode))
+    .where(
+      and(
+        eq(courseShares.owner_id, ownerId),
+        eq(courseShares.course_code, internalCourseCode),
+      ),
+    )
     .limit(1);
 
   if (!existing) {
     const row: CourseShareRow = {
-      course_code: courseCode,
+      course_code: internalCourseCode,
+      owner_id: ownerId,
       share_token: generateShareToken(),
       enabled: input.enabled === false ? 0 : 1,
       show_resources: input.show_resources === false ? 0 : 1,
@@ -161,11 +182,12 @@ export async function upsertCourseShare(
       updated_at: timestamp,
     };
     await db.insert(courseShares).values(row);
-    return toDto(row);
+    return toDto(row, ownerId);
   }
 
   const nextRow: CourseShareRow = {
     course_code: existing.course_code,
+    owner_id: ownerId,
     share_token: input.regenerate_token
       ? generateShareToken()
       : existing.share_token,
@@ -208,15 +230,21 @@ export async function upsertCourseShare(
       custom_note: nextRow.custom_note,
       updated_at: nextRow.updated_at,
     })
-    .where(eq(courseShares.course_code, existing.course_code));
+    .where(
+      and(
+        eq(courseShares.owner_id, ownerId),
+        eq(courseShares.course_code, existing.course_code),
+      ),
+    );
 
-  return toDto(nextRow);
+  return toDto(nextRow, ownerId);
 }
 
 /**
  * Public (unauthenticated) read-only lookup for a shared course link.
  * Strict privacy guarantees:
  * - Only returns courses with `enabled = 1` matching exact `share_token`
+ * - Scopes all child rows strictly to `share.owner_id`
  * - Excludes local machine paths (`mine_note` resources & `mine_book_path`)
  * - Excludes personal timed reminders (`type = 'reminder'`)
  * - Excludes instructor private email and workspace secrets
@@ -243,10 +271,14 @@ export async function getPublicSharedCourse(
     throw new NotFoundError("Shared course link is invalid or disabled");
   }
 
+  const shareOwnerId = resolveOwnerId(share.owner_id);
+
   const [course] = await db
     .select()
     .from(courses)
-    .where(eq(courses.code, share.course_code))
+    .where(
+      and(eq(courses.owner_id, shareOwnerId), eq(courses.code, share.course_code)),
+    )
     .limit(1);
 
   if (!course) {
@@ -256,6 +288,7 @@ export async function getPublicSharedCourse(
   const now = options.now ?? new Date();
   const today = todayBangkokDate(now);
   const asOf = formatBangkokIso(now);
+  const externalCode = toExternalCourseCode(course.code, shareOwnerId);
 
   const [wsProfile] = await db
     .select({
@@ -263,7 +296,7 @@ export async function getPublicSharedCourse(
       display_name: workspaceProfiles.display_name,
     })
     .from(workspaceProfiles)
-    .where(eq(workspaceProfiles.id, "default"))
+    .where(eq(workspaceProfiles.id, workspaceProfileIdForOwner(shareOwnerId)))
     .limit(1);
 
   const publicResources = share.show_resources
@@ -271,17 +304,37 @@ export async function getPublicSharedCourse(
         await db
           .select()
           .from(resources)
-          .where(eq(resources.course_code, course.code))
+          .where(
+            and(
+              eq(resources.owner_id, shareOwnerId),
+              eq(resources.course_code, course.code),
+            ),
+          )
           .orderBy(asc(resources.category), asc(resources.title))
-      ).filter((r) => r.kind !== "mine_note")
+      )
+        .filter((r) => r.kind !== "mine_note")
+        .map((r) => ({
+          ...r,
+          course_code: toExternalCourseCode(r.course_code, shareOwnerId),
+        }))
     : [];
 
   const publicSessions = share.show_sessions
-    ? await db
-        .select()
-        .from(sessions)
-        .where(eq(sessions.course_code, course.code))
-        .orderBy(asc(sessions.date), asc(sessions.start_time))
+    ? (
+        await db
+          .select()
+          .from(sessions)
+          .where(
+            and(
+              eq(sessions.owner_id, shareOwnerId),
+              eq(sessions.course_code, course.code),
+            ),
+          )
+          .orderBy(asc(sessions.date), asc(sessions.start_time))
+      ).map((s) => ({
+        ...s,
+        course_code: toExternalCourseCode(s.course_code, shareOwnerId),
+      }))
     : [];
 
   const rawCourseTasks = share.show_tasks
@@ -290,6 +343,7 @@ export async function getPublicSharedCourse(
         .from(tasks)
         .where(
           and(
+            eq(tasks.owner_id, shareOwnerId),
             eq(tasks.course_code, course.code),
             ne(tasks.type, "reminder"),
           ),
@@ -298,10 +352,11 @@ export async function getPublicSharedCourse(
 
   const publicTasks: PublicCourseTaskDto[] = rawCourseTasks
     .map((t) => {
+      const extCourseCode = toExternalCourseCode(t.course_code, shareOwnerId);
       if (!t.due_at) {
         return {
           id: t.id,
-          course_code: t.course_code,
+          course_code: extCourseCode,
           project_id: t.project_id,
           title: t.title,
           type: t.type,
@@ -317,7 +372,7 @@ export async function getPublicSharedCourse(
       const metrics = computeDeadlineMetrics(t.due_at, now);
       return {
         id: t.id,
-        course_code: t.course_code,
+        course_code: extCourseCode,
         project_id: t.project_id,
         title: t.title,
         type: t.type,
@@ -354,7 +409,7 @@ export async function getPublicSharedCourse(
       updated_at: share.updated_at,
     },
     course: {
-      code: course.code,
+      code: externalCode,
       name: course.name,
       term: course.term,
       instructor: course.instructor,

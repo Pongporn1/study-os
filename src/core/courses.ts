@@ -15,6 +15,11 @@ import {
   type TaskType,
 } from "../db/schema.js";
 import {
+  resolveOwnerId,
+  toExternalCourseCode,
+  toInternalCourseCode,
+} from "./tenant.js";
+import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
   computeDeadlineMetrics,
@@ -54,6 +59,13 @@ export interface CourseOverviewResult {
   resources: ResourceRow[];
 }
 
+function externalizeCourse(row: CourseRow, ownerId: string): CourseRow {
+  return {
+    ...row,
+    code: toExternalCourseCode(row.code, ownerId),
+  };
+}
+
 export async function getCourseOverview(
   db: StudyOsDb,
   rawInput: unknown,
@@ -61,13 +73,15 @@ export async function getCourseOverview(
 ): Promise<CourseOverviewResult> {
   const input = getCourseOverviewInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
+  const internalCode = toInternalCourseCode(input.course_code, ownerId);
   const today = todayBangkokDate(now);
   const nowTime = currentBangkokTimeHHMM(now);
 
   const [course] = await db
     .select()
     .from(courses)
-    .where(eq(courses.code, input.course_code))
+    .where(and(eq(courses.owner_id, ownerId), eq(courses.code, internalCode)))
     .limit(1);
 
   if (!course) {
@@ -80,13 +94,14 @@ export async function getCourseOverview(
     .from(sessions)
     .where(
       and(
-        eq(sessions.course_code, input.course_code),
+        eq(sessions.owner_id, ownerId),
+        eq(sessions.course_code, internalCode),
         eq(sessions.status, "class"),
       ),
     )
     .orderBy(asc(sessions.date), asc(sessions.start_time));
 
-  const nextClass =
+  const nextClassRaw =
     classSessions.find((s) => {
       if (s.date > today) {
         return true;
@@ -97,11 +112,22 @@ export async function getCourseOverview(
       return false;
     }) ?? null;
 
+  const nextClass = nextClassRaw
+    ? {
+        ...nextClassRaw,
+        course_code: toExternalCourseCode(nextClassRaw.course_code, ownerId),
+      }
+    : null;
+
   const pendingTaskRows = await db
     .select()
     .from(tasks)
     .where(
-      and(eq(tasks.course_code, input.course_code), ne(tasks.status, "done")),
+      and(
+        eq(tasks.owner_id, ownerId),
+        eq(tasks.course_code, internalCode),
+        ne(tasks.status, "done"),
+      ),
     );
 
   const pendingTasks: CoursePendingTask[] = pendingTaskRows.map((t) => {
@@ -150,16 +176,26 @@ export async function getCourseOverview(
     return a.id.localeCompare(b.id);
   });
 
-  const courseResources = await db
-    .select()
-    .from(resources)
-    .where(eq(resources.course_code, input.course_code))
-    .orderBy(asc(resources.kind), asc(resources.title));
+  const courseResources = (
+    await db
+      .select()
+      .from(resources)
+      .where(
+        and(
+          eq(resources.owner_id, ownerId),
+          eq(resources.course_code, internalCode),
+        ),
+      )
+      .orderBy(asc(resources.kind), asc(resources.title))
+  ).map((r) => ({
+    ...r,
+    course_code: toExternalCourseCode(r.course_code, ownerId),
+  }));
 
   return {
     timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
     as_of: formatBangkokIso(now),
-    course,
+    course: externalizeCourse(course, ownerId),
     next_class: nextClass,
     pending_tasks: pendingTasks,
     resources: courseResources,
@@ -179,23 +215,30 @@ export interface ListCoursesResult {
 export async function listCourses(
   db: StudyOsDb,
   rawInput: unknown = {},
+  options: CoreOptions = {},
 ): Promise<ListCoursesResult> {
   const input = listCoursesInputSchema.parse(rawInput ?? {});
+  const ownerId = resolveOwnerId(options.ownerId);
   const courseRows = input.term
     ? await db
         .select()
         .from(courses)
-        .where(eq(courses.term, input.term))
+        .where(and(eq(courses.owner_id, ownerId), eq(courses.term, input.term)))
         .orderBy(asc(courses.code))
-    : await db.select().from(courses).orderBy(asc(courses.code));
+    : await db
+        .select()
+        .from(courses)
+        .where(eq(courses.owner_id, ownerId))
+        .orderBy(asc(courses.code));
 
   const sessionRows = await db
     .select({ course_code: sessions.course_code })
-    .from(sessions);
+    .from(sessions)
+    .where(eq(sessions.owner_id, ownerId));
   const openTaskRows = await db
     .select({ course_code: tasks.course_code })
     .from(tasks)
-    .where(ne(tasks.status, "done"));
+    .where(and(eq(tasks.owner_id, ownerId), ne(tasks.status, "done")));
 
   const sessionCounts = new Map<string, number>();
   for (const s of sessionRows) {
@@ -208,7 +251,7 @@ export async function listCourses(
   }
 
   const enriched: CourseListItem[] = courseRows.map((c) => ({
-    ...c,
+    ...externalizeCourse(c, ownerId),
     sessions_count: sessionCounts.get(c.code) ?? 0,
     open_tasks_count: openTaskCounts.get(c.code) ?? 0,
   }));
@@ -231,17 +274,20 @@ export async function upsertCourse(
 ): Promise<UpsertCourseResult> {
   const input = upsertCourseInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
+  const internalCode = toInternalCourseCode(input.code, ownerId);
   const timestamp = formatBangkokIso(now);
 
   const [existing] = await db
     .select()
     .from(courses)
-    .where(eq(courses.code, input.code))
+    .where(and(eq(courses.owner_id, ownerId), eq(courses.code, internalCode)))
     .limit(1);
 
   if (!existing) {
     const newRow: CourseRow = {
-      code: input.code,
+      code: internalCode,
+      owner_id: ownerId,
       name: input.name,
       term: input.term,
       instructor: input.instructor ?? null,
@@ -254,11 +300,12 @@ export async function upsertCourse(
       updated_at: timestamp,
     };
     await db.insert(courses).values(newRow);
-    return { action: "created", course: newRow };
+    return { action: "created", course: externalizeCourse(newRow, ownerId) };
   }
 
   const updatedRow: CourseRow = {
     code: existing.code,
+    owner_id: ownerId,
     name: input.name,
     term: input.term,
     instructor:
@@ -296,9 +343,9 @@ export async function upsertCourse(
       mine_book_path: updatedRow.mine_book_path,
       updated_at: updatedRow.updated_at,
     })
-    .where(eq(courses.code, existing.code));
+    .where(and(eq(courses.owner_id, ownerId), eq(courses.code, existing.code)));
 
-  return { action: "updated", course: updatedRow };
+  return { action: "updated", course: externalizeCourse(updatedRow, ownerId) };
 }
 
 export interface DeleteCourseResult {
@@ -311,13 +358,16 @@ export interface DeleteCourseResult {
 export async function deleteCourse(
   db: StudyOsDb,
   rawInput: unknown,
+  options: CoreOptions = {},
 ): Promise<DeleteCourseResult> {
   const input = deleteCourseInputSchema.parse(rawInput);
+  const ownerId = resolveOwnerId(options.ownerId);
+  const internalCode = toInternalCourseCode(input.code, ownerId);
 
   const [existing] = await db
     .select()
     .from(courses)
-    .where(eq(courses.code, input.code))
+    .where(and(eq(courses.owner_id, ownerId), eq(courses.code, internalCode)))
     .limit(1);
 
   if (!existing) {
@@ -327,29 +377,56 @@ export async function deleteCourse(
   const existingSessions = await db
     .select({ id: sessions.id })
     .from(sessions)
-    .where(eq(sessions.course_code, input.code));
+    .where(
+      and(eq(sessions.owner_id, ownerId), eq(sessions.course_code, internalCode)),
+    );
   const existingWatches = await db
     .select({ id: driveWatchedFolders.id })
     .from(driveWatchedFolders)
-    .where(eq(driveWatchedFolders.course_code, input.code));
+    .where(
+      and(
+        eq(driveWatchedFolders.owner_id, ownerId),
+        eq(driveWatchedFolders.course_code, internalCode),
+      ),
+    );
 
-  await db.delete(sessions).where(eq(sessions.course_code, input.code));
+  await db
+    .delete(sessions)
+    .where(
+      and(eq(sessions.owner_id, ownerId), eq(sessions.course_code, internalCode)),
+    );
   await db
     .delete(driveWatchedFolders)
-    .where(eq(driveWatchedFolders.course_code, input.code));
+    .where(
+      and(
+        eq(driveWatchedFolders.owner_id, ownerId),
+        eq(driveWatchedFolders.course_code, internalCode),
+      ),
+    );
   await db
     .update(tasks)
     .set({ course_code: null })
-    .where(eq(tasks.course_code, input.code));
+    .where(
+      and(eq(tasks.owner_id, ownerId), eq(tasks.course_code, internalCode)),
+    );
   await db
     .update(projects)
     .set({ course_code: null })
-    .where(eq(projects.course_code, input.code));
+    .where(
+      and(eq(projects.owner_id, ownerId), eq(projects.course_code, internalCode)),
+    );
   await db
     .update(resources)
     .set({ course_code: null })
-    .where(eq(resources.course_code, input.code));
-  await db.delete(courses).where(eq(courses.code, input.code));
+    .where(
+      and(
+        eq(resources.owner_id, ownerId),
+        eq(resources.course_code, internalCode),
+      ),
+    );
+  await db
+    .delete(courses)
+    .where(and(eq(courses.owner_id, ownerId), eq(courses.code, internalCode)));
 
   return {
     deleted: true,

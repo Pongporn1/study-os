@@ -12,6 +12,7 @@ import {
   type SyncEntityType,
   type TaskRow,
 } from "../db/schema.js";
+import { OWNER_USER_ID } from "../core/tenant.js";
 import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
@@ -438,7 +439,7 @@ export async function syncGoogleCalendar(
   let deleted = 0;
   let skipped = 0;
 
-  // 1. Sessions
+  // 1. Sessions (strictly primary owner's workspace)
   const sessionRows = await db
     .select({
       session: sessions,
@@ -446,7 +447,14 @@ export async function syncGoogleCalendar(
       room: courses.room,
     })
     .from(sessions)
-    .leftJoin(courses, eq(sessions.course_code, courses.code))
+    .leftJoin(
+      courses,
+      and(
+        eq(sessions.course_code, courses.code),
+        eq(courses.owner_id, OWNER_USER_ID),
+      ),
+    )
+    .where(eq(sessions.owner_id, OWNER_USER_ID))
     .orderBy(asc(sessions.date), asc(sessions.start_time), asc(sessions.id));
 
   for (const row of sessionRows) {
@@ -569,10 +577,11 @@ export async function syncGoogleCalendar(
     }
   }
 
-  // 2. Tasks
+  // 2. Tasks (strictly primary owner's workspace)
   const taskRows = await db
     .select()
     .from(tasks)
+    .where(eq(tasks.owner_id, OWNER_USER_ID))
     .orderBy(asc(tasks.due_at), asc(tasks.id));
 
   for (const t of taskRows) {

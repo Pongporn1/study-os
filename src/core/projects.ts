@@ -9,6 +9,12 @@ import {
   type ProjectRow,
 } from "../db/schema.js";
 import type { CoreOptions } from "./agenda.js";
+import {
+  resolveOwnerId,
+  scopeEntityId,
+  toExternalCourseCode,
+  toInternalCourseCodeNullable,
+} from "./tenant.js";
 import { formatBangkokIso } from "./time.js";
 import {
   deleteProjectInputSchema,
@@ -26,24 +32,45 @@ export interface ListProjectsResult {
   projects: ProjectWithOpenTasks[];
 }
 
+function externalizeProject(row: ProjectRow, ownerId: string): ProjectRow {
+  return {
+    ...row,
+    course_code: toExternalCourseCode(row.course_code, ownerId),
+  };
+}
+
 export async function listProjects(
   db: StudyOsDb,
   rawInput: unknown = {},
+  options: CoreOptions = {},
 ): Promise<ListProjectsResult> {
   const input = listProjectsInputSchema.parse(rawInput ?? {});
+  const ownerId = resolveOwnerId(options.ownerId);
 
   const projectRows = input.status
     ? await db
         .select()
         .from(projects)
-        .where(eq(projects.status, input.status))
+        .where(
+          and(eq(projects.owner_id, ownerId), eq(projects.status, input.status)),
+        )
         .orderBy(asc(projects.name))
-    : await db.select().from(projects).orderBy(asc(projects.name));
+    : await db
+        .select()
+        .from(projects)
+        .where(eq(projects.owner_id, ownerId))
+        .orderBy(asc(projects.name));
 
   const openTaskRows = await db
     .select({ project_id: tasks.project_id })
     .from(tasks)
-    .where(and(isNotNull(tasks.project_id), ne(tasks.status, "done")));
+    .where(
+      and(
+        eq(tasks.owner_id, ownerId),
+        isNotNull(tasks.project_id),
+        ne(tasks.status, "done"),
+      ),
+    );
 
   const openCounts = new Map<string, number>();
   for (const row of openTaskRows) {
@@ -54,7 +81,7 @@ export async function listProjects(
   }
 
   const enriched: ProjectWithOpenTasks[] = projectRows.map((p) => ({
-    ...p,
+    ...externalizeProject(p, ownerId),
     open_tasks_count: openCounts.get(p.id) ?? 0,
   }));
 
@@ -85,31 +112,41 @@ export async function upsertProject(
 ): Promise<UpsertProjectResult> {
   const input = upsertProjectInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const timestamp = formatBangkokIso(now);
 
-  if (typeof input.course_code === "string") {
+  const internalCourseCode =
+    input.course_code === undefined
+      ? undefined
+      : toInternalCourseCodeNullable(input.course_code, ownerId);
+
+  if (typeof internalCourseCode === "string") {
     const [course] = await db
       .select({ code: courses.code })
       .from(courses)
-      .where(eq(courses.code, input.course_code))
+      .where(
+        and(eq(courses.owner_id, ownerId), eq(courses.code, internalCourseCode)),
+      )
       .limit(1);
     if (!course) {
       throw new NotFoundError(`Course "${input.course_code}" does not exist`);
     }
   }
 
-  const projectId = input.id ?? slugifyId(input.name);
+  const rawProjectId = input.id ?? slugifyId(input.name);
+  const projectId = scopeEntityId(rawProjectId, ownerId);
   const [existing] = await db
     .select()
     .from(projects)
-    .where(eq(projects.id, projectId))
+    .where(and(eq(projects.owner_id, ownerId), eq(projects.id, projectId)))
     .limit(1);
 
   if (!existing) {
     const newRow: ProjectRow = {
       id: projectId,
+      owner_id: ownerId,
       name: input.name,
-      course_code: input.course_code ?? null,
+      course_code: internalCourseCode ?? null,
       repo_url: input.repo_url ?? null,
       status: input.status ?? "active",
       next_milestone: input.next_milestone ?? null,
@@ -117,14 +154,17 @@ export async function upsertProject(
       updated_at: timestamp,
     };
     await db.insert(projects).values(newRow);
-    return { action: "created", project: newRow };
+    return { action: "created", project: externalizeProject(newRow, ownerId) };
   }
 
   const updatedRow: ProjectRow = {
     id: existing.id,
+    owner_id: ownerId,
     name: input.name,
     course_code:
-      input.course_code !== undefined ? input.course_code : existing.course_code,
+      internalCourseCode !== undefined
+        ? internalCourseCode
+        : existing.course_code,
     repo_url: input.repo_url !== undefined ? input.repo_url : existing.repo_url,
     status: input.status !== undefined ? input.status : existing.status,
     next_milestone:
@@ -146,9 +186,9 @@ export async function upsertProject(
       notes: updatedRow.notes,
       updated_at: updatedRow.updated_at,
     })
-    .where(eq(projects.id, existing.id));
+    .where(and(eq(projects.owner_id, ownerId), eq(projects.id, existing.id)));
 
-  return { action: "updated", project: updatedRow };
+  return { action: "updated", project: externalizeProject(updatedRow, ownerId) };
 }
 
 export interface DeleteProjectResult {
@@ -159,13 +199,15 @@ export interface DeleteProjectResult {
 export async function deleteProject(
   db: StudyOsDb,
   rawInput: unknown,
+  options: CoreOptions = {},
 ): Promise<DeleteProjectResult> {
   const input = deleteProjectInputSchema.parse(rawInput);
+  const ownerId = resolveOwnerId(options.ownerId);
 
   const [existing] = await db
     .select()
     .from(projects)
-    .where(eq(projects.id, input.id))
+    .where(and(eq(projects.owner_id, ownerId), eq(projects.id, input.id)))
     .limit(1);
 
   if (!existing) {
@@ -175,12 +217,16 @@ export async function deleteProject(
   await db
     .update(tasks)
     .set({ project_id: null })
-    .where(eq(tasks.project_id, input.id));
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.project_id, input.id)));
   await db
     .update(resources)
     .set({ project_id: null })
-    .where(eq(resources.project_id, input.id));
-  await db.delete(projects).where(eq(projects.id, input.id));
+    .where(
+      and(eq(resources.owner_id, ownerId), eq(resources.project_id, input.id)),
+    );
+  await db
+    .delete(projects)
+    .where(and(eq(projects.owner_id, ownerId), eq(projects.id, input.id)));
 
-  return { deleted: true, project: existing };
+  return { deleted: true, project: externalizeProject(existing, ownerId) };
 }

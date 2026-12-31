@@ -11,6 +11,13 @@ import {
   type TaskType,
 } from "../db/schema.js";
 import {
+  resolveOwnerId,
+  scopeEntityId,
+  toExternalCourseCode,
+  toInternalCourseCode,
+  toInternalCourseCodeNullable,
+} from "./tenant.js";
+import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
   computeDeadlineMetrics,
@@ -59,6 +66,13 @@ export interface UpsertTaskResult {
   task: TaskRow;
 }
 
+function externalizeTask(row: TaskRow, ownerId: string): TaskRow {
+  return {
+    ...row,
+    course_code: toExternalCourseCode(row.course_code, ownerId),
+  };
+}
+
 export async function listDeadlines(
   db: StudyOsDb,
   rawInput: unknown = {},
@@ -66,10 +80,16 @@ export async function listDeadlines(
 ): Promise<ListDeadlinesResult> {
   const input = listDeadlinesInputSchema.parse(rawInput ?? {});
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
 
-  const conditions: SQL[] = [isNotNull(tasks.due_at)];
+  const conditions: SQL[] = [
+    eq(tasks.owner_id, ownerId),
+    isNotNull(tasks.due_at),
+  ];
   if (input.course_code) {
-    conditions.push(eq(tasks.course_code, input.course_code));
+    conditions.push(
+      eq(tasks.course_code, toInternalCourseCode(input.course_code, ownerId)),
+    );
   }
   if (!input.include_done) {
     conditions.push(ne(tasks.status, "done"));
@@ -89,7 +109,7 @@ export async function listDeadlines(
     if (metrics.days_remaining <= input.days_ahead) {
       items.push({
         id: row.id,
-        course_code: row.course_code,
+        course_code: toExternalCourseCode(row.course_code, ownerId),
         project_id: row.project_id,
         title: row.title,
         type: row.type,
@@ -131,13 +151,21 @@ export async function upsertTask(
 ): Promise<UpsertTaskResult> {
   const input = upsertTaskInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const timestamp = formatBangkokIso(now);
 
-  if (typeof input.course_code === "string") {
+  const internalCourseCode =
+    input.course_code === undefined
+      ? undefined
+      : toInternalCourseCodeNullable(input.course_code, ownerId);
+
+  if (typeof internalCourseCode === "string") {
     const [course] = await db
       .select({ code: courses.code })
       .from(courses)
-      .where(eq(courses.code, input.course_code))
+      .where(
+        and(eq(courses.owner_id, ownerId), eq(courses.code, internalCourseCode)),
+      )
       .limit(1);
     if (!course) {
       throw new NotFoundError(`Course "${input.course_code}" does not exist`);
@@ -148,31 +176,35 @@ export async function upsertTask(
     const [project] = await db
       .select({ id: projects.id })
       .from(projects)
-      .where(eq(projects.id, input.project_id))
+      .where(
+        and(eq(projects.owner_id, ownerId), eq(projects.id, input.project_id)),
+      )
       .limit(1);
     if (!project) {
       throw new NotFoundError(`Project "${input.project_id}" does not exist`);
     }
   }
 
-  const taskId =
+  const rawTaskId =
     input.id ??
     `${input.course_code ?? input.project_id ?? input.type}-${todayBangkokDate(now).replace(/-/g, "")}-${randomBytes(3).toString("hex")}`;
+  const taskId = scopeEntityId(rawTaskId, ownerId);
 
   const [existing] = await db
     .select()
     .from(tasks)
-    .where(eq(tasks.id, taskId))
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, taskId)))
     .limit(1);
 
   if (!existing) {
     const newRow: TaskRow = {
       id: taskId,
+      owner_id: ownerId,
       title: input.title,
       type: input.type,
       status: input.status,
       priority: input.priority ?? "medium",
-      course_code: input.course_code ?? null,
+      course_code: internalCourseCode ?? null,
       project_id: input.project_id ?? null,
       due_at: input.due_at ?? null,
       weight_pct: input.weight_pct ?? null,
@@ -181,17 +213,20 @@ export async function upsertTask(
     };
 
     await db.insert(tasks).values(newRow);
-    return { action: "created", task: newRow };
+    return { action: "created", task: externalizeTask(newRow, ownerId) };
   }
 
   const updatedRow: TaskRow = {
     id: existing.id,
+    owner_id: ownerId,
     title: input.title,
     type: input.type,
     status: input.status,
     priority: input.priority !== undefined ? input.priority : existing.priority,
     course_code:
-      input.course_code !== undefined ? input.course_code : existing.course_code,
+      internalCourseCode !== undefined
+        ? internalCourseCode
+        : existing.course_code,
     project_id:
       input.project_id !== undefined ? input.project_id : existing.project_id,
     due_at: input.due_at !== undefined ? input.due_at : existing.due_at,
@@ -215,9 +250,9 @@ export async function upsertTask(
       notes: updatedRow.notes,
       updated_at: updatedRow.updated_at,
     })
-    .where(eq(tasks.id, existing.id));
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, existing.id)));
 
-  return { action: "updated", task: updatedRow };
+  return { action: "updated", task: externalizeTask(updatedRow, ownerId) };
 }
 
 export async function markTaskDone(
@@ -227,12 +262,13 @@ export async function markTaskDone(
 ): Promise<TaskRow> {
   const input = markTaskDoneInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const timestamp = formatBangkokIso(now);
 
   const [existing] = await db
     .select()
     .from(tasks)
-    .where(eq(tasks.id, input.task_id))
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, input.task_id)))
     .limit(1);
 
   if (!existing) {
@@ -245,13 +281,16 @@ export async function markTaskDone(
       status: "done",
       updated_at: timestamp,
     })
-    .where(eq(tasks.id, input.task_id));
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, input.task_id)));
 
-  return {
-    ...existing,
-    status: "done",
-    updated_at: timestamp,
-  };
+  return externalizeTask(
+    {
+      ...existing,
+      status: "done",
+      updated_at: timestamp,
+    },
+    ownerId,
+  );
 }
 
 /**
@@ -264,12 +303,13 @@ export async function toggleTaskStatus(
 ): Promise<TaskRow> {
   const input = markTaskDoneInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const timestamp = formatBangkokIso(now);
 
   const [existing] = await db
     .select()
     .from(tasks)
-    .where(eq(tasks.id, input.task_id))
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, input.task_id)))
     .limit(1);
 
   if (!existing) {
@@ -284,13 +324,16 @@ export async function toggleTaskStatus(
       status: nextStatus,
       updated_at: timestamp,
     })
-    .where(eq(tasks.id, input.task_id));
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, input.task_id)));
 
-  return {
-    ...existing,
-    status: nextStatus,
-    updated_at: timestamp,
-  };
+  return externalizeTask(
+    {
+      ...existing,
+      status: nextStatus,
+      updated_at: timestamp,
+    },
+    ownerId,
+  );
 }
 
 export interface TaskOverviewItem extends TaskRow {
@@ -308,20 +351,27 @@ export async function listAllTasks(
   options: CoreOptions = {},
 ): Promise<TaskOverviewItem[]> {
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const nowMs = now.getTime();
 
   const rows = filter.course_code
     ? await db
         .select()
         .from(tasks)
-        .where(eq(tasks.course_code, filter.course_code))
-    : await db.select().from(tasks);
+        .where(
+          and(
+            eq(tasks.owner_id, ownerId),
+            eq(tasks.course_code, toInternalCourseCode(filter.course_code, ownerId)),
+          ),
+        )
+    : await db.select().from(tasks).where(eq(tasks.owner_id, ownerId));
 
   const filtered = filter.project_only
     ? rows.filter((r) => r.project_id !== null)
     : rows;
 
-  const items: TaskOverviewItem[] = filtered.map((row) => {
+  const items: TaskOverviewItem[] = filtered.map((rawRow) => {
+    const row = externalizeTask(rawRow, ownerId);
     if (!row.due_at) {
       return {
         ...row,
@@ -366,11 +416,14 @@ export async function queryTasks(
 ): Promise<ListTasksResult> {
   const input = listTasksInputSchema.parse(rawInput ?? {});
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const nowMs = now.getTime();
 
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eq(tasks.owner_id, ownerId)];
   if (input.course_code) {
-    conditions.push(eq(tasks.course_code, input.course_code));
+    conditions.push(
+      eq(tasks.course_code, toInternalCourseCode(input.course_code, ownerId)),
+    );
   }
   if (input.project_id) {
     conditions.push(eq(tasks.project_id, input.project_id));
@@ -387,13 +440,10 @@ export async function queryTasks(
     conditions.push(eq(tasks.priority, input.priority));
   }
 
-  const rows =
-    conditions.length > 0
-      ? await db
-          .select()
-          .from(tasks)
-          .where(and(...conditions))
-      : await db.select().from(tasks);
+  const rows = await db
+    .select()
+    .from(tasks)
+    .where(and(...conditions));
 
   const keyword = input.query?.toLowerCase();
   const matched = keyword
@@ -405,7 +455,8 @@ export async function queryTasks(
       )
     : rows;
 
-  const items: TaskOverviewItem[] = matched.map((row) => {
+  const items: TaskOverviewItem[] = matched.map((rawRow) => {
+    const row = externalizeTask(rawRow, ownerId);
     if (!row.due_at) {
       return {
         ...row,
@@ -449,19 +500,23 @@ export interface DeleteTaskResult {
 export async function deleteTask(
   db: StudyOsDb,
   rawInput: unknown,
+  options: CoreOptions = {},
 ): Promise<DeleteTaskResult> {
   const input = deleteTaskInputSchema.parse(rawInput);
+  const ownerId = resolveOwnerId(options.ownerId);
 
   const [existing] = await db
     .select()
     .from(tasks)
-    .where(eq(tasks.id, input.id))
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, input.id)))
     .limit(1);
 
   if (!existing) {
     throw new NotFoundError(`Task "${input.id}" not found`);
   }
 
-  await db.delete(tasks).where(eq(tasks.id, input.id));
-  return { deleted: true, task: existing };
+  await db
+    .delete(tasks)
+    .where(and(eq(tasks.owner_id, ownerId), eq(tasks.id, input.id)));
+  return { deleted: true, task: externalizeTask(existing, ownerId) };
 }

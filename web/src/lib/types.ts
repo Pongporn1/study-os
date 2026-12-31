@@ -242,8 +242,18 @@ export interface ProposalSummaryItem {
   diff_summary: IngestDiffReport | null;
 }
 
+export interface AuthUser {
+  id: string;
+  role: "owner" | "user";
+  email: string | null;
+  name: string | null;
+  avatar_url: string | null;
+  auth_method: "google" | "token" | "bearer";
+}
+
 export interface AuthStatusResponse {
   authenticated: boolean;
+  user?: AuthUser | null;
   today: string;
   timezone: string;
   google_login_enabled?: boolean;

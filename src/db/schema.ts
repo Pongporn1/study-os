@@ -118,24 +118,47 @@ export const PROPOSAL_STATUSES = [
 ] as const;
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 
-export const courses = sqliteTable("courses", {
-  code: text("code").primaryKey(),
-  name: text("name").notNull(),
-  term: text("term").notNull(),
-  instructor: text("instructor"),
-  instructor_email: text("instructor_email"),
-  room: text("room"),
-  schedule_summary: text("schedule_summary"),
-  lms_url: text("lms_url"),
-  drive_url: text("drive_url"),
-  mine_book_path: text("mine_book_path"),
-  updated_at: text("updated_at").notNull(),
-});
+export const USER_ROLES = ["owner", "user"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export const users = sqliteTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull().unique(),
+    name: text("name").notNull(),
+    avatar_url: text("avatar_url"),
+    role: text("role", { enum: USER_ROLES }).notNull().default("user"),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [index("idx_users_email").on(table.email)],
+);
+
+export const courses = sqliteTable(
+  "courses",
+  {
+    code: text("code").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
+    name: text("name").notNull(),
+    term: text("term").notNull(),
+    instructor: text("instructor"),
+    instructor_email: text("instructor_email"),
+    room: text("room"),
+    schedule_summary: text("schedule_summary"),
+    lms_url: text("lms_url"),
+    drive_url: text("drive_url"),
+    mine_book_path: text("mine_book_path"),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [index("idx_courses_owner").on(table.owner_id)],
+);
 
 export const projects = sqliteTable(
   "projects",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     name: text("name").notNull(),
     course_code: text("course_code").references(() => courses.code, {
       onDelete: "set null",
@@ -146,13 +169,17 @@ export const projects = sqliteTable(
     notes: text("notes"),
     updated_at: text("updated_at").notNull(),
   },
-  (table) => [index("idx_projects_status").on(table.status)],
+  (table) => [
+    index("idx_projects_status").on(table.status),
+    index("idx_projects_owner").on(table.owner_id),
+  ],
 );
 
 export const sessions = sqliteTable(
   "sessions",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     course_code: text("course_code")
       .notNull()
       .references(() => courses.code, { onDelete: "cascade" }),
@@ -169,6 +196,7 @@ export const sessions = sqliteTable(
   (table) => [
     index("idx_sessions_date").on(table.date),
     index("idx_sessions_course_date").on(table.course_code, table.date),
+    index("idx_sessions_owner_date").on(table.owner_id, table.date),
   ],
 );
 
@@ -176,6 +204,7 @@ export const tasks = sqliteTable(
   "tasks",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     course_code: text("course_code").references(() => courses.code, {
       onDelete: "set null",
     }),
@@ -196,6 +225,7 @@ export const tasks = sqliteTable(
     index("idx_tasks_course_code").on(table.course_code),
     index("idx_tasks_project_id").on(table.project_id),
     index("idx_tasks_status").on(table.status),
+    index("idx_tasks_owner_due").on(table.owner_id, table.due_at),
   ],
 );
 
@@ -203,6 +233,7 @@ export const resources = sqliteTable(
   "resources",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     course_code: text("course_code").references(() => courses.code, {
       onDelete: "set null",
     }),
@@ -232,6 +263,7 @@ export const resources = sqliteTable(
     index("idx_resources_project_id").on(table.project_id),
     index("idx_resources_drive_file_id").on(table.drive_file_id),
     index("idx_resources_category").on(table.course_code, table.category),
+    index("idx_resources_owner_course").on(table.owner_id, table.course_code),
   ],
 );
 
@@ -259,6 +291,7 @@ export const notificationLogs = sqliteTable(
   {
     dedupe_key: text("dedupe_key").notNull(),
     channel: text("channel", { enum: NOTIFICATION_CHANNELS }).notNull(),
+    owner_id: text("owner_id").notNull().default("owner"),
     sent_at: text("sent_at").notNull(),
     summary: text("summary").notNull(),
   },
@@ -268,6 +301,7 @@ export const notificationLogs = sqliteTable(
       columns: [table.dedupe_key, table.channel],
     }),
     index("idx_notification_logs_sent_at").on(table.sent_at),
+    index("idx_notification_logs_owner_sent").on(table.owner_id, table.sent_at),
   ],
 );
 
@@ -275,6 +309,7 @@ export const ingestProposals = sqliteTable(
   "ingest_proposals",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     source_kind: text("source_kind", { enum: INGEST_SOURCE_KINDS }).notNull(),
     source_ref: text("source_ref").notNull(),
     course_code: text("course_code"),
@@ -288,6 +323,7 @@ export const ingestProposals = sqliteTable(
   (table) => [
     index("idx_ingest_proposals_status").on(table.status),
     index("idx_ingest_proposals_created_at").on(table.created_at),
+    index("idx_ingest_proposals_owner_status").on(table.owner_id, table.status),
   ],
 );
 
@@ -295,6 +331,7 @@ export const driveWatchedFolders = sqliteTable(
   "drive_watched_folders",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     course_code: text("course_code")
       .notNull()
       .references(() => courses.code, { onDelete: "cascade" }),
@@ -303,7 +340,10 @@ export const driveWatchedFolders = sqliteTable(
     known_file_ids_json: text("known_file_ids_json").notNull().default("[]"),
     last_checked_at: text("last_checked_at"),
   },
-  (table) => [index("idx_drive_watched_folders_course").on(table.course_code)],
+  (table) => [
+    index("idx_drive_watched_folders_course").on(table.course_code),
+    index("idx_drive_watched_folders_owner").on(table.owner_id, table.course_code),
+  ],
 );
 
 export const oauthClients = sqliteTable("oauth_clients", {
@@ -319,19 +359,24 @@ export const pushSubscriptions = sqliteTable(
   "push_subscriptions",
   {
     endpoint: text("endpoint").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     p256dh: text("p256dh").notNull(),
     auth: text("auth").notNull(),
     user_agent: text("user_agent"),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull(),
   },
-  (table) => [index("idx_push_subscriptions_updated_at").on(table.updated_at)],
+  (table) => [
+    index("idx_push_subscriptions_updated_at").on(table.updated_at),
+    index("idx_push_subscriptions_owner").on(table.owner_id),
+  ],
 );
 
 export const agentFeedItems = sqliteTable(
   "agent_feed_items",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     source: text("source", { enum: AGENT_FEED_SOURCES }).notNull(),
     title: text("title").notNull(),
     body: text("body").notNull(),
@@ -350,30 +395,41 @@ export const agentFeedItems = sqliteTable(
     index("idx_agent_feed_active_created").on(table.archived, table.created_at),
     index("idx_agent_feed_unread").on(table.archived, table.read_at),
     index("idx_agent_feed_dedupe").on(table.dedupe_key),
+    index("idx_agent_feed_owner_active").on(
+      table.owner_id,
+      table.archived,
+      table.created_at,
+    ),
   ],
 );
 
-export const workspaceProfiles = sqliteTable("workspace_profiles", {
-  id: text("id").primaryKey(),
-  display_name: text("display_name").notNull(),
-  email: text("email"),
-  role_title: text("role_title"),
-  workspace_name: text("workspace_name").notNull(),
-  workspace_mode: text("workspace_mode", { enum: WORKSPACE_MODES })
-    .notNull()
-    .default("personal"),
-  avatar_color: text("avatar_color", { enum: WORKSPACE_AVATAR_COLORS })
-    .notNull()
-    .default("blue"),
-  avatar_url: text("avatar_url"),
-  share_code: text("share_code").notNull(),
-  updated_at: text("updated_at").notNull(),
-});
+export const workspaceProfiles = sqliteTable(
+  "workspace_profiles",
+  {
+    id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
+    display_name: text("display_name").notNull(),
+    email: text("email"),
+    role_title: text("role_title"),
+    workspace_name: text("workspace_name").notNull(),
+    workspace_mode: text("workspace_mode", { enum: WORKSPACE_MODES })
+      .notNull()
+      .default("personal"),
+    avatar_color: text("avatar_color", { enum: WORKSPACE_AVATAR_COLORS })
+      .notNull()
+      .default("blue"),
+    avatar_url: text("avatar_url"),
+    share_code: text("share_code").notNull(),
+    updated_at: text("updated_at").notNull(),
+  },
+  (table) => [index("idx_workspace_profiles_owner").on(table.owner_id)],
+);
 
 export const workspaceMembers = sqliteTable(
   "workspace_members",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     name: text("name").notNull(),
     email: text("email"),
     role: text("role", { enum: WORKSPACE_MEMBER_ROLES })
@@ -388,6 +444,7 @@ export const workspaceMembers = sqliteTable(
   },
   (table) => [
     index("idx_workspace_members_role").on(table.role, table.created_at),
+    index("idx_workspace_members_owner").on(table.owner_id),
   ],
 );
 
@@ -395,6 +452,7 @@ export const studyAgents = sqliteTable(
   "study_agents",
   {
     id: text("id").primaryKey(),
+    owner_id: text("owner_id").notNull().default("owner"),
     name: text("name").notNull(),
     short_name: text("short_name").notNull(),
     source_key: text("source_key", { enum: AGENT_FEED_SOURCES })
@@ -422,6 +480,7 @@ export const studyAgents = sqliteTable(
       table.scope,
       table.created_at,
     ),
+    index("idx_study_agents_owner").on(table.owner_id, table.enabled),
   ],
 );
 
@@ -431,6 +490,7 @@ export const courseShares = sqliteTable(
     course_code: text("course_code")
       .primaryKey()
       .references(() => courses.code, { onDelete: "cascade" }),
+    owner_id: text("owner_id").notNull().default("owner"),
     share_token: text("share_token").notNull().unique(),
     enabled: integer("enabled").notNull().default(1),
     show_resources: integer("show_resources").notNull().default(1),
@@ -440,8 +500,14 @@ export const courseShares = sqliteTable(
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull(),
   },
-  (table) => [index("idx_course_shares_token").on(table.share_token)],
+  (table) => [
+    index("idx_course_shares_token").on(table.share_token),
+    index("idx_course_shares_owner").on(table.owner_id),
+  ],
 );
+
+export type UserRow = typeof users.$inferSelect;
+export type NewUserRow = typeof users.$inferInsert;
 
 export type CourseRow = typeof courses.$inferSelect;
 export type NewCourseRow = typeof courses.$inferInsert;

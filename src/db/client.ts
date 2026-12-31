@@ -60,8 +60,19 @@ export function createDb(options: DbConnectionOptions = {}): DbHandle {
 }
 
 const SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    avatar_url TEXT,
+    role TEXT NOT NULL DEFAULT 'user',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE TABLE IF NOT EXISTS courses (
     code TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     name TEXT NOT NULL,
     term TEXT NOT NULL,
     instructor TEXT,
@@ -73,8 +84,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     mine_book_path TEXT,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_courses_owner ON courses(owner_id)`,
   `CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     name TEXT NOT NULL,
     course_code TEXT REFERENCES courses(code) ON DELETE SET NULL,
     repo_url TEXT,
@@ -84,8 +97,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_id)`,
   `CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     course_code TEXT NOT NULL REFERENCES courses(code) ON DELETE CASCADE,
     session_no INTEGER,
     date TEXT NOT NULL,
@@ -99,8 +114,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date)`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_course_date ON sessions(course_code, date)`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_owner_date ON sessions(owner_id, date)`,
   `CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     course_code TEXT REFERENCES courses(code) ON DELETE SET NULL,
     project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
     title TEXT NOT NULL,
@@ -116,8 +133,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_tasks_course_code ON tasks(course_code)`,
   `CREATE INDEX IF NOT EXISTS idx_tasks_project_id ON tasks(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_owner_due ON tasks(owner_id, due_at)`,
   `CREATE TABLE IF NOT EXISTS resources (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     course_code TEXT REFERENCES courses(code) ON DELETE SET NULL,
     project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
     title TEXT NOT NULL,
@@ -138,6 +157,7 @@ const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_resources_project_id ON resources(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_resources_drive_file_id ON resources(drive_file_id)`,
   `CREATE INDEX IF NOT EXISTS idx_resources_category ON resources(course_code, category)`,
+  `CREATE INDEX IF NOT EXISTS idx_resources_owner_course ON resources(owner_id, course_code)`,
   `CREATE TABLE IF NOT EXISTS calendar_sync_map (
     entity_type TEXT NOT NULL,
     entity_id TEXT NOT NULL,
@@ -151,13 +171,16 @@ const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS notification_logs (
     dedupe_key TEXT NOT NULL,
     channel TEXT NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     sent_at TEXT NOT NULL,
     summary TEXT NOT NULL,
     PRIMARY KEY (dedupe_key, channel)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_notification_logs_sent_at ON notification_logs(sent_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_notification_logs_owner_sent ON notification_logs(owner_id, sent_at)`,
   `CREATE TABLE IF NOT EXISTS ingest_proposals (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     source_kind TEXT NOT NULL,
     source_ref TEXT NOT NULL,
     course_code TEXT,
@@ -170,8 +193,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_ingest_proposals_status ON ingest_proposals(status)`,
   `CREATE INDEX IF NOT EXISTS idx_ingest_proposals_created_at ON ingest_proposals(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ingest_proposals_owner_status ON ingest_proposals(owner_id, status)`,
   `CREATE TABLE IF NOT EXISTS drive_watched_folders (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     course_code TEXT NOT NULL REFERENCES courses(code) ON DELETE CASCADE,
     folder_id TEXT NOT NULL,
     label TEXT NOT NULL,
@@ -179,6 +204,7 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     last_checked_at TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_drive_watched_folders_course ON drive_watched_folders(course_code)`,
+  `CREATE INDEX IF NOT EXISTS idx_drive_watched_folders_owner ON drive_watched_folders(owner_id, course_code)`,
   `CREATE TABLE IF NOT EXISTS oauth_clients (
     client_id TEXT PRIMARY KEY NOT NULL,
     client_name TEXT NOT NULL,
@@ -189,6 +215,7 @@ const SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     p256dh TEXT NOT NULL,
     auth TEXT NOT NULL,
     user_agent TEXT,
@@ -196,8 +223,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_push_subscriptions_updated_at ON push_subscriptions(updated_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_push_subscriptions_owner ON push_subscriptions(owner_id)`,
   `CREATE TABLE IF NOT EXISTS agent_feed_items (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     source TEXT NOT NULL,
     title TEXT NOT NULL,
     body TEXT NOT NULL,
@@ -215,8 +244,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_agent_feed_active_created ON agent_feed_items(archived, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_agent_feed_unread ON agent_feed_items(archived, read_at)`,
   `CREATE INDEX IF NOT EXISTS idx_agent_feed_dedupe ON agent_feed_items(dedupe_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_agent_feed_owner_active ON agent_feed_items(owner_id, archived, created_at)`,
   `CREATE TABLE IF NOT EXISTS workspace_profiles (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     display_name TEXT NOT NULL,
     email TEXT,
     role_title TEXT,
@@ -227,8 +258,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     share_code TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_workspace_profiles_owner ON workspace_profiles(owner_id)`,
   `CREATE TABLE IF NOT EXISTS workspace_members (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     name TEXT NOT NULL,
     email TEXT,
     role TEXT NOT NULL DEFAULT 'editor',
@@ -238,8 +271,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_workspace_members_role ON workspace_members(role, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_workspace_members_owner ON workspace_members(owner_id)`,
   `CREATE TABLE IF NOT EXISTS study_agents (
     id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     name TEXT NOT NULL,
     short_name TEXT NOT NULL,
     source_key TEXT NOT NULL DEFAULT 'mcp',
@@ -256,8 +291,10 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_study_agents_enabled_scope ON study_agents(enabled, scope, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_study_agents_owner ON study_agents(owner_id, enabled)`,
   `CREATE TABLE IF NOT EXISTS course_shares (
     course_code TEXT PRIMARY KEY NOT NULL REFERENCES courses(code) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL DEFAULT 'owner',
     share_token TEXT NOT NULL UNIQUE,
     enabled INTEGER NOT NULL DEFAULT 1,
     show_resources INTEGER NOT NULL DEFAULT 1,
@@ -268,6 +305,7 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_course_shares_token ON course_shares(share_token)`,
+  `CREATE INDEX IF NOT EXISTS idx_course_shares_owner ON course_shares(owner_id)`,
 ];
 
 export async function ensureSchema(client: Client): Promise<void> {

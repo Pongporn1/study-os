@@ -41,6 +41,7 @@ import { Switch } from "@/components/base/switch/switch";
 import type { PushStatusState } from "@/components/PushToggleButton";
 import { studyApi } from "@/lib/api";
 import type {
+  AuthUser,
   CoursesResponse,
   OverviewResponse,
   WorkspaceAvatarColor,
@@ -86,6 +87,8 @@ interface SettingsTabProps {
   overview: OverviewResponse | null;
   coursesData: CoursesResponse | null;
   workspace: WorkspaceSnapshot | null;
+  authUser?: AuthUser | null;
+  isOwner?: boolean;
   onRefresh: () => Promise<void>;
   onRefreshWorkspace: () => Promise<void>;
   onSwitchToProposals: () => void;
@@ -100,6 +103,8 @@ export function SettingsTab({
   overview,
   coursesData,
   workspace,
+  authUser = null,
+  isOwner = true,
   onRefresh,
   onRefreshWorkspace,
   onSwitchToProposals,
@@ -113,8 +118,10 @@ export function SettingsTab({
   const members = workspace?.members ?? [];
   const agents = workspace?.agents ?? [];
 
-  const [displayName, setDisplayName] = useState(profile?.display_name ?? "Pongporn");
-  const [email, setEmail] = useState(profile?.email ?? "");
+  const [displayName, setDisplayName] = useState(
+    profile?.display_name ?? authUser?.name ?? "",
+  );
+  const [email, setEmail] = useState(profile?.email ?? authUser?.email ?? "");
   const [roleTitle, setRoleTitle] = useState(profile?.role_title ?? "");
   const [workspaceName, setWorkspaceName] = useState(
     profile?.workspace_name ?? "StudyOS Workspace",
@@ -1046,67 +1053,88 @@ export function SettingsTab({
                 />
                 <span>ซิงก์ปฏิทิน · Google Drive · Morning Digest</span>
               </div>
-              <span
-                className="text-[11px]"
-                style={{ color: "var(--text-tertiary)" }}
-              >
-                {telemetry?.calendar_synced_count ?? 0} คาบซิงก์ · {resourcesCount}{" "}
-                ไฟล์ · {driveWatchCount} โฟลเดอร์
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="small"
-                leadingIcon={RiRefreshLine}
-                disabled={opsBusy}
-                onClick={() => void runOps("sync", true)}
-              >
-                Sync Calendar (Dry-Run)
-              </Button>
-              <Button
-                variant="secondary"
-                size="small"
-                leadingIcon={RiCloudLine}
-                disabled={opsBusy}
-                onClick={() => void runOps("drive", true)}
-              >
-                ตรวจ Drive
-              </Button>
-              <Button
-                variant="secondary"
-                size="small"
-                leadingIcon={RiNotification3Line}
-                disabled={opsBusy}
-                onClick={() => void runOps("morning", true)}
-              >
-                พรีวิว Morning Digest
-              </Button>
-              {opsMode ? (
-                <Button
-                  variant="primary"
-                  size="small"
-                  disabled={opsBusy}
-                  onClick={() => void runOps(opsMode, false)}
+              {isOwner ? (
+                <span
+                  className="text-[11px]"
+                  style={{ color: "var(--text-tertiary)" }}
                 >
-                  ยืนยัน Apply
-                </Button>
-              ) : null}
+                  {telemetry?.calendar_synced_count ?? 0} คาบซิงก์ · {resourcesCount}{" "}
+                  ไฟล์ · {driveWatchCount} โฟลเดอร์
+                </span>
+              ) : (
+                <Chip variant="caption" color="gray">
+                  เฉพาะเจ้าของระบบ
+                </Chip>
+              )}
             </div>
 
-            {opsOutput ? (
-              <pre
-                className="max-h-60 overflow-auto rounded-2xl p-3 font-mono text-[11px] whitespace-pre-wrap"
+            {isOwner ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    leadingIcon={RiRefreshLine}
+                    disabled={opsBusy}
+                    onClick={() => void runOps("sync", true)}
+                  >
+                    Sync Calendar (Dry-Run)
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    leadingIcon={RiCloudLine}
+                    disabled={opsBusy}
+                    onClick={() => void runOps("drive", true)}
+                  >
+                    ตรวจ Drive
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    leadingIcon={RiNotification3Line}
+                    disabled={opsBusy}
+                    onClick={() => void runOps("morning", true)}
+                  >
+                    พรีวิว Morning Digest
+                  </Button>
+                  {opsMode ? (
+                    <Button
+                      variant="primary"
+                      size="small"
+                      disabled={opsBusy}
+                      onClick={() => void runOps(opsMode, false)}
+                    >
+                      ยืนยัน Apply
+                    </Button>
+                  ) : null}
+                </div>
+
+                {opsOutput ? (
+                  <pre
+                    className="max-h-60 overflow-auto rounded-2xl p-3 font-mono text-[11px] whitespace-pre-wrap"
+                    style={{
+                      background: "var(--bg-inset)",
+                      color: "var(--text-primary)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    {opsOutput}
+                  </pre>
+                ) : null}
+              </>
+            ) : (
+              <div
+                className="rounded-2xl p-4 text-xs leading-relaxed"
                 style={{
                   background: "var(--bg-inset)",
-                  color: "var(--text-primary)",
+                  color: "var(--text-secondary)",
                   border: "1px solid var(--border-subtle)",
                 }}
               >
-                {opsOutput}
-              </pre>
-            ) : null}
+                บัญชีของคุณ ({authUser?.email || profile?.display_name || "บัญชีส่วนตัว"}) ทำงานอยู่ในพื้นที่ StudyOS ส่วนตัวที่แยกฐานข้อมูลออกจากเจ้าของระบบ 100% — การซิงก์ Google Calendar, Google Drive Watch และ Cron ระดับเซิร์ฟเวอร์สงวนไว้สำหรับเจ้าของระบบเท่านั้น แต่คุณสามารถอัปโหลดไฟล์งานเข้า Proposals ด้านซ้ายได้ตามปกติ
+              </div>
+            )}
           </section>
         </div>
       ) : null}

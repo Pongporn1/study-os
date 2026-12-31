@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import type { StudyOsDb } from "../db/client.js";
 import {
   calendarSyncMap,
@@ -20,6 +20,11 @@ import {
 } from "./agenda.js";
 import { listProjects, type ProjectWithOpenTasks } from "./projects.js";
 import { listAllTasks, type TaskOverviewItem } from "./tasks.js";
+import {
+  isPrimaryOwner,
+  resolveOwnerId,
+  toExternalCourseCode,
+} from "./tenant.js";
 import {
   currentBangkokTimeHHMM,
   extractBangkokDate,
@@ -172,6 +177,8 @@ export async function getDashboardOverview(
   options: CoreOptions = {},
 ): Promise<DashboardOverview> {
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
+  const primaryOwner = isPrimaryOwner(ownerId);
   const today = todayBangkokDate(now);
   const anchorDate = params.anchorDate ?? today;
   const nowTime = currentBangkokTimeHHMM(now);
@@ -185,24 +192,33 @@ export async function getDashboardOverview(
     allTasks,
     projectRes,
     resourceRows,
-    watchRows,
+    watchRowsRaw,
     pendingProposalRows,
     calendarRows,
     notificationRows,
   ] = await Promise.all([
-    getAgenda(db, { from: week.monday, to: week.sunday }, { now }),
-    getAgenda(db, { date: today }, { now }),
-    db.select().from(courses).orderBy(asc(courses.code)),
+    getAgenda(db, { from: week.monday, to: week.sunday }, { now, ownerId }),
+    getAgenda(db, { date: today }, { now, ownerId }),
+    db
+      .select()
+      .from(courses)
+      .where(eq(courses.owner_id, ownerId))
+      .orderBy(asc(courses.code)),
     db
       .select()
       .from(sessions)
+      .where(eq(sessions.owner_id, ownerId))
       .orderBy(asc(sessions.date), asc(sessions.start_time)),
-    listAllTasks(db, {}, { now }),
-    listProjects(db),
-    db.select({ id: resources.id }).from(resources),
+    listAllTasks(db, {}, { now, ownerId }),
+    listProjects(db, {}, { now, ownerId }),
+    db
+      .select({ id: resources.id })
+      .from(resources)
+      .where(eq(resources.owner_id, ownerId)),
     db
       .select()
       .from(driveWatchedFolders)
+      .where(eq(driveWatchedFolders.owner_id, ownerId))
       .orderBy(asc(driveWatchedFolders.course_code), asc(driveWatchedFolders.label)),
     db
       .select({
@@ -213,9 +229,16 @@ export async function getDashboardOverview(
         created_at: ingestProposals.created_at,
       })
       .from(ingestProposals)
-      .where(eq(ingestProposals.status, "pending"))
+      .where(
+        and(
+          eq(ingestProposals.owner_id, ownerId),
+          eq(ingestProposals.status, "pending"),
+        ),
+      )
       .orderBy(desc(ingestProposals.created_at)),
-    db.select({ synced_at: calendarSyncMap.synced_at }).from(calendarSyncMap),
+    primaryOwner
+      ? db.select({ synced_at: calendarSyncMap.synced_at }).from(calendarSyncMap)
+      : Promise.resolve([] as Array<{ synced_at: string }>),
     db
       .select({
         dedupe_key: notificationLogs.dedupe_key,
@@ -224,12 +247,18 @@ export async function getDashboardOverview(
         summary: notificationLogs.summary,
       })
       .from(notificationLogs)
+      .where(eq(notificationLogs.owner_id, ownerId))
       .orderBy(desc(notificationLogs.sent_at)),
   ]);
 
-  const courseByCode = new Map<string, CourseRow>();
+  const watchRows: DriveWatchedFolderRow[] = watchRowsRaw.map((w) => ({
+    ...w,
+    course_code: toExternalCourseCode(w.course_code, ownerId),
+  }));
+
+  const courseByInternalCode = new Map<string, CourseRow>();
   for (const c of courseRows) {
-    courseByCode.set(c.code, c);
+    courseByInternalCode.set(c.code, c);
   }
 
   // Build per-course session counts & find next real class/exam/makeup session
@@ -239,27 +268,29 @@ export async function getDashboardOverview(
   let globalNextSession: DashboardNextSession | null = null;
 
   for (const s of allSessionRows) {
+    const extCourseCode = toExternalCourseCode(s.course_code, ownerId);
+    const extSession: SessionRow = { ...s, course_code: extCourseCode };
     totalSessionsByCourse.set(
-      s.course_code,
-      (totalSessionsByCourse.get(s.course_code) ?? 0) + 1,
+      extCourseCode,
+      (totalSessionsByCourse.get(extCourseCode) ?? 0) + 1,
     );
     if (
       REAL_SESSION_STATUSES.has(s.status) &&
       isUpcomingSession(s, today, nowTime)
     ) {
       remainingSessionsByCourse.set(
-        s.course_code,
-        (remainingSessionsByCourse.get(s.course_code) ?? 0) + 1,
+        extCourseCode,
+        (remainingSessionsByCourse.get(extCourseCode) ?? 0) + 1,
       );
-      if (!nextSessionByCourse.has(s.course_code)) {
-        nextSessionByCourse.set(s.course_code, s);
+      if (!nextSessionByCourse.has(extCourseCode)) {
+        nextSessionByCourse.set(extCourseCode, extSession);
       }
       if (globalNextSession === null) {
-        const c = courseByCode.get(s.course_code);
+        const c = courseByInternalCode.get(s.course_code);
         globalNextSession = {
           id: s.id,
-          course_code: s.course_code,
-          course_name: c?.name ?? s.course_code,
+          course_code: extCourseCode,
+          course_name: c?.name ?? extCourseCode,
           room: c?.room ?? null,
           date: s.date,
           start_time: s.start_time,
@@ -326,8 +357,9 @@ export async function getDashboardOverview(
   }
 
   const enrichedCourses: DashboardCourseItem[] = courseRows.map((c) => {
-    const openForCourse = openCountByCourse.get(c.code) ?? 0;
-    const doneForCourse = doneCountByCourse.get(c.code) ?? 0;
+    const extCode = toExternalCourseCode(c.code, ownerId);
+    const openForCourse = openCountByCourse.get(extCode) ?? 0;
+    const doneForCourse = doneCountByCourse.get(extCode) ?? 0;
     const totalForCourse = openForCourse + doneForCourse;
     const completionPct =
       totalForCourse > 0
@@ -336,14 +368,15 @@ export async function getDashboardOverview(
 
     return {
       ...c,
-      total_sessions: totalSessionsByCourse.get(c.code) ?? 0,
-      remaining_sessions: remainingSessionsByCourse.get(c.code) ?? 0,
+      code: extCode,
+      total_sessions: totalSessionsByCourse.get(extCode) ?? 0,
+      remaining_sessions: remainingSessionsByCourse.get(extCode) ?? 0,
       open_tasks_count: openForCourse,
       done_tasks_count: doneForCourse,
       total_tasks_count: totalForCourse,
       completion_pct: completionPct,
-      next_session: nextSessionByCourse.get(c.code) ?? null,
-      next_deadline: nextDeadlineByCourse.get(c.code) ?? null,
+      next_session: nextSessionByCourse.get(extCode) ?? null,
+      next_deadline: nextDeadlineByCourse.get(extCode) ?? null,
     };
   });
 
@@ -359,10 +392,10 @@ export async function getDashboardOverview(
   };
 
   for (const s of allSessionRows) {
-    const c = courseByCode.get(s.course_code);
+    const c = courseByInternalCode.get(s.course_code);
     ensureCalDay(s.date).sessions.push({
       id: s.id,
-      course_code: s.course_code,
+      course_code: toExternalCourseCode(s.course_code, ownerId),
       title: s.title,
       status: s.status,
       start_time: s.start_time,
@@ -404,7 +437,7 @@ export async function getDashboardOverview(
       title: "Gemini เสนออัปเดตข้อมูล",
       body: prop.source_ref,
       timestamp: prop.created_at,
-      course_code: prop.course_code,
+      course_code: toExternalCourseCode(prop.course_code, ownerId),
       action_type: "open_proposals",
       action_id: prop.id,
       jump_date: null,

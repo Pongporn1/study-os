@@ -16,6 +16,13 @@ import {
 } from "../db/schema.js";
 import type { CoreOptions } from "./agenda.js";
 import { createAgentFeedItem } from "./agent-feed.js";
+import {
+  resolveOwnerId,
+  scopeEntityId,
+  toExternalCourseCode,
+  toInternalCourseCode,
+  toInternalCourseCodeNullable,
+} from "./tenant.js";
 import { formatBangkokIso } from "./time.js";
 import {
   listProposalsInputSchema,
@@ -23,6 +30,23 @@ import {
   manageResourcesInputSchema,
   NotFoundError,
 } from "./validators.js";
+
+function externalizeResource(row: ResourceRow, ownerId: string): ResourceRow {
+  return {
+    ...row,
+    course_code: toExternalCourseCode(row.course_code, ownerId),
+  };
+}
+
+function externalizeWatch(
+  row: DriveWatchedFolderRow,
+  ownerId: string,
+): DriveWatchedFolderRow {
+  return {
+    ...row,
+    course_code: toExternalCourseCode(row.course_code, ownerId),
+  };
+}
 
 export function inferResourceCategory(
   title: string,
@@ -131,12 +155,15 @@ export async function manageResources(
 ): Promise<ManageResourcesResult> {
   const input = manageResourcesInputSchema.parse(rawInput);
   const now = options.now ?? new Date();
+  const ownerId = resolveOwnerId(options.ownerId);
   const timestamp = formatBangkokIso(now);
 
   if (input.action === "list") {
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [eq(resources.owner_id, ownerId)];
     if (typeof input.course_code === "string") {
-      conditions.push(eq(resources.course_code, input.course_code));
+      conditions.push(
+        eq(resources.course_code, toInternalCourseCode(input.course_code, ownerId)),
+      );
     }
     if (typeof input.project_id === "string") {
       conditions.push(eq(resources.project_id, input.project_id));
@@ -147,19 +174,17 @@ export async function manageResources(
     if (input.category) {
       conditions.push(eq(resources.category, input.category));
     }
-    const rows =
-      conditions.length > 0
-        ? await db
-            .select()
-            .from(resources)
-            .where(and(...conditions))
-            .orderBy(asc(resources.category), asc(resources.title))
-        : await db
-            .select()
-            .from(resources)
-            .orderBy(asc(resources.category), asc(resources.title));
+    const rows = await db
+      .select()
+      .from(resources)
+      .where(and(...conditions))
+      .orderBy(asc(resources.category), asc(resources.title));
 
-    return { action: "list", count: rows.length, resources: rows };
+    return {
+      action: "list",
+      count: rows.length,
+      resources: rows.map((r) => externalizeResource(r, ownerId)),
+    };
   }
 
   if (input.action === "delete") {
@@ -167,21 +192,26 @@ export async function manageResources(
     const [existing] = await db
       .select()
       .from(resources)
-      .where(eq(resources.id, id))
+      .where(and(eq(resources.owner_id, ownerId), eq(resources.id, id)))
       .limit(1);
     if (!existing) {
       throw new NotFoundError(`Resource "${id}" not found`);
     }
-    await db.delete(resources).where(eq(resources.id, id));
-    return { action: "deleted", resource: existing };
+    await db
+      .delete(resources)
+      .where(and(eq(resources.owner_id, ownerId), eq(resources.id, id)));
+    return { action: "deleted", resource: externalizeResource(existing, ownerId) };
   }
 
   if (input.action === "bulk_organize") {
     const courseCode = input.course_code!;
+    const internalCourseCode = toInternalCourseCode(courseCode, ownerId);
     const [course] = await db
       .select()
       .from(courses)
-      .where(eq(courses.code, courseCode))
+      .where(
+        and(eq(courses.owner_id, ownerId), eq(courses.code, internalCourseCode)),
+      )
       .limit(1);
     if (!course) {
       throw new NotFoundError(`Course "${courseCode}" does not exist`);
@@ -201,17 +231,18 @@ export async function manageResources(
         f.category ?? inferResourceCategory(f.title, f.kind, f.mime_type);
       const kind: ResourceKind =
         f.kind ?? inferResourceKindFromCategory(category, f.url);
-      const resourceId =
+      const rawResourceId =
         f.id ??
         (driveFileId
           ? `drive-${driveFileId}`
           : `res-${courseCode}-${randomBytes(4).toString("hex")}`);
+      const resourceId = scopeEntityId(rawResourceId, ownerId);
 
-      // Match existing by resourceId or drive_file_id so re-organizing never creates duplicates
+      // Match existing within THIS owner only
       let [existing] = await db
         .select()
         .from(resources)
-        .where(eq(resources.id, resourceId))
+        .where(and(eq(resources.owner_id, ownerId), eq(resources.id, resourceId)))
         .limit(1);
       if (!existing && driveFileId) {
         [existing] = await db
@@ -219,7 +250,8 @@ export async function manageResources(
           .from(resources)
           .where(
             and(
-              eq(resources.course_code, courseCode),
+              eq(resources.owner_id, ownerId),
+              eq(resources.course_code, internalCourseCode),
               eq(resources.drive_file_id, driveFileId),
             ),
           )
@@ -234,7 +266,8 @@ export async function manageResources(
       if (!existing) {
         const row: ResourceRow = {
           id: resourceId,
-          course_code: courseCode,
+          owner_id: ownerId,
+          course_code: internalCourseCode,
           project_id: input.project_id ?? null,
           title: f.title,
           kind,
@@ -256,7 +289,7 @@ export async function manageResources(
         await db
           .update(resources)
           .set({
-            course_code: courseCode,
+            course_code: internalCourseCode,
             title: f.title,
             kind,
             url: f.url,
@@ -277,7 +310,9 @@ export async function manageResources(
                 : existing.modified_at,
             organized_by: organizer,
           })
-          .where(eq(resources.id, existing.id));
+          .where(
+            and(eq(resources.owner_id, ownerId), eq(resources.id, existing.id)),
+          );
         updated += 1;
       }
     }
@@ -289,23 +324,33 @@ export async function manageResources(
         .from(resources)
         .where(
           and(
-            eq(resources.course_code, courseCode),
+            eq(resources.owner_id, ownerId),
+            eq(resources.course_code, internalCourseCode),
             isNotNull(resources.drive_file_id),
           ),
         );
       for (const row of existingDriveRows) {
         if (row.drive_file_id && !seenDriveIds.has(row.drive_file_id)) {
-          await db.delete(resources).where(eq(resources.id, row.id));
+          await db
+            .delete(resources)
+            .where(and(eq(resources.owner_id, ownerId), eq(resources.id, row.id)));
           removed += 1;
         }
       }
     }
 
-    const courseRows = await db
-      .select()
-      .from(resources)
-      .where(eq(resources.course_code, courseCode))
-      .orderBy(asc(resources.category), asc(resources.title));
+    const courseRows = (
+      await db
+        .select()
+        .from(resources)
+        .where(
+          and(
+            eq(resources.owner_id, ownerId),
+            eq(resources.course_code, internalCourseCode),
+          ),
+        )
+        .orderBy(asc(resources.category), asc(resources.title))
+    ).map((r) => externalizeResource(r, ownerId));
 
     const categories: Record<string, number> = {};
     for (const r of courseRows) {
@@ -314,7 +359,7 @@ export async function manageResources(
 
     if (input.notify_feed !== false && created + updated > 0) {
       const summaryLines = [
-        `จัดระเบียบไฟล์จาก Google Drive สำหรับวิชา ${course.code} ${course.name} เรียบร้อยแล้ว`,
+        `จัดระเบียบไฟล์จาก Google Drive สำหรับวิชา ${courseCode} ${course.name} เรียบร้อยแล้ว`,
         `• เพิ่มใหม่: ${created} ไฟล์ · อัปเดต: ${updated} ไฟล์${removed > 0 ? ` · ลบไฟล์เก่าออก: ${removed} ไฟล์` : ""}`,
         `• รวมเอกสารทั้งหมดในวิชานี้: ${courseRows.length} รายการ`,
       ].join("\n");
@@ -323,19 +368,19 @@ export async function manageResources(
         db,
         {
           source: organizer === "drive_sync" ? "drive" : "mcp",
-          title: `จัดระเบียบคลังไฟล์วิชา ${course.code} (${courseRows.length} ไฟล์)`,
+          title: `จัดระเบียบคลังไฟล์วิชา ${courseCode} (${courseRows.length} ไฟล์)`,
           body: `เพิ่ม ${created} · อัปเดต ${updated} ไฟล์จาก Google Drive พร้อมจัดหมวดหมู่เรียบร้อย`,
           full_body: summaryLines,
-          course_code: course.code,
+          course_code: courseCode,
           target_tab: "courses",
           meta: {
             tool: "manage_resources:bulk_organize",
-            course_code: course.code,
+            course_code: courseCode,
             organized_by: organizer,
             references: course.drive_url
               ? [
                   {
-                    title: `Google Drive — ${course.code} ${course.name}`,
+                    title: `Google Drive — ${courseCode} ${course.name}`,
                     url: course.drive_url,
                     kind: "drive_folder",
                   },
@@ -343,7 +388,7 @@ export async function manageResources(
               : [],
           },
         },
-        { now },
+        { now, ownerId },
       );
     }
 
@@ -360,11 +405,18 @@ export async function manageResources(
   }
 
   // Single Upsert
-  if (typeof input.course_code === "string") {
+  const internalCourseCode =
+    input.course_code === undefined
+      ? undefined
+      : toInternalCourseCodeNullable(input.course_code, ownerId);
+
+  if (typeof internalCourseCode === "string") {
     const [course] = await db
       .select({ code: courses.code })
       .from(courses)
-      .where(eq(courses.code, input.course_code))
+      .where(
+        and(eq(courses.owner_id, ownerId), eq(courses.code, internalCourseCode)),
+      )
       .limit(1);
     if (!course) {
       throw new NotFoundError(`Course "${input.course_code}" does not exist`);
@@ -374,23 +426,26 @@ export async function manageResources(
     const [project] = await db
       .select({ id: projects.id })
       .from(projects)
-      .where(eq(projects.id, input.project_id))
+      .where(
+        and(eq(projects.owner_id, ownerId), eq(projects.id, input.project_id)),
+      )
       .limit(1);
     if (!project) {
       throw new NotFoundError(`Project "${input.project_id}" does not exist`);
     }
   }
 
-  const resourceId =
+  const rawResourceId =
     input.id ??
     (input.drive_file_id
       ? `drive-${input.drive_file_id}`
       : `res-${input.course_code ?? input.project_id ?? input.kind}-${randomBytes(4).toString("hex")}`);
+  const resourceId = scopeEntityId(rawResourceId, ownerId);
 
   const [existing] = await db
     .select()
     .from(resources)
-    .where(eq(resources.id, resourceId))
+    .where(and(eq(resources.owner_id, ownerId), eq(resources.id, resourceId)))
     .limit(1);
 
   const category: ResourceCategory =
@@ -406,7 +461,8 @@ export async function manageResources(
   if (!existing) {
     const newRow: ResourceRow = {
       id: resourceId,
-      course_code: input.course_code ?? null,
+      owner_id: ownerId,
+      course_code: internalCourseCode ?? null,
       project_id: input.project_id ?? null,
       title: input.title!,
       kind: input.kind!,
@@ -423,13 +479,16 @@ export async function manageResources(
       organized_by: input.organized_by ?? "manual",
     };
     await db.insert(resources).values(newRow);
-    return { action: "created", resource: newRow };
+    return { action: "created", resource: externalizeResource(newRow, ownerId) };
   }
 
   const updatedRow: ResourceRow = {
     id: existing.id,
+    owner_id: ownerId,
     course_code:
-      input.course_code !== undefined ? input.course_code : existing.course_code,
+      internalCourseCode !== undefined
+        ? internalCourseCode
+        : existing.course_code,
     project_id:
       input.project_id !== undefined ? input.project_id : existing.project_id,
     title: input.title!,
@@ -475,9 +534,9 @@ export async function manageResources(
       modified_at: updatedRow.modified_at,
       organized_by: updatedRow.organized_by,
     })
-    .where(eq(resources.id, existing.id));
+    .where(and(eq(resources.owner_id, ownerId), eq(resources.id, existing.id)));
 
-  return { action: "updated", resource: updatedRow };
+  return { action: "updated", resource: externalizeResource(updatedRow, ownerId) };
 }
 
 export type ManageDriveWatchesResult =
@@ -488,21 +547,36 @@ export type ManageDriveWatchesResult =
 export async function manageDriveWatches(
   db: StudyOsDb,
   rawInput: unknown,
+  options: CoreOptions = {},
 ): Promise<ManageDriveWatchesResult> {
   const input = manageDriveWatchesInputSchema.parse(rawInput);
+  const ownerId = resolveOwnerId(options.ownerId);
 
   if (input.action === "list") {
     const rows = input.course_code
       ? await db
           .select()
           .from(driveWatchedFolders)
-          .where(eq(driveWatchedFolders.course_code, input.course_code))
+          .where(
+            and(
+              eq(driveWatchedFolders.owner_id, ownerId),
+              eq(
+                driveWatchedFolders.course_code,
+                toInternalCourseCode(input.course_code, ownerId),
+              ),
+            ),
+          )
           .orderBy(asc(driveWatchedFolders.id))
       : await db
           .select()
           .from(driveWatchedFolders)
+          .where(eq(driveWatchedFolders.owner_id, ownerId))
           .orderBy(asc(driveWatchedFolders.id));
-    return { action: "list", count: rows.length, folders: rows };
+    return {
+      action: "list",
+      count: rows.length,
+      folders: rows.map((f) => externalizeWatch(f, ownerId)),
+    };
   }
 
   if (input.action === "delete") {
@@ -510,53 +584,73 @@ export async function manageDriveWatches(
     const [existing] = await db
       .select()
       .from(driveWatchedFolders)
-      .where(eq(driveWatchedFolders.id, id))
+      .where(
+        and(
+          eq(driveWatchedFolders.owner_id, ownerId),
+          eq(driveWatchedFolders.id, id),
+        ),
+      )
       .limit(1);
     if (!existing) {
       throw new NotFoundError(`Watched Drive folder "${id}" not found`);
     }
     await db
       .delete(driveWatchedFolders)
-      .where(eq(driveWatchedFolders.id, id));
-    return { action: "deleted", folder: existing };
+      .where(
+        and(
+          eq(driveWatchedFolders.owner_id, ownerId),
+          eq(driveWatchedFolders.id, id),
+        ),
+      );
+    return { action: "deleted", folder: externalizeWatch(existing, ownerId) };
   }
 
   // Upsert
   const courseCode = input.course_code!;
+  const internalCourseCode = toInternalCourseCode(courseCode, ownerId);
   const [course] = await db
     .select({ code: courses.code })
     .from(courses)
-    .where(eq(courses.code, courseCode))
+    .where(
+      and(eq(courses.owner_id, ownerId), eq(courses.code, internalCourseCode)),
+    )
     .limit(1);
   if (!course) {
     throw new NotFoundError(`Course "${courseCode}" does not exist`);
   }
 
-  const watchId =
+  const rawWatchId =
     input.id ?? `${courseCode}-drive-${randomBytes(3).toString("hex")}`;
+  const watchId = scopeEntityId(rawWatchId, ownerId);
 
   const [existing] = await db
     .select()
     .from(driveWatchedFolders)
-    .where(eq(driveWatchedFolders.id, watchId))
+    .where(
+      and(
+        eq(driveWatchedFolders.owner_id, ownerId),
+        eq(driveWatchedFolders.id, watchId),
+      ),
+    )
     .limit(1);
 
   if (!existing) {
     const newRow: DriveWatchedFolderRow = {
       id: watchId,
-      course_code: courseCode,
+      owner_id: ownerId,
+      course_code: internalCourseCode,
       folder_id: input.folder_id!,
       label: input.label!,
       known_file_ids_json: "[]",
       last_checked_at: null,
     };
     await db.insert(driveWatchedFolders).values(newRow);
-    return { action: "created", folder: newRow };
+    return { action: "created", folder: externalizeWatch(newRow, ownerId) };
   }
 
   const updatedRow: DriveWatchedFolderRow = {
     ...existing,
-    course_code: courseCode,
+    course_code: internalCourseCode,
     folder_id: input.folder_id!,
     label: input.label!,
   };
@@ -567,9 +661,14 @@ export async function manageDriveWatches(
       folder_id: updatedRow.folder_id,
       label: updatedRow.label,
     })
-    .where(eq(driveWatchedFolders.id, existing.id));
+    .where(
+      and(
+        eq(driveWatchedFolders.owner_id, ownerId),
+        eq(driveWatchedFolders.id, existing.id),
+      ),
+    );
 
-  return { action: "updated", folder: updatedRow };
+  return { action: "updated", folder: externalizeWatch(updatedRow, ownerId) };
 }
 
 export interface ListProposalsResult {
@@ -590,18 +689,26 @@ export interface ListProposalsResult {
 export async function listProposalsSummary(
   db: StudyOsDb,
   rawInput: unknown = {},
+  options: CoreOptions = {},
 ): Promise<ListProposalsResult> {
   const input = listProposalsInputSchema.parse(rawInput ?? {});
+  const ownerId = resolveOwnerId(options.ownerId);
   const rows = input.status
     ? await db
         .select()
         .from(ingestProposals)
-        .where(eq(ingestProposals.status, input.status))
+        .where(
+          and(
+            eq(ingestProposals.owner_id, ownerId),
+            eq(ingestProposals.status, input.status),
+          ),
+        )
         .orderBy(desc(ingestProposals.created_at))
         .limit(input.limit)
     : await db
         .select()
         .from(ingestProposals)
+        .where(eq(ingestProposals.owner_id, ownerId))
         .orderBy(desc(ingestProposals.created_at))
         .limit(input.limit);
 
@@ -618,7 +725,7 @@ export async function listProposalsSummary(
         id: r.id,
         source_kind: r.source_kind,
         source_ref: r.source_ref,
-        course_code: r.course_code,
+        course_code: toExternalCourseCode(r.course_code, ownerId),
         status: r.status,
         created_at: r.created_at,
         decided_at: r.decided_at,

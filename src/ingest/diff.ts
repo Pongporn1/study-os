@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import type { StudyOsDb } from "../db/client.js";
 import {
   courses,
@@ -9,6 +10,12 @@ import {
   type SessionRow,
   type TaskRow,
 } from "../db/schema.js";
+import {
+  resolveOwnerId,
+  scopeEntityId,
+  toExternalCourseCode,
+  toInternalCourseCode,
+} from "../core/tenant.js";
 import type { IngestPayload } from "./schema.js";
 
 export type DiffEntityType = "course" | "session" | "task" | "resource";
@@ -61,31 +68,46 @@ function compareField(
 export async function computeIngestDiff(
   db: StudyOsDb,
   payload: IngestPayload,
+  ownerIdInput?: string,
 ): Promise<IngestDiffReport> {
+  const ownerId = resolveOwnerId(ownerIdInput);
+
   const existingCourses = new Map<string, CourseRow>();
   if (payload.courses.length > 0) {
-    for (const row of await db.select().from(courses)) {
+    for (const row of await db
+      .select()
+      .from(courses)
+      .where(eq(courses.owner_id, ownerId))) {
       existingCourses.set(row.code, row);
     }
   }
 
   const existingSessions = new Map<string, SessionRow>();
   if (payload.sessions.length > 0) {
-    for (const row of await db.select().from(sessions)) {
+    for (const row of await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.owner_id, ownerId))) {
       existingSessions.set(row.id, row);
     }
   }
 
   const existingTasks = new Map<string, TaskRow>();
   if (payload.tasks.length > 0) {
-    for (const row of await db.select().from(tasks)) {
+    for (const row of await db
+      .select()
+      .from(tasks)
+      .where(eq(tasks.owner_id, ownerId))) {
       existingTasks.set(row.id, row);
     }
   }
 
   const existingResources = new Map<string, ResourceRow>();
   if (payload.resources.length > 0) {
-    for (const row of await db.select().from(resources)) {
+    for (const row of await db
+      .select()
+      .from(resources)
+      .where(eq(resources.owner_id, ownerId))) {
       existingResources.set(row.id, row);
     }
   }
@@ -98,7 +120,7 @@ export async function computeIngestDiff(
 
   // 1. Courses
   for (const c of payload.courses) {
-    const existing = existingCourses.get(c.code);
+    const existing = existingCourses.get(toInternalCourseCode(c.code, ownerId));
     if (!existing) {
       createCount++;
       entries.push({
@@ -163,7 +185,7 @@ export async function computeIngestDiff(
 
   // 2. Sessions
   for (const s of payload.sessions) {
-    const existing = existingSessions.get(s.id);
+    const existing = existingSessions.get(scopeEntityId(s.id, ownerId));
     if (!existing) {
       createCount++;
       entries.push({
@@ -178,7 +200,12 @@ export async function computeIngestDiff(
     }
 
     const changes: FieldChange[] = [];
-    compareField(changes, "course_code", existing.course_code, s.course_code);
+    compareField(
+      changes,
+      "course_code",
+      toExternalCourseCode(existing.course_code, ownerId),
+      s.course_code,
+    );
     compareField(changes, "session_no", existing.session_no, s.session_no);
     compareField(changes, "date", existing.date, s.date);
     compareField(changes, "start_time", existing.start_time, s.start_time);
@@ -218,7 +245,7 @@ export async function computeIngestDiff(
 
   // 3. Tasks (with protected_done_status guard!)
   for (const t of payload.tasks) {
-    const existing = existingTasks.get(t.id);
+    const existing = existingTasks.get(scopeEntityId(t.id, ownerId));
     if (!existing) {
       createCount++;
       entries.push({
@@ -235,7 +262,12 @@ export async function computeIngestDiff(
     const changes: FieldChange[] = [];
     const flags: string[] = [];
 
-    compareField(changes, "course_code", existing.course_code, t.course_code);
+    compareField(
+      changes,
+      "course_code",
+      toExternalCourseCode(existing.course_code, ownerId),
+      t.course_code,
+    );
     compareField(changes, "project_id", existing.project_id, t.project_id);
     compareField(changes, "title", existing.title, t.title);
     compareField(changes, "type", existing.type, t.type);
@@ -276,7 +308,7 @@ export async function computeIngestDiff(
 
   // 4. Resources
   for (const r of payload.resources) {
-    const existing = existingResources.get(r.id);
+    const existing = existingResources.get(scopeEntityId(r.id, ownerId));
     if (!existing) {
       createCount++;
       entries.push({
@@ -291,7 +323,12 @@ export async function computeIngestDiff(
     }
 
     const changes: FieldChange[] = [];
-    compareField(changes, "course_code", existing.course_code, r.course_code);
+    compareField(
+      changes,
+      "course_code",
+      toExternalCourseCode(existing.course_code, ownerId),
+      r.course_code,
+    );
     compareField(changes, "project_id", existing.project_id, r.project_id);
     compareField(changes, "title", existing.title, r.title);
     compareField(changes, "kind", existing.kind, r.kind);

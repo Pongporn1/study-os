@@ -27,8 +27,8 @@ function resolveOAuthErrorMessage(params: URLSearchParams): string | null {
   switch (err) {
     case "google_unauthorized":
       return email
-        ? `บัญชี ${email} ยังไม่ได้รับสิทธิ์เข้าใช้ StudyOS (เพิ่มอีเมลในตั้งค่าทีมหรือ GOOGLE_ALLOWED_EMAILS)`
-        : "บัญชี Google นี้ยังไม่ได้รับสิทธิ์เข้าใช้ StudyOS";
+        ? `บัญชี ${email} ไม่สามารถเข้าสู่ระบบได้ในขณะนี้`
+        : "บัญชี Google นี้ไม่สามารถเข้าสู่ระบบได้";
     case "google_denied":
       return "ยกเลิกการเข้าสู่ระบบด้วย Google แล้ว";
     case "google_state_invalid":
@@ -153,6 +153,17 @@ export function LoginScreen({
                 : tx(locale, "เข้าสู่ระบบด้วย Google", "Continue with Google")}
             </SocialButton>
 
+            <p
+              className="text-center text-[11px] leading-relaxed"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              {tx(
+                locale,
+                "บัญชี Google ของคุณจะเปิดพื้นที่ StudyOS ส่วนตัวแยกข้อมูลเป็นอิสระ 100%",
+                "Your Google account opens your own private, isolated StudyOS workspace.",
+              )}
+            </p>
+
             <div className="flex items-center gap-3">
               <span
                 className="h-px flex-1"
@@ -176,10 +187,19 @@ export function LoginScreen({
           <div>
             <label
               htmlFor="login-token"
-              className="mb-1.5 block text-xs font-semibold"
+              className="mb-1.5 flex items-center justify-between text-xs font-semibold"
               style={{ color: "var(--text-secondary)" }}
             >
-              MCP_AUTH_TOKEN
+              <span>MCP_AUTH_TOKEN</span>
+              <span
+                className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                style={{
+                  background: "var(--bg-inset)",
+                  color: "var(--text-tertiary)",
+                }}
+              >
+                {tx(locale, "สำหรับเจ้าของระบบ", "Workspace Owner")}
+              </span>
             </label>
             <div className="relative flex items-center">
               <span

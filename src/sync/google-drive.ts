@@ -8,6 +8,7 @@ import {
   type NotificationChannel,
   type ResourceKind,
 } from "../db/schema.js";
+import { OWNER_USER_ID } from "../core/tenant.js";
 import {
   BANGKOK_OFFSET,
   BANGKOK_TIMEZONE,
@@ -275,11 +276,17 @@ export async function checkDriveUpdates(
     ? await db
         .select()
         .from(driveWatchedFolders)
-        .where(eq(driveWatchedFolders.course_code, input.course_code))
+        .where(
+          and(
+            eq(driveWatchedFolders.owner_id, OWNER_USER_ID),
+            eq(driveWatchedFolders.course_code, input.course_code),
+          ),
+        )
         .orderBy(asc(driveWatchedFolders.id))
     : await db
         .select()
         .from(driveWatchedFolders)
+        .where(eq(driveWatchedFolders.owner_id, OWNER_USER_ID))
         .orderBy(asc(driveWatchedFolders.id));
 
   const warnings: string[] = [];
@@ -348,6 +355,7 @@ export async function checkDriveUpdates(
             .from(notificationLogs)
             .where(
               and(
+                eq(notificationLogs.owner_id, OWNER_USER_ID),
                 eq(notificationLogs.dedupe_key, dedupeKey),
                 eq(notificationLogs.channel, ch.channel),
               ),
@@ -385,6 +393,7 @@ export async function checkDriveUpdates(
         .insert(resources)
         .values({
           id: resourceId,
+          owner_id: OWNER_USER_ID,
           course_code: folder.course_code,
           project_id: null,
           title: file.name,
@@ -402,6 +411,7 @@ export async function checkDriveUpdates(
         .onConflictDoUpdate({
           target: resources.id,
           set: {
+            owner_id: OWNER_USER_ID,
             course_code: folder.course_code,
             title: file.name,
             kind,
@@ -434,6 +444,7 @@ export async function checkDriveUpdates(
           .from(notificationLogs)
           .where(
             and(
+              eq(notificationLogs.owner_id, OWNER_USER_ID),
               eq(notificationLogs.dedupe_key, dedupeKey),
               eq(notificationLogs.channel, ch.channel),
             ),
@@ -457,6 +468,7 @@ export async function checkDriveUpdates(
           .values({
             dedupe_key: dedupeKey,
             channel: ch.channel,
+            owner_id: OWNER_USER_ID,
             sent_at: checkedAt,
             summary: `Drive new file [${folder.course_code}]: ${file.name}`,
           })
@@ -492,7 +504,7 @@ export async function checkDriveUpdates(
               course_code: folder.course_code,
             },
           },
-          { now },
+          { now, ownerId: OWNER_USER_ID },
         );
 
         await broadcastWebPush(
@@ -503,7 +515,7 @@ export async function checkDriveUpdates(
             url: "/courses",
             tag: dedupeKey,
           },
-          { env, now, fetchFn },
+          { env, now, ownerId: OWNER_USER_ID, fetchFn },
         );
       }
     }
@@ -514,7 +526,12 @@ export async function checkDriveUpdates(
         known_file_ids_json: JSON.stringify(updatedKnownIds),
         last_checked_at: checkedAt,
       })
-      .where(eq(driveWatchedFolders.id, folder.id));
+      .where(
+        and(
+          eq(driveWatchedFolders.owner_id, OWNER_USER_ID),
+          eq(driveWatchedFolders.id, folder.id),
+        ),
+      );
 
     folderReports.push({
       watch_id: folder.id,
