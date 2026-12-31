@@ -117,6 +117,14 @@ describe("StudyOS — Gemini MCP Course Google Drive Organizer", () => {
             mime_type: "application/pdf",
           },
           {
+            id: "vid-ep-1",
+            drive_file_id: null,
+            title: "วิดีโอ 01.mp4",
+            url: "https://drive.google.com/file/d/13GO13SP_I3wrvwFFTVwEHDgpKTtqH6zI/view",
+            category: "exam_prep",
+            mime_type: "video/mp4",
+          },
+          {
             id: "folder-prep-1",
             drive_file_id: "1rvDHUaTAE7of60BqM9ovsyECgBgF6rfc",
             title: "Exam Prep Folder",
@@ -157,6 +165,16 @@ describe("StudyOS — Gemini MCP Course Google Drive Organizer", () => {
               byteLength: 42,
             };
           },
+          async streamFileMedia(_fileId, rangeHeader) {
+            return new Response("MOCKVIDEO", {
+              status: rangeHeader ? 206 : 200,
+              headers: {
+                "Content-Type": "video/mp4",
+                "Content-Length": "9",
+                ...(rangeHeader ? { "Content-Range": "bytes 0-8/9" } : {}),
+              },
+            });
+          },
         },
       },
     });
@@ -183,10 +201,34 @@ describe("StudyOS — Gemini MCP Course Google Drive Organizer", () => {
     );
     expect(pdfRes.status).toBe(200);
     expect(await pdfRes.json()).toMatchObject({
-      mode: "embed",
+      mode: "pdf",
+      media_url: "/api/resources/pdf-sheet-1/media",
       embed_url:
         "https://drive.google.com/file/d/1gqHyG1IGkV2U5jwJZRkCu34S2kQtrDrN/preview",
     });
+
+    const vidPreviewRes = await worker.fetch(
+      new Request("https://study-os.workers.dev/api/resources/vid-ep-1/preview", {
+        headers: ownerHeaders,
+      }),
+      env,
+    );
+    expect(vidPreviewRes.status).toBe(200);
+    expect(await vidPreviewRes.json()).toMatchObject({
+      mode: "video",
+      media_url: "/api/resources/vid-ep-1/media",
+    });
+
+    const vidStreamRes = await worker.fetch(
+      new Request("https://study-os.workers.dev/api/resources/vid-ep-1/media", {
+        headers: { ...ownerHeaders, Range: "bytes=0-8" },
+      }),
+      env,
+    );
+    expect(vidStreamRes.status).toBe(206);
+    expect(vidStreamRes.headers.get("content-type")).toBe("video/mp4");
+    expect(vidStreamRes.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(await vidStreamRes.text()).toBe("MOCKVIDEO");
 
     const folderRes = await worker.fetch(
       new Request("https://study-os.workers.dev/api/resources/folder-prep-1/preview", {
@@ -213,5 +255,13 @@ describe("StudyOS — Gemini MCP Course Google Drive Organizer", () => {
       env,
     );
     expect(crossRes.status).toBe(404);
+
+    const crossMediaRes = await worker.fetch(
+      new Request("https://study-os.workers.dev/api/resources/vid-ep-1/media", {
+        headers: { Cookie: userCookie },
+      }),
+      env,
+    );
+    expect(crossMediaRes.status).toBe(403);
   });
 });

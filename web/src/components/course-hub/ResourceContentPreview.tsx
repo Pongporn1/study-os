@@ -20,6 +20,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -674,6 +675,9 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [pdfUseDriveFallback, setPdfUseDriveFallback] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const loadPreview = useCallback(
     async (force = false) => {
@@ -713,8 +717,15 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
 
   useEffect(() => {
     setShowInfo(false);
+    setPdfUseDriveFallback(false);
     void loadPreview(false);
   }, [loadPreview]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, preview?.media_url, expanded]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -812,6 +823,130 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
           >
             {preview.content}
           </pre>
+        </div>
+      );
+    }
+
+    if (preview.mode === "video" && preview.media_url) {
+      const speeds = [1, 1.25, 1.5, 1.75, 2];
+      return (
+        <div
+          className={`flex ${heightClass} flex-col overflow-hidden bg-black`}
+        >
+          <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black">
+            <video
+              ref={videoRef}
+              key={`${preview.media_url}-${isFull ? "full" : "inline"}`}
+              src={preview.media_url}
+              controls
+              playsInline
+              preload="metadata"
+              onLoadedMetadata={(e) => {
+                e.currentTarget.playbackRate = playbackRate;
+              }}
+              className="h-full w-full bg-black object-contain"
+            />
+          </div>
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-t px-3.5 py-2 text-[11px]"
+            style={{
+              background: "var(--bg-inset)",
+              borderColor: "var(--border-outer)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <div className="flex items-center gap-1.5">
+              <span>{tx(locale, "ความเร็ว:", "Speed:")}</span>
+              {speeds.map((sp) => (
+                <button
+                  key={sp}
+                  type="button"
+                  onClick={() => setPlaybackRate(sp)}
+                  className="cursor-pointer rounded-md px-2 py-0.5 font-semibold tabular-nums transition-colors"
+                  style={{
+                    background:
+                      playbackRate === sp
+                        ? "var(--accent)"
+                        : "var(--bg-card)",
+                    color:
+                      playbackRate === sp ? "#fff" : "var(--text-secondary)",
+                  }}
+                >
+                  {sp}x
+                </button>
+              ))}
+            </div>
+            {safeUrl ? (
+              <a
+                href={resource.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium hover:underline"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                <span>{tx(locale, "เปิดใน Drive", "Open in Drive")}</span>
+                <RiExternalLinkLine className="h-3 w-3" />
+              </a>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+
+    if (preview.mode === "image" && preview.media_url) {
+      return (
+        <div
+          className={`flex ${heightClass} items-center justify-center overflow-auto p-4`}
+          style={{ background: "var(--bg-card)" }}
+        >
+          <img
+            src={preview.media_url}
+            alt={resource.title}
+            className="max-h-full max-w-full rounded-xl object-contain"
+          />
+        </div>
+      );
+    }
+
+    if (preview.mode === "pdf" && (preview.media_url || preview.embed_url)) {
+      const src =
+        pdfUseDriveFallback && preview.embed_url
+          ? preview.embed_url
+          : (preview.media_url ?? preview.embed_url!);
+      return (
+        <div
+          className={`flex ${heightClass} w-full flex-col overflow-hidden`}
+          style={{ background: "var(--bg-card)" }}
+        >
+          <iframe
+            key={src}
+            src={src}
+            title={resource.title}
+            className="min-h-0 w-full flex-1 border-0"
+            allow="autoplay; fullscreen"
+            loading="lazy"
+          />
+          {preview.media_url && preview.embed_url ? (
+            <div
+              className="flex items-center justify-end gap-2 border-t px-3 py-1.5 text-[11px]"
+              style={{
+                background: "var(--bg-inset)",
+                borderColor: "var(--border-outer)",
+                color: "var(--text-tertiary)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setPdfUseDriveFallback((p) => !p)}
+                className="cursor-pointer font-medium hover:underline"
+                style={{ color: "var(--accent)" }}
+              >
+                {pdfUseDriveFallback
+                  ? tx(locale, "สลับเป็นตัวอ่าน StudyOS", "Switch to Native PDF Viewer")
+                  : tx(locale, "สลับเป็น Google Drive Viewer", "Switch to Google Drive Viewer")}
+              </button>
+            </div>
+          ) : null}
         </div>
       );
     }

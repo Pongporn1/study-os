@@ -42,7 +42,14 @@ const googleDriveOAuthEnvSchema = z.object({
 
 const oauthTokenResponseSchema = z.object({
   access_token: z.string().min(1),
+  expires_in: z.number().optional(),
 });
+
+// Isolate-level OAuth access token cache so video Range scrubbing reuses the token without round-trips
+const driveTokenCache = new Map<
+  string,
+  { accessToken: string; expiresAtMs: number }
+>();
 
 const driveFileSchema = z.object({
   id: z.string().min(1),
@@ -83,6 +90,10 @@ export interface DriveApiClient {
     mimeType?: string | null,
     maxBytes?: number,
   ): Promise<DriveFileTextResult>;
+  streamFileMedia?(
+    fileId: string,
+    rangeHeader?: string | null,
+  ): Promise<Response>;
 }
 
 /**
@@ -132,9 +143,22 @@ export class GoogleDriveFetchClient implements DriveApiClient {
     this.fetchFn = (input, init) => rawFetch(input, init);
   }
 
-  private async getAccessToken(): Promise<string> {
-    if (this.cachedAccessToken) {
-      return this.cachedAccessToken;
+  private tokenCacheKey(): string {
+    return `${this.clientId}:${this.refreshToken.slice(-12)}`;
+  }
+
+  private async getAccessToken(forceRefresh = false): Promise<string> {
+    const cacheKey = this.tokenCacheKey();
+    const nowMs = Date.now();
+    if (!forceRefresh) {
+      if (this.cachedAccessToken) {
+        return this.cachedAccessToken;
+      }
+      const shared = driveTokenCache.get(cacheKey);
+      if (shared && shared.expiresAtMs > nowMs + 30_000) {
+        this.cachedAccessToken = shared.accessToken;
+        return shared.accessToken;
+      }
     }
 
     const body = new URLSearchParams({
@@ -158,7 +182,12 @@ export class GoogleDriveFetchClient implements DriveApiClient {
 
     const raw: unknown = await response.json();
     const parsed = oauthTokenResponseSchema.parse(raw);
+    const ttlMs = Math.max((parsed.expires_in ?? 3000) - 60, 60) * 1000;
     this.cachedAccessToken = parsed.access_token;
+    driveTokenCache.set(cacheKey, {
+      accessToken: parsed.access_token,
+      expiresAtMs: nowMs + ttlMs,
+    });
     return parsed.access_token;
   }
 
@@ -245,6 +274,32 @@ export class GoogleDriveFetchClient implements DriveApiClient {
     const slice = truncated ? buf.subarray(0, maxBytes) : buf;
     const text = new TextDecoder("utf-8", { fatal: false }).decode(slice);
     return { text, truncated, byteLength: buf.byteLength };
+  }
+
+  async streamFileMedia(
+    fileId: string,
+    rangeHeader?: string | null,
+  ): Promise<Response> {
+    const endpoint = `${GOOGLE_DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+    const run = async (token: string) => {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+      };
+      if (rangeHeader && /^bytes=\d*-\d*(,\s*\d*-\d*)*$/i.test(rangeHeader.trim())) {
+        headers["Range"] = rangeHeader.trim();
+      }
+      return this.fetchFn(endpoint, { method: "GET", headers });
+    };
+
+    const token = await this.getAccessToken(false);
+    let response = await run(token);
+    if (response.status === 401) {
+      this.cachedAccessToken = null;
+      driveTokenCache.delete(this.tokenCacheKey());
+      const freshToken = await this.getAccessToken(true);
+      response = await run(freshToken);
+    }
+    return response;
   }
 }
 

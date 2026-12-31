@@ -208,13 +208,22 @@ export interface ResourcePreviewFolderItem {
 export interface ResourcePreviewResponse {
   id: string;
   title: string;
-  mode: "markdown" | "text" | "embed" | "folder" | "external";
+  mode:
+    | "markdown"
+    | "text"
+    | "video"
+    | "image"
+    | "pdf"
+    | "embed"
+    | "folder"
+    | "external";
   file_id: string | null;
   url: string;
   mime_type: string | null;
   content?: string;
   truncated?: boolean;
   byte_length?: number;
+  media_url?: string;
   embed_url?: string;
   items?: ResourcePreviewFolderItem[];
   summary?: string | null;

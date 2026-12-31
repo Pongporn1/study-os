@@ -748,6 +748,119 @@ export async function handleWebRequest(
       avatarUrl: session.avatarUrl,
     };
 
+    // Range-aware streaming proxy for owner's Google Drive videos, PDFs & images
+    // (avoids third-party cookie failures in Google Drive's iframe player)
+    const resourceMediaMatch = /^\/api\/resources\/([^/]+)\/media$/.exec(
+      pathname,
+    );
+    if (resourceMediaMatch && resourceMediaMatch[1]) {
+      if (method !== "GET" && method !== "HEAD") {
+        return createJsonResponse(405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      if (!isOwner) {
+        return createJsonResponse(403, {
+          error: "FORBIDDEN",
+          message: "Only the workspace owner can stream server Google Drive media",
+        });
+      }
+      try {
+        const resourceId = decodeURIComponent(resourceMediaMatch[1]);
+        const [resRow] = await options.db
+          .select()
+          .from(resources)
+          .where(
+            and(eq(resources.owner_id, ownerId), eq(resources.id, resourceId)),
+          )
+          .limit(1);
+        if (!resRow) {
+          throw new NotFoundError(`Resource "${resourceId}" not found`);
+        }
+
+        const fileId = extractDriveFileId(resRow.drive_file_id, resRow.url);
+        if (!fileId) {
+          return createJsonResponse(400, {
+            error: "NOT_A_DRIVE_FILE",
+            message: "Resource does not reference a Google Drive file",
+          });
+        }
+
+        const client =
+          options.driveCheckDeps?.driveClient ??
+          createGoogleDriveClientFromEnv(options.env, options.fetchFn);
+        if (!client.streamFileMedia) {
+          return createJsonResponse(501, {
+            error: "NOT_IMPLEMENTED",
+            message: "Drive media streaming is unavailable",
+          });
+        }
+
+        const upstream = await client.streamFileMedia(
+          fileId,
+          request.headers.get("range"),
+        );
+
+        if (!upstream.ok && upstream.status !== 206) {
+          return createJsonResponse(
+            upstream.status === 404 ? 404 : 502,
+            {
+              error: "UPSTREAM_DRIVE_ERROR",
+              message: `Google Drive returned HTTP ${upstream.status}`,
+            },
+          );
+        }
+
+        const lowerTitle = resRow.title.toLowerCase();
+        const fallbackType = lowerTitle.endsWith(".mp4")
+          ? "video/mp4"
+          : lowerTitle.endsWith(".webm")
+            ? "video/webm"
+            : lowerTitle.endsWith(".pdf")
+              ? "application/pdf"
+              : lowerTitle.endsWith(".png")
+                ? "image/png"
+                : lowerTitle.endsWith(".jpg") || lowerTitle.endsWith(".jpeg")
+                  ? "image/jpeg"
+                  : resRow.mime_type || "application/octet-stream";
+
+        const upstreamType = upstream.headers.get("content-type");
+        const contentType =
+          upstreamType && upstreamType !== "application/octet-stream"
+            ? upstreamType
+            : resRow.mime_type || fallbackType;
+
+        const outHeaders = new Headers({
+          "Content-Type": contentType,
+          "Content-Disposition": "inline",
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "private, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "SAMEORIGIN",
+          "Content-Security-Policy": "frame-ancestors 'self'",
+          "Referrer-Policy": "same-origin",
+        });
+
+        for (const h of ["content-length", "content-range", "etag"]) {
+          const val = upstream.headers.get(h);
+          if (val) outHeaders.set(h, val);
+        }
+
+        if (method === "HEAD") {
+          void upstream.body?.cancel();
+          return new Response(null, {
+            status: upstream.status,
+            headers: outHeaders,
+          });
+        }
+
+        return new Response(upstream.body, {
+          status: upstream.status,
+          headers: outHeaders,
+        });
+      } catch (error) {
+        return createApiErrorResponse(error);
+      }
+    }
+
     if (method === "GET") {
       try {
         const timezone = `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`;
@@ -1010,6 +1123,34 @@ export async function handleWebRequest(
                 : resRow.url.includes("docs.google.com/presentation/d/")
                   ? `https://docs.google.com/presentation/d/${encodeURIComponent(fileId)}/preview`
                   : `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
+
+            const isVideo =
+              lowerMime.startsWith("video/") ||
+              /\.(mp4|mov|webm|m4v|mkv)$/i.test(lowerTitle);
+            const isImage =
+              lowerMime.startsWith("image/") ||
+              /\.(png|jpg|jpeg|webp|gif)$/i.test(lowerTitle);
+            const isPdf =
+              lowerMime === "application/pdf" || lowerTitle.endsWith(".pdf");
+
+            if (hasDriveOAuth && (isVideo || isImage || isPdf)) {
+              const mediaUrl = `/api/resources/${encodeURIComponent(resRow.id)}/media`;
+              return createJsonResponse(200, {
+                id: resRow.id,
+                title: resRow.title,
+                mode: isVideo
+                  ? ("video" as const)
+                  : isImage
+                    ? ("image" as const)
+                    : ("pdf" as const),
+                file_id: fileId,
+                url: resRow.url,
+                media_url: mediaUrl,
+                embed_url: embedUrl,
+                mime_type: resRow.mime_type,
+              });
+            }
+
             return createJsonResponse(200, {
               id: resRow.id,
               title: resRow.title,
