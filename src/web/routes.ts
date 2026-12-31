@@ -7,6 +7,7 @@ import {
   ingestProposals,
   notificationLogs,
   pushSubscriptions,
+  resources,
   sessions,
 } from "../db/schema.js";
 import {
@@ -96,6 +97,8 @@ import {
 } from "../sync/google-calendar.js";
 import {
   checkDriveUpdates,
+  createGoogleDriveClientFromEnv,
+  extractDriveFileId,
   type CheckDriveUpdatesDeps,
 } from "../sync/google-drive.js";
 import {
@@ -883,6 +886,150 @@ export async function handleWebRequest(
             { now, ownerId },
           );
           return createJsonResponse(200, overview);
+        }
+
+        const resourcePreviewMatch = /^\/api\/resources\/([^/]+)\/preview$/.exec(
+          pathname,
+        );
+        if (resourcePreviewMatch && resourcePreviewMatch[1]) {
+          const resourceId = decodeURIComponent(resourcePreviewMatch[1]);
+          const [resRow] = await options.db
+            .select()
+            .from(resources)
+            .where(
+              and(
+                eq(resources.owner_id, ownerId),
+                eq(resources.id, resourceId),
+              ),
+            )
+            .limit(1);
+
+          if (!resRow) {
+            throw new NotFoundError(`Resource "${resourceId}" not found`);
+          }
+
+          const fileId = extractDriveFileId(resRow.drive_file_id, resRow.url);
+          const lowerTitle = resRow.title.toLowerCase();
+          const lowerMime = (resRow.mime_type ?? "").toLowerCase();
+          const isFolder =
+            resRow.kind === "drive_folder" ||
+            lowerMime === "application/vnd.google-apps.folder" ||
+            resRow.url.includes("/drive/folders/");
+
+          const hasDriveOAuth = Boolean(
+            isOwner &&
+              (options.driveCheckDeps?.driveClient ||
+                (options.env?.GOOGLE_CLIENT_ID?.trim() &&
+                  options.env?.GOOGLE_CLIENT_SECRET?.trim() &&
+                  options.env?.GOOGLE_REFRESH_TOKEN?.trim())),
+          );
+
+          const getDriveClient = () =>
+            options.driveCheckDeps?.driveClient ??
+            createGoogleDriveClientFromEnv(options.env, options.fetchFn);
+
+          if (isFolder && fileId) {
+            let folderItems: Array<{
+              id: string;
+              name: string;
+              mimeType: string;
+              modifiedTime: string;
+              webViewLink: string;
+              size: number | null;
+            }> = [];
+            if (hasDriveOAuth) {
+              try {
+                const listed = await getDriveClient().listFolderFiles(fileId);
+                folderItems = listed.map((f) => ({
+                  id: f.id,
+                  name: f.name,
+                  mimeType: f.mimeType,
+                  modifiedTime: f.modifiedTime,
+                  webViewLink: f.webViewLink,
+                  size: f.size ?? null,
+                }));
+              } catch {
+                // Fall back to empty live list (UI still links to Drive folder)
+              }
+            }
+            return createJsonResponse(200, {
+              id: resRow.id,
+              title: resRow.title,
+              mode: "folder" as const,
+              file_id: fileId,
+              url: resRow.url,
+              mime_type: resRow.mime_type,
+              items: folderItems,
+            });
+          }
+
+          const isMarkdown =
+            lowerTitle.endsWith(".md") ||
+            lowerTitle.endsWith(".markdown") ||
+            lowerMime === "text/markdown" ||
+            lowerMime === "text/x-markdown" ||
+            lowerMime === "application/vnd.google-apps.document";
+          const isPlainText =
+            isMarkdown ||
+            lowerMime.startsWith("text/") ||
+            lowerMime === "application/json" ||
+            /\.(txt|json|csv|log|ts|tsx|js|jsx|py|sql|yaml|yml|xml|html|css)$/i.test(
+              lowerTitle,
+            );
+
+          if (fileId && isPlainText && hasDriveOAuth) {
+            try {
+              const client = getDriveClient();
+              if (client.readFileText) {
+                const data = await client.readFileText(
+                  fileId,
+                  resRow.mime_type,
+                );
+                return createJsonResponse(200, {
+                  id: resRow.id,
+                  title: resRow.title,
+                  mode: isMarkdown ? ("markdown" as const) : ("text" as const),
+                  file_id: fileId,
+                  url: resRow.url,
+                  mime_type: resRow.mime_type,
+                  content: data.text,
+                  truncated: data.truncated,
+                  byte_length: data.byteLength,
+                });
+              }
+            } catch {
+              // Fall through to Google Drive iframe preview if raw media fetch fails
+            }
+          }
+
+          if (fileId) {
+            const embedUrl = resRow.url.includes("docs.google.com/document/d/")
+              ? `https://docs.google.com/document/d/${encodeURIComponent(fileId)}/preview`
+              : resRow.url.includes("docs.google.com/spreadsheets/d/")
+                ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(fileId)}/preview`
+                : resRow.url.includes("docs.google.com/presentation/d/")
+                  ? `https://docs.google.com/presentation/d/${encodeURIComponent(fileId)}/preview`
+                  : `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
+            return createJsonResponse(200, {
+              id: resRow.id,
+              title: resRow.title,
+              mode: "embed" as const,
+              file_id: fileId,
+              url: resRow.url,
+              embed_url: embedUrl,
+              mime_type: resRow.mime_type,
+            });
+          }
+
+          return createJsonResponse(200, {
+            id: resRow.id,
+            title: resRow.title,
+            mode: "external" as const,
+            file_id: null,
+            url: resRow.url,
+            mime_type: resRow.mime_type,
+            summary: resRow.summary,
+          });
         }
 
         if (pathname === "/api/proposals") {

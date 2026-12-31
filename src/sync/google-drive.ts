@@ -70,8 +70,44 @@ export interface DriveFileEntry {
   subfolder?: string | null;
 }
 
+export interface DriveFileTextResult {
+  text: string;
+  truncated: boolean;
+  byteLength: number;
+}
+
 export interface DriveApiClient {
   listFolderFiles(folderId: string): Promise<DriveFileEntry[]>;
+  readFileText?(
+    fileId: string,
+    mimeType?: string | null,
+    maxBytes?: number,
+  ): Promise<DriveFileTextResult>;
+}
+
+/**
+ * Extracts a Google Drive / Docs file or folder ID from a stored drive_file_id or URL.
+ */
+export function extractDriveFileId(
+  driveFileId: string | null | undefined,
+  url: string | null | undefined,
+): string | null {
+  const direct = driveFileId?.trim();
+  if (direct && /^[a-zA-Z0-9_-]{10,}$/.test(direct)) {
+    return direct;
+  }
+  if (!url) return null;
+  const patterns = [
+    /\/file\/d\/([a-zA-Z0-9_-]{10,})/,
+    /\/folders\/([a-zA-Z0-9_-]{10,})/,
+    /\/(?:document|spreadsheets|presentation)\/d\/([a-zA-Z0-9_-]{10,})/,
+    /[?&]id=([a-zA-Z0-9_-]{10,})/,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(url);
+    if (m?.[1]) return m[1];
+  }
+  return null;
 }
 
 export interface GoogleDriveClientConfig {
@@ -180,6 +216,35 @@ export class GoogleDriveFetchClient implements DriveApiClient {
     } while (pageToken);
 
     return allFiles;
+  }
+
+  async readFileText(
+    fileId: string,
+    mimeType?: string | null,
+    maxBytes = 256 * 1024,
+  ): Promise<DriveFileTextResult> {
+    const token = await this.getAccessToken();
+    const isGoogleDoc = mimeType === "application/vnd.google-apps.document";
+    const endpoint = isGoogleDoc
+      ? `${GOOGLE_DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}/export?mimeType=text/markdown`
+      : `${GOOGLE_DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+
+    const response = await this.fetchFn(endpoint, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Google Drive file read failed with HTTP ${response.status}`,
+      );
+    }
+
+    const buf = new Uint8Array(await response.arrayBuffer());
+    const truncated = buf.byteLength > maxBytes;
+    const slice = truncated ? buf.subarray(0, maxBytes) : buf;
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(slice);
+    return { text, truncated, byteLength: buf.byteLength };
   }
 }
 

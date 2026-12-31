@@ -196,6 +196,30 @@ export interface ResourceRow {
   organized_by?: ResourceOrganizer;
 }
 
+export interface ResourcePreviewFolderItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedTime: string;
+  webViewLink: string;
+  size: number | null;
+}
+
+export interface ResourcePreviewResponse {
+  id: string;
+  title: string;
+  mode: "markdown" | "text" | "embed" | "folder" | "external";
+  file_id: string | null;
+  url: string;
+  mime_type: string | null;
+  content?: string;
+  truncated?: boolean;
+  byte_length?: number;
+  embed_url?: string;
+  items?: ResourcePreviewFolderItem[];
+  summary?: string | null;
+}
+
 export interface DriveWatchedFolderRow {
   id: string;
   course_code: string;

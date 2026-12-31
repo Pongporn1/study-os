@@ -3,6 +3,11 @@ import { createDb, ensureSchema, type DbHandle } from "../src/db/client.js";
 import { seedFromFile } from "../src/db/seed.js";
 import { manageResources } from "../src/core/resources.js";
 import { listAgentFeed } from "../src/core/agent-feed.js";
+import { createWorkerHandler, type WorkerEnv } from "../src/mcp/worker.js";
+import {
+  createSignedSessionCookieValue,
+  SESSION_COOKIE_NAME,
+} from "../src/web/auth.js";
 
 describe("StudyOS — Gemini MCP Course Google Drive Organizer", () => {
   let handle: DbHandle;
@@ -85,5 +90,128 @@ describe("StudyOS — Gemini MCP Course Google Drive Organizer", () => {
 
     const feed = await listAgentFeed(handle.db, { limit: 10 });
     expect(feed.items.some((i) => i.title.includes("261306"))).toBe(true);
+  });
+
+  it("serves GET /api/resources/:id/preview with live Drive Markdown, PDF embed, folder listing, and tenant isolation", async () => {
+    await manageResources(
+      handle.db,
+      {
+        action: "bulk_organize",
+        course_code: "206162",
+        notify_feed: false,
+        files: [
+          {
+            id: "md-guide-1",
+            drive_file_id: "1jsfYlVAK7VS1G0xFBwq63SWAM-oynee7",
+            title: "01_checklist.md",
+            url: "https://drive.google.com/file/d/1jsfYlVAK7VS1G0xFBwq63SWAM-oynee7/view",
+            category: "exam_prep",
+            mime_type: "text/markdown",
+          },
+          {
+            id: "pdf-sheet-1",
+            drive_file_id: "1gqHyG1IGkV2U5jwJZRkCu34S2kQtrDrN",
+            title: "chapter1.pdf",
+            url: "https://drive.google.com/file/d/1gqHyG1IGkV2U5jwJZRkCu34S2kQtrDrN/view",
+            category: "handout",
+            mime_type: "application/pdf",
+          },
+          {
+            id: "folder-prep-1",
+            drive_file_id: "1rvDHUaTAE7of60BqM9ovsyECgBgF6rfc",
+            title: "Exam Prep Folder",
+            kind: "drive_folder",
+            url: "https://drive.google.com/drive/folders/1rvDHUaTAE7of60BqM9ovsyECgBgF6rfc",
+            category: "exam_prep",
+            mime_type: "application/vnd.google-apps.folder",
+          },
+        ],
+      },
+      { now: fixedNow },
+    );
+
+    const authToken = "preview-test-token";
+    const env: WorkerEnv = { MCP_AUTH_TOKEN: authToken, TZ: "Asia/Bangkok" };
+    const worker = createWorkerHandler({
+      dbFactory: () => ({ db: handle.db }),
+      nowProvider: () => fixedNow,
+      driveCheckDeps: {
+        driveClient: {
+          async listFolderFiles() {
+            return [
+              {
+                id: "1jsfYlVAK7VS1G0xFBwq63SWAM-oynee7",
+                name: "01_checklist.md",
+                mimeType: "text/markdown",
+                modifiedTime: "2026-12-31T16:00:00Z",
+                webViewLink:
+                  "https://drive.google.com/file/d/1jsfYlVAK7VS1G0xFBwq63SWAM-oynee7/view",
+                size: 1200,
+              },
+            ];
+          },
+          async readFileText() {
+            return {
+              text: "# โฟลเดอร์ 1\n- [ ] ดูวิดีโอ 1–5",
+              truncated: false,
+              byteLength: 42,
+            };
+          },
+        },
+      },
+    });
+
+    const ownerHeaders = { Authorization: `Bearer ${authToken}` };
+
+    const mdRes = await worker.fetch(
+      new Request("https://study-os.workers.dev/api/resources/md-guide-1/preview", {
+        headers: ownerHeaders,
+      }),
+      env,
+    );
+    expect(mdRes.status).toBe(200);
+    expect(await mdRes.json()).toMatchObject({
+      mode: "markdown",
+      content: "# โฟลเดอร์ 1\n- [ ] ดูวิดีโอ 1–5",
+    });
+
+    const pdfRes = await worker.fetch(
+      new Request("https://study-os.workers.dev/api/resources/pdf-sheet-1/preview", {
+        headers: ownerHeaders,
+      }),
+      env,
+    );
+    expect(pdfRes.status).toBe(200);
+    expect(await pdfRes.json()).toMatchObject({
+      mode: "embed",
+      embed_url:
+        "https://drive.google.com/file/d/1gqHyG1IGkV2U5jwJZRkCu34S2kQtrDrN/preview",
+    });
+
+    const folderRes = await worker.fetch(
+      new Request("https://study-os.workers.dev/api/resources/folder-prep-1/preview", {
+        headers: ownerHeaders,
+      }),
+      env,
+    );
+    expect(folderRes.status).toBe(200);
+    expect(await folderRes.json()).toMatchObject({
+      mode: "folder",
+      items: [{ name: "01_checklist.md" }],
+    });
+
+    // Non-owner user gets 404 on owner's resource
+    const userCookie = `${SESSION_COOKIE_NAME}=${createSignedSessionCookieValue(
+      authToken,
+      { ownerId: "usr_other1234567890", role: "user", email: "u@example.com" },
+      fixedNow,
+    )}`;
+    const crossRes = await worker.fetch(
+      new Request("https://study-os.workers.dev/api/resources/md-guide-1/preview", {
+        headers: { Cookie: userCookie },
+      }),
+      env,
+    );
+    expect(crossRes.status).toBe(404);
   });
 });

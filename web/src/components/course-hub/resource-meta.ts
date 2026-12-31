@@ -187,6 +187,9 @@ export function detectFileBadge(r: ResourceRow): {
   if (mime.includes("pdf") || lower.endsWith(".pdf")) {
     return { ext: "PDF", bg: "rgba(244, 63, 94, 0.14)", color: "#fb7185" };
   }
+  if (mime.includes("markdown") || lower.endsWith(".md") || lower.endsWith(".markdown")) {
+    return { ext: "MD", bg: "rgba(139, 92, 246, 0.16)", color: "#a78bfa" };
+  }
   if (r.kind === "drive_folder" || r.url.includes("/drive/folders/")) {
     return { ext: "DRV", bg: "rgba(16, 185, 129, 0.14)", color: "#34d399" };
   }

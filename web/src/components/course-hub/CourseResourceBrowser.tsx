@@ -35,6 +35,7 @@ import {
   parseTags,
   resolveCategory,
 } from "@/components/course-hub/resource-meta";
+import { ResourceContentPreview } from "@/components/course-hub/ResourceContentPreview";
 import {
   FileTree,
   FileTreeFile,
@@ -75,6 +76,8 @@ function renderFileIcon(r: ResourceRow): ReactNode {
   switch (badge.ext) {
     case "PDF":
       return <RiFilePdf2Line className={`${cls} text-rose-400`} />;
+    case "MD":
+      return <RiFileTextLine className={`${cls} text-violet-400`} />;
     case "MP4":
       return <RiFilmLine className={`${cls} text-pink-400`} />;
     case "PPT":
@@ -139,11 +142,15 @@ function buildCategoryTreeGroups(
       };
     }
 
-    const subfolders: SubfolderBucket[] = subEntries.map(([label, list]) => ({
-      id: `sub:${cat}:${label}`,
-      label,
-      items: list,
-    }));
+    const subfolders: SubfolderBucket[] = subEntries
+      .sort(([a], [b]) => a.localeCompare(b, "th", { numeric: true }))
+      .map(([label, list]) => ({
+        id: `sub:${cat}:${label}`,
+        label,
+        items: [...list].sort((a, b) =>
+          a.title.localeCompare(b.title, "th", { numeric: true }),
+        ),
+      }));
 
     return {
       id: folderId,
@@ -584,333 +591,195 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
             </div>
           </div>
 
-          {/* Right Pane: Selected File / Folder Inspector Preview */}
+          {/* Right Pane: Live Content-First File Previewer */}
           <div
-            className="flex flex-col justify-between rounded-2xl p-5 lg:col-span-7 xl:col-span-8"
+            className="flex flex-col overflow-hidden rounded-2xl lg:col-span-7 xl:col-span-8"
             style={{
               background: "var(--bg-inset)",
               border: "1px solid var(--border-outer)",
             }}
           >
             {selectedFile ? (
+              <ResourceContentPreview
+                resource={selectedFile}
+                allResources={resources}
+                readOnly={readOnly}
+                onSelectResource={(id) => setSelectedNodeId(`file:${id}`)}
+                onDeleteResource={onDeleteResource}
+                onToast={onToast}
+              />
+            ) : selectedFolderSummary ? (
               (() => {
-                const badge = detectFileBadge(selectedFile);
-                const cat = resolveCategory(selectedFile);
-                const catMeta = CATEGORY_META[cat];
-                const sizeStr = formatBytes(selectedFile.file_size);
-                const modDate = selectedFile.modified_at
-                  ? formatThaiDateShort(selectedFile.modified_at.slice(0, 10))
-                  : null;
-                const tags = parseTags(selectedFile.tags_json);
-                const safeUrl = isSafeExternalUrl(selectedFile.url);
+                // If the clicked folder has a Markdown checklist/guide inside, show it directly with quick tabs!
+                const primaryDoc =
+                  selectedFolderSummary.items.find(
+                    (it) =>
+                      it.title.toLowerCase().endsWith(".md") ||
+                      (it.mime_type ?? "").toLowerCase().includes("markdown"),
+                  ) ?? null;
+
+                if (primaryDoc) {
+                  return (
+                    <div className="flex h-full flex-col">
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 border-b px-3.5 py-2"
+                        style={{
+                          borderColor: "var(--border-outer)",
+                          background: "var(--bg-inset)",
+                        }}
+                      >
+                        <RiFolderOpenLine
+                          className="h-3.5 w-3.5 shrink-0"
+                          style={{ color: selectedFolderSummary.dotColor }}
+                        />
+                        <span className="mr-1 truncate text-[11.5px] font-semibold">
+                          {selectedFolderSummary.title}
+                        </span>
+                        {selectedFolderSummary.items.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setSelectedNodeId(`file:${item.id}`)}
+                            className="inline-flex max-w-[200px] cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--bg-card-hover)]"
+                            style={{
+                              background:
+                                item.id === primaryDoc.id
+                                  ? "var(--accent-soft)"
+                                  : "var(--bg-card)",
+                              color:
+                                item.id === primaryDoc.id
+                                  ? "var(--accent)"
+                                  : "var(--text-secondary)",
+                            }}
+                          >
+                            <span className="truncate">{item.title}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="min-h-0 flex-1">
+                        <ResourceContentPreview
+                          resource={primaryDoc}
+                          allResources={resources}
+                          readOnly={readOnly}
+                          onSelectResource={(id) =>
+                            setSelectedNodeId(`file:${id}`)
+                          }
+                          onDeleteResource={onDeleteResource}
+                          onToast={onToast}
+                        />
+                      </div>
+                    </div>
+                  );
+                }
 
                 return (
-                  <div className="flex h-full flex-col justify-between gap-5">
-                    <div className="space-y-4">
-                      {/* File Identity Header */}
-                      <div className="flex items-start gap-3.5">
-                        <span
-                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xs font-extrabold tracking-wider"
-                          style={{
-                            background: badge.bg,
-                            color: badge.color,
-                          }}
-                        >
-                          {badge.ext}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold"
-                              style={{
-                                background: "var(--bg-card)",
-                                color: "var(--text-secondary)",
-                              }}
-                            >
-                              <span
-                                className="h-1.5 w-1.5 rounded-full"
-                                style={{ background: catMeta.dotColor }}
-                              />
-                              <span>{getCategoryShortLabel(cat, locale)}</span>
-                            </span>
-                            {selectedFile.subfolder ? (
-                              <span style={{ color: "var(--text-tertiary)" }}>
-                                / {selectedFile.subfolder}
-                              </span>
-                            ) : null}
-                          </div>
-                          <h3 className="mt-1.5 text-base leading-snug font-bold break-words">
-                            {selectedFile.title}
-                          </h3>
-                        </div>
-                      </div>
-
-                      {/* Full Readable Summary */}
+                  /* Folder Overview when a folder without an inline Markdown guide is selected */
+                  <div className="space-y-4 p-5">
+                    <div className="flex items-start gap-3">
                       <div
-                        className="rounded-xl p-3.5"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
                         style={{
                           background: "var(--bg-card)",
                           border: "1px solid var(--border-outer)",
                         }}
                       >
+                        <RiFolderOpenLine
+                          className="h-5 w-5"
+                          style={{ color: selectedFolderSummary.dotColor }}
+                        />
+                      </div>
+                      <div className="min-w-0">
                         <div
-                          className="mb-1 text-[10.5px] font-semibold tracking-wider uppercase"
+                          className="text-[11px] font-medium"
                           style={{ color: "var(--text-tertiary)" }}
                         >
-                          {tx(locale, "คำอธิบายเอกสาร", "Description")}
+                          {selectedFolderSummary.breadcrumb}
                         </div>
-                        <p
-                          className="text-xs leading-relaxed"
-                          style={{ color: "var(--text-primary)" }}
-                        >
-                          {selectedFile.summary ||
-                            tx(
-                              locale,
-                              "เอกสารประกอบรายวิชาจาก Google Drive — คลิกปุ่มเปิดไฟล์ด้านล่างเพื่อดูเนื้อหาต้นฉบับ",
-                              "Course resource synced from Google Drive — click below to open the original file.",
-                            )}
-                        </p>
-                      </div>
-
-                      {/* Clean Metadata Grid */}
-                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        <h3 className="text-base font-bold">
+                          {selectedFolderSummary.title}
+                        </h3>
                         <div
-                          className="rounded-xl px-3 py-2.5"
-                          style={{
-                            background: "var(--bg-card)",
-                            border: "1px solid var(--border-outer)",
-                          }}
+                          className="mt-0.5 text-xs tabular-nums"
+                          style={{ color: "var(--text-secondary)" }}
                         >
-                          <div
-                            className="flex items-center gap-1 text-[10.5px]"
-                            style={{ color: "var(--text-tertiary)" }}
-                          >
-                            <RiHardDrive2Line className="h-3 w-3" />
-                            <span>{tx(locale, "ขนาดไฟล์", "File Size")}</span>
-                          </div>
-                          <div className="mt-0.5 text-xs font-semibold tabular-nums">
-                            {sizeStr ?? tx(locale, "ลิงก์ออนไลน์", "Web Link")}
-                          </div>
-                        </div>
-
-                        <div
-                          className="rounded-xl px-3 py-2.5"
-                          style={{
-                            background: "var(--bg-card)",
-                            border: "1px solid var(--border-outer)",
-                          }}
-                        >
-                          <div
-                            className="flex items-center gap-1 text-[10.5px]"
-                            style={{ color: "var(--text-tertiary)" }}
-                          >
-                            <RiCalendarLine className="h-3 w-3" />
-                            <span>{tx(locale, "อัปเดตล่าสุด", "Updated")}</span>
-                          </div>
-                          <div className="mt-0.5 text-xs font-semibold tabular-nums">
-                            {modDate ?? tx(locale, "ไม่ระบุวันที่", "Unknown")}
-                          </div>
-                        </div>
-
-                        <div
-                          className="col-span-2 rounded-xl px-3 py-2.5 sm:col-span-1"
-                          style={{
-                            background: "var(--bg-card)",
-                            border: "1px solid var(--border-outer)",
-                          }}
-                        >
-                          <div
-                            className="flex items-center gap-1 text-[10.5px]"
-                            style={{ color: "var(--text-tertiary)" }}
-                          >
-                            <RiGitBranchLine className="h-3 w-3" />
-                            <span>{tx(locale, "แหล่งจัดระเบียบ", "Source")}</span>
-                          </div>
-                          <div className="mt-0.5 text-xs font-semibold">
-                            {selectedFile.organized_by === "gemini_mcp"
-                              ? "Gemini MCP"
-                              : selectedFile.organized_by === "drive_sync"
-                                ? "Google Drive Sync"
-                                : tx(locale, "เพิ่มด้วยตนเอง", "Manual")}
-                          </div>
+                          ทั้งหมด {selectedFolderSummary.items.length} รายการ ·
+                          คลิกชื่อไฟล์เพื่อเปิดดูเนื้อหาทันที
                         </div>
                       </div>
-
-                      {/* Tags */}
-                      {tags.length > 0 ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-                              style={{
-                                background: "var(--bg-card)",
-                                border: "1px solid var(--border-outer)",
-                                color: "var(--text-secondary)",
-                              }}
-                            >
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
                     </div>
 
-                    {/* Action Bar */}
                     <div
-                      className="flex flex-wrap items-center justify-between gap-2 border-t pt-4"
-                      style={{ borderColor: "var(--border-outer)" }}
+                      className="no-scrollbar max-h-[420px] divide-y overflow-y-auto rounded-xl border"
+                      style={{
+                        background: "var(--bg-card)",
+                        borderColor: "var(--border-outer)",
+                      }}
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        {safeUrl ? (
-                          <a
-                            href={selectedFile.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mac-btn-primary inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold"
+                      {selectedFolderSummary.items.map((item) => {
+                        const sizeStr = formatBytes(item.file_size);
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-card-hover)]"
                           >
-                            <RiExternalLinkLine className="h-3.5 w-3.5" />
-                            <span>{tx(locale, "เปิดไฟล์ต้นฉบับ", "Open File")}</span>
-                          </a>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyPath(selectedFile.url)}
-                          className="mac-btn-glass inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
-                        >
-                          <RiFileCopyLine className="h-3.5 w-3.5" />
-                          <span>
-                            {safeUrl
-                              ? tx(locale, "คัดลอกลิงก์", "Copy Link")
-                              : tx(locale, "คัดลอกพาธ", "Copy Path")}
-                          </span>
-                        </button>
-                      </div>
-
-                      {!readOnly && onDeleteResource ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onDeleteResource(
-                              selectedFile.id,
-                              selectedFile.title,
-                            )
-                          }
-                          className="mac-btn-glass inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
-                          style={{ color: "var(--danger)" }}
-                        >
-                          <RiDeleteBinLine className="h-3.5 w-3.5" />
-                          <span>{tx(locale, "ลบไฟล์นี้", "Delete")}</span>
-                        </button>
-                      ) : null}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedNodeId(`file:${item.id}`)
+                              }
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                            >
+                              {renderFileIcon(item)}
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-xs font-semibold">
+                                  {item.title}
+                                </div>
+                                {item.summary ? (
+                                  <div
+                                    className="truncate text-[11px]"
+                                    style={{ color: "var(--text-tertiary)" }}
+                                  >
+                                    {item.summary}
+                                  </div>
+                                ) : null}
+                              </div>
+                            </button>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {sizeStr ? (
+                                <span
+                                  className="hidden text-[11px] tabular-nums sm:inline"
+                                  style={{ color: "var(--text-tertiary)" }}
+                                >
+                                  {sizeStr}
+                                </span>
+                              ) : null}
+                              {isSafeExternalUrl(item.url) ? (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-inset)]"
+                                  style={{ color: "var(--text-secondary)" }}
+                                  aria-label={`เปิด ${item.title}`}
+                                >
+                                  <RiExternalLinkLine className="h-3.5 w-3.5" />
+                                </a>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 );
               })()
-            ) : selectedFolderSummary ? (
-              /* Folder Overview when a folder node is selected */
-              <div className="space-y-4">
-                <div className="flex items-start gap-3">
-                  <div
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
-                    style={{
-                      background: "var(--bg-card)",
-                      border: "1px solid var(--border-outer)",
-                    }}
-                  >
-                    <RiFolderOpenLine
-                      className="h-5 w-5"
-                      style={{ color: selectedFolderSummary.dotColor }}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div
-                      className="text-[11px] font-medium"
-                      style={{ color: "var(--text-tertiary)" }}
-                    >
-                      {selectedFolderSummary.breadcrumb}
-                    </div>
-                    <h3 className="text-base font-bold">
-                      {selectedFolderSummary.title}
-                    </h3>
-                    <div
-                      className="mt-0.5 text-xs tabular-nums"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      ทั้งหมด {selectedFolderSummary.items.length} รายการ
-                      {" · "}คลิกชื่อไฟล์ด้านซ้ายหรือเลือกจากรายการด้านล่างเพื่อเปิดดู
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  className="no-scrollbar max-h-[320px] divide-y overflow-y-auto rounded-xl border"
-                  style={{
-                    background: "var(--bg-card)",
-                    borderColor: "var(--border-outer)",
-                  }}
-                >
-                  {selectedFolderSummary.items.map((item) => {
-                    const sizeStr = formatBytes(item.file_size);
-                    return (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-card-hover)]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedNodeId(`file:${item.id}`)}
-                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
-                        >
-                          {renderFileIcon(item)}
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-xs font-semibold">
-                              {item.title}
-                            </div>
-                            {item.summary ? (
-                              <div
-                                className="truncate text-[11px]"
-                                style={{ color: "var(--text-tertiary)" }}
-                              >
-                                {item.summary}
-                              </div>
-                            ) : null}
-                          </div>
-                        </button>
-                        <div className="flex shrink-0 items-center gap-2">
-                          {sizeStr ? (
-                            <span
-                              className="hidden text-[11px] tabular-nums sm:inline"
-                              style={{ color: "var(--text-tertiary)" }}
-                            >
-                              {sizeStr}
-                            </span>
-                          ) : null}
-                          {isSafeExternalUrl(item.url) ? (
-                            <a
-                              href={item.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-inset)]"
-                              style={{ color: "var(--text-secondary)" }}
-                              aria-label={`เปิด ${item.title}`}
-                            >
-                              <RiExternalLinkLine className="h-3.5 w-3.5" />
-                            </a>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
             ) : (
               <div
-                className="flex h-full min-h-[260px] flex-col items-center justify-center gap-2 text-center text-xs"
+                className="flex h-full min-h-[260px] flex-col items-center justify-center gap-2 p-5 text-center text-xs"
                 style={{ color: "var(--text-tertiary)" }}
               >
                 <RiFolderOpenLine className="h-7 w-7 opacity-50" />
-                <span>เลือกไฟล์หรือโฟลเดอร์จากโครงสร้างด้านซ้ายเพื่อดูรายละเอียด</span>
+                <span>เลือกไฟล์หรือโฟลเดอร์จากโครงสร้างด้านซ้ายเพื่อเปิดดูเนื้อหา</span>
               </div>
             )}
           </div>

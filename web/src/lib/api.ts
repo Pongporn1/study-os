@@ -8,6 +8,7 @@ import type {
   OverviewResponse,
   ProposalsResponse,
   PublicSharedCourseResponse,
+  ResourcePreviewResponse,
   StudyAgent,
   TasksResponse,
   WorkspaceMember,
@@ -135,6 +136,10 @@ export const studyApi = {
     apiPost("/api/resources", { action: "upsert", ...payload }),
   deleteResource: (id: string) =>
     apiPost("/api/resources", { action: "delete", id }),
+  getResourcePreview: (id: string) =>
+    apiGet<ResourcePreviewResponse>(
+      `/api/resources/${encodeURIComponent(id)}/preview`,
+    ),
 
   upsertDriveWatch: (payload: Record<string, unknown>) =>
     apiPost("/api/drive-watches", { action: "upsert", ...payload }),
