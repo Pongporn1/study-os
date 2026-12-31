@@ -399,7 +399,7 @@ export async function getPublicSharedCourse(
     timezone: `${BANGKOK_TIMEZONE} (${BANGKOK_OFFSET})`,
     as_of: asOf,
     today,
-    workspace_name: wsProfile?.workspace_name ?? "StudyOS",
+    workspace_name: `${externalCode} Shared Workspace`,
     owner_display_name: wsProfile?.display_name ?? "StudyOS",
     share: {
       share_token: share.share_token,

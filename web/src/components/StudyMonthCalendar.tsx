@@ -76,16 +76,18 @@ interface StudyMonthCalendarProps {
   courses: CourseListItem[];
   allTasks: TaskOverviewItem[];
   expanded: boolean;
+  /** Hides write controls (add/edit/delete/toggle) for public read-only shared workspaces */
+  readOnly?: boolean;
   onToggleExpanded: () => void;
   onChangeMonth: (year: number, month: number) => void;
   onSelectDate: (iso: string) => void;
   onJumpToToday: () => void;
-  onOpenAddSessionForDate: (iso: string) => void;
-  onRequestOverrideSession: (session: DashboardCalendarSession, date: string) => void;
-  onDeleteSession: (session: DashboardCalendarSession) => Promise<void> | void;
+  onOpenAddSessionForDate?: (iso: string) => void;
+  onRequestOverrideSession?: (session: DashboardCalendarSession, date: string) => void;
+  onDeleteSession?: (session: DashboardCalendarSession) => Promise<void> | void;
   onFilterTasksByCourse?: (courseCode: string | null) => void;
-  onRefresh: () => Promise<void>;
-  onToast: (msg: string) => void;
+  onRefresh?: () => Promise<void>;
+  onToast?: (msg: string) => void;
 }
 
 const CATEGORY_STYLE: Record<
@@ -313,6 +315,7 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
   courses,
   allTasks,
   expanded,
+  readOnly = false,
   onToggleExpanded,
   onChangeMonth,
   onSelectDate,
@@ -549,19 +552,19 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
   };
 
   const handleToggleTask = async (taskId: string) => {
-    if (togglingTaskId) return;
+    if (readOnly || togglingTaskId) return;
     setTogglingTaskId(taskId);
     try {
       const res = await studyApi.toggleTask(taskId);
-      onToast(
+      onToast?.(
         res.task.status === "done"
           ? "ทำเครื่องหมายงานเสร็จแล้ว"
           : "เปิดงานกลับมาทำใหม่แล้ว",
       );
       setPopover(null);
-      await onRefresh();
+      await onRefresh?.();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "อัปเดตสถานะงานไม่สำเร็จ");
+      onToast?.(err instanceof Error ? err.message : "อัปเดตสถานะงานไม่สำเร็จ");
     } finally {
       setTogglingTaskId(null);
     }
@@ -788,14 +791,16 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
           </button>
 
           {/* Quick Add Session (tablet/mobile only — PC page header already has เพิ่มคาบ) */}
-          <button
-            type="button"
-            onClick={() => onOpenAddSessionForDate(selectedDate)}
-            className="mac-btn-primary hidden h-7.5 items-center gap-1 px-3 text-xs font-semibold sm:inline-flex xl:hidden"
-          >
-            <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
-            <span>{tx(locale, "เพิ่มคาบ", "Add Session")}</span>
-          </button>
+          {!readOnly && onOpenAddSessionForDate ? (
+            <button
+              type="button"
+              onClick={() => onOpenAddSessionForDate(selectedDate)}
+              className="mac-btn-primary hidden h-7.5 items-center gap-1 px-3 text-xs font-semibold sm:inline-flex xl:hidden"
+            >
+              <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
+              <span>{tx(locale, "เพิ่มคาบ", "Add Session")}</span>
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -929,24 +934,26 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                       </button>
                     ) : null}
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectDate(iso);
-                        onOpenAddSessionForDate(iso);
-                      }}
-                      title={tx(
-                        locale,
-                        `เพิ่มคาบวันที่ ${day} ${monthsShort[monthIdx]}`,
-                        `Add session on ${day} ${monthsShort[monthIdx]}`,
-                      )}
-                      aria-label={`เพิ่มคาบวันที่ ${iso}`}
-                      className="hidden h-4 w-4 cursor-pointer items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-card-hover)] md:inline-flex"
-                      style={{ color: "var(--text-tertiary)" }}
-                    >
-                      <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
-                    </button>
+                    {!readOnly && onOpenAddSessionForDate ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectDate(iso);
+                          onOpenAddSessionForDate(iso);
+                        }}
+                        title={tx(
+                          locale,
+                          `เพิ่มคาบวันที่ ${day} ${monthsShort[monthIdx]}`,
+                          `Add session on ${day} ${monthsShort[monthIdx]}`,
+                        )}
+                        aria-label={`เพิ่มคาบวันที่ ${iso}`}
+                        className="hidden h-4 w-4 cursor-pointer items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-card-hover)] md:inline-flex"
+                        style={{ color: "var(--text-tertiary)" }}
+                      >
+                        <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
+                      </button>
+                    ) : null}
                   </div>
                 </div>
 
@@ -1076,14 +1083,16 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
               </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenAddSessionForDate(selectedDate)}
-            className="mac-btn-glass flex shrink-0 items-center gap-1 px-2.5 py-1 text-[11px] font-medium"
-          >
-            <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
-            <span>เพิ่มคาบวันนี้</span>
-          </button>
+          {!readOnly && onOpenAddSessionForDate ? (
+            <button
+              type="button"
+              onClick={() => onOpenAddSessionForDate(selectedDate)}
+              className="mac-btn-glass flex shrink-0 items-center gap-1 px-2.5 py-1 text-[11px] font-medium"
+            >
+              <HugeiconsIcon icon={PlusSignIcon} className="h-3 w-3" />
+              <span>เพิ่มคาบวันนี้</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -1104,14 +1113,16 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
               {selectedDate} · {selectedDayEvents.length} รายการ
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenAddSessionForDate(selectedDate)}
-            className="mac-btn-glass flex items-center gap-1 px-3 py-1.5 text-xs font-medium"
-          >
-            <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
-            <span>เพิ่มคาบวันนี้</span>
-          </button>
+          {!readOnly && onOpenAddSessionForDate ? (
+            <button
+              type="button"
+              onClick={() => onOpenAddSessionForDate(selectedDate)}
+              className="mac-btn-glass flex items-center gap-1 px-3 py-1.5 text-xs font-medium"
+            >
+              <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
+              <span>เพิ่มคาบวันนี้</span>
+            </button>
+          ) : null}
         </div>
 
         {selectedDayEvents.length === 0 ? (
@@ -1213,36 +1224,40 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                     ) : null}
                   </div>
 
-                  {ev.kind === "session" && ev.session ? (
+                  {!readOnly && ev.kind === "session" && ev.session ? (
                     <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onRequestOverrideSession(ev.session!, selectedDate)
-                        }
-                        title="เปลี่ยนสถานะคาบ"
-                        aria-label={`เปลี่ยนสถานะ ${ev.title}`}
-                        className="mac-btn-glass flex h-7 w-7 items-center justify-center"
-                      >
-                        <HugeiconsIcon
-                          icon={SlidersHorizontalIcon}
-                          className="h-3.5 w-3.5"
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void onDeleteSession(ev.session!)}
-                        title="ลบคาบ"
-                        aria-label={`ลบคาบ ${ev.title}`}
-                        className="mac-btn-glass flex h-7 w-7 items-center justify-center"
-                      >
-                        <HugeiconsIcon
-                          icon={Delete02Icon}
-                          className="h-3.5 w-3.5"
-                        />
-                      </button>
+                      {onRequestOverrideSession ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRequestOverrideSession(ev.session!, selectedDate)
+                          }
+                          title="เปลี่ยนสถานะคาบ"
+                          aria-label={`เปลี่ยนสถานะ ${ev.title}`}
+                          className="mac-btn-glass flex h-7 w-7 items-center justify-center"
+                        >
+                          <HugeiconsIcon
+                            icon={SlidersHorizontalIcon}
+                            className="h-3.5 w-3.5"
+                          />
+                        </button>
+                      ) : null}
+                      {onDeleteSession ? (
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteSession(ev.session!)}
+                          title="ลบคาบ"
+                          aria-label={`ลบคาบ ${ev.title}`}
+                          className="mac-btn-glass flex h-7 w-7 items-center justify-center"
+                        >
+                          <HugeiconsIcon
+                            icon={Delete02Icon}
+                            className="h-3.5 w-3.5"
+                          />
+                        </button>
+                      ) : null}
                     </div>
-                  ) : ev.kind === "task" && ev.task ? (
+                  ) : !readOnly && ev.kind === "task" && ev.task ? (
                     <button
                       type="button"
                       disabled={togglingTaskId === ev.task.id}
@@ -1355,23 +1370,25 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                     })}
                   </div>
 
-                  <div
-                    className="mt-3 flex justify-end border-t pt-2.5"
-                    style={{ borderColor: "var(--border-outer)" }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetDate = popover.date;
-                        setPopover(null);
-                        onOpenAddSessionForDate(targetDate);
-                      }}
-                      className="mac-btn-primary flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
+                  {!readOnly && onOpenAddSessionForDate ? (
+                    <div
+                      className="mt-3 flex justify-end border-t pt-2.5"
+                      style={{ borderColor: "var(--border-outer)" }}
                     >
-                      <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
-                      <span>เพิ่มคาบวันนี้</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetDate = popover.date;
+                          setPopover(null);
+                          onOpenAddSessionForDate(targetDate);
+                        }}
+                        className="mac-btn-primary flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
+                      >
+                        <HugeiconsIcon icon={PlusSignIcon} className="h-3.5 w-3.5" />
+                        <span>เพิ่มคาบวันนี้</span>
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ) : popover.event ? (
                 (() => {
@@ -1532,78 +1549,86 @@ export const StudyMonthCalendar = memo(function StudyMonthCalendar({
                         </div>
                       ) : null}
 
-                      {/* Action Footer */}
-                      <div
-                        className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t pt-3"
-                        style={{ borderColor: "var(--border-outer)" }}
-                      >
-                        {ev.kind === "session" && ev.session ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const sess = ev.session!;
-                                const d = ev.date;
-                                setPopover(null);
-                                onRequestOverrideSession(sess, d);
-                              }}
-                              className="mac-btn-primary flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-                            >
-                              <HugeiconsIcon
-                                icon={SlidersHorizontalIcon}
-                                className="h-3.5 w-3.5"
-                              />
-                              <span>เปลี่ยนสถานะ</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const sess = ev.session!;
-                                setPopover(null);
-                                void onDeleteSession(sess);
-                              }}
-                              className="mac-btn-glass flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
-                              style={{ color: "var(--danger)" }}
-                            >
-                              <HugeiconsIcon
-                                icon={Delete02Icon}
-                                className="h-3.5 w-3.5"
-                              />
-                              <span>ลบคาบ</span>
-                            </button>
-                          </>
-                        ) : ev.kind === "task" && ev.task ? (
-                          <>
-                            <button
-                              type="button"
-                              disabled={togglingTaskId === ev.task.id}
-                              onClick={() => void handleToggleTask(ev.task!.id)}
-                              className="mac-btn-primary flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
-                            >
-                              <HugeiconsIcon
-                                icon={CheckmarkCircle02Icon}
-                                className="h-3.5 w-3.5"
-                              />
-                              <span>
-                                {ev.done ? "เปิดทำใหม่" : "ทำเสร็จแล้ว"}
-                              </span>
-                            </button>
-                            {onFilterTasksByCourse ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const code = ev.courseCode;
-                                  setPopover(null);
-                                  onFilterTasksByCourse(code);
-                                }}
-                                className="mac-btn-glass px-3 py-1.5 text-xs font-semibold"
-                              >
-                                ดูในหน้างาน
-                              </button>
-                            ) : null}
-                          </>
-                        ) : null}
-                      </div>
+                      {/* Action Footer (hidden in readOnly shared workspace unless filter link exists) */}
+                      {!readOnly || (ev.kind === "task" && onFilterTasksByCourse) ? (
+                        <div
+                          className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+                          style={{ borderColor: "var(--border-outer)" }}
+                        >
+                          {!readOnly && ev.kind === "session" && ev.session ? (
+                            <>
+                              {onRequestOverrideSession ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const sess = ev.session!;
+                                    const d = ev.date;
+                                    setPopover(null);
+                                    onRequestOverrideSession(sess, d);
+                                  }}
+                                  className="mac-btn-primary flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
+                                >
+                                  <HugeiconsIcon
+                                    icon={SlidersHorizontalIcon}
+                                    className="h-3.5 w-3.5"
+                                  />
+                                  <span>เปลี่ยนสถานะ</span>
+                                </button>
+                              ) : null}
+                              {onDeleteSession ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const sess = ev.session!;
+                                    setPopover(null);
+                                    void onDeleteSession(sess);
+                                  }}
+                                  className="mac-btn-glass flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"
+                                  style={{ color: "var(--danger)" }}
+                                >
+                                  <HugeiconsIcon
+                                    icon={Delete02Icon}
+                                    className="h-3.5 w-3.5"
+                                  />
+                                  <span>ลบคาบ</span>
+                                </button>
+                              ) : null}
+                            </>
+                          ) : ev.kind === "task" && ev.task ? (
+                            <>
+                              {!readOnly ? (
+                                <button
+                                  type="button"
+                                  disabled={togglingTaskId === ev.task.id}
+                                  onClick={() => void handleToggleTask(ev.task!.id)}
+                                  className="mac-btn-primary flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
+                                >
+                                  <HugeiconsIcon
+                                    icon={CheckmarkCircle02Icon}
+                                    className="h-3.5 w-3.5"
+                                  />
+                                  <span>
+                                    {ev.done ? "เปิดทำใหม่" : "ทำเสร็จแล้ว"}
+                                  </span>
+                                </button>
+                              ) : null}
+                              {onFilterTasksByCourse ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const code = ev.courseCode;
+                                    setPopover(null);
+                                    onFilterTasksByCourse(code);
+                                  }}
+                                  className="mac-btn-glass px-3 py-1.5 text-xs font-semibold"
+                                >
+                                  {tx(locale, "ดูในหน้างาน", "View in Tasks")}
+                                </button>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })()

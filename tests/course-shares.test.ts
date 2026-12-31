@@ -152,6 +152,7 @@ describe("StudyOS Public Course Sharing (/api/courses/:code/share & /api/public/
     );
     expect(publicRes.status).toBe(200);
     const publicJson = (await publicRes.json()) as {
+      workspace_name: string;
       course: Record<string, unknown>;
       share: { custom_note: string | null };
       resources: Array<{ id: string; kind: string }>;
@@ -159,6 +160,7 @@ describe("StudyOS Public Course Sharing (/api/courses/:code/share & /api/public/
       tasks: Array<{ id: string; type: string }>;
     };
 
+    expect(publicJson.workspace_name).toBe("261306 Shared Workspace");
     expect(publicJson.course.code).toBe("261306");
     expect(publicJson.share.custom_note).toContain("เพื่อนร่วมคลาส");
     expect(publicJson.resources.length).toBeGreaterThan(0);
