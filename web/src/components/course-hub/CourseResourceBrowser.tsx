@@ -53,6 +53,8 @@ interface CourseResourceBrowserProps {
   readOnly?: boolean;
   /** When viewing via a public share link, routes preview & media requests through share-scoped public endpoints */
   publicShareToken?: string;
+  /** Adjusts full-height workspace calculation for main app vs full-screen public share page */
+  viewportMode?: "app" | "public";
   onDeleteResource?: (id: string, title: string) => void;
   onToast: (msg: string, status?: "success" | "error" | "info") => void;
 }
@@ -173,6 +175,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
   resources,
   readOnly = false,
   publicShareToken,
+  viewportMode = "app",
   onDeleteResource,
   onToast,
 }: CourseResourceBrowserProps) {
@@ -279,12 +282,14 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
     if (searching) {
       setExpandedIds(allFolderIds);
     } else {
-      // Expand first 2 category folders and their first subfolder for an inviting initial tree
+      // Expand ALL top-level category folders + subfolders so folders & files are immediately visible
       const defaults: string[] = [];
-      for (const g of treeGroups.slice(0, 2)) {
+      for (const g of treeGroups) {
         defaults.push(g.id);
-        if (g.subfolders[0]) {
-          defaults.push(g.subfolders[0].id);
+        const subsToOpen =
+          resources.length <= 45 ? g.subfolders : g.subfolders.slice(0, 3);
+        for (const sf of subsToOpen) {
+          defaults.push(sf.id);
         }
       }
       setExpandedIds((prev) => {
@@ -401,48 +406,71 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
 
   const allExpanded =
     allFolderIds.length > 0 && expandedIds.length >= allFolderIds.length;
+  const splitHeightClass =
+    viewportMode === "public"
+      ? "h-[calc(100dvh-178px)] min-h-[500px]"
+      : "h-[calc(100dvh-230px)] min-h-[500px]";
 
   return (
-    <div className="space-y-4">
-      {/* Toolbar: Search + Single Gemini Pill + Tree / List / Grid Switcher */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 items-center gap-2.5">
-          <div className="w-full sm:max-w-xs">
-            <SearchField
-              aria-label={tx(
-                locale,
-                "ค้นหาเอกสารในรายวิชานี้",
-                "Search course files",
-              )}
-              placeholder={tx(
-                locale,
-                "ค้นหาชื่อไฟล์ สรุป หรือแท็ก…",
-                "Search filename, summary, or tags…",
-              )}
-              value={search}
-              onChange={setSearch}
-              size="small"
-            />
-          </div>
-          {geminiCount > 0 ? (
-            <span
-              className="hidden h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium lg:inline-flex"
-              style={{
-                background: "var(--accent-soft)",
-                color: "var(--accent)",
-              }}
-            >
-              <RiSparkling2Line className="h-3 w-3" />
-              <span>
-                {tx(locale, "จัดระเบียบโดย Gemini AI", "Organized by Gemini AI")}
-              </span>
-            </span>
-          ) : null}
+    <div className="space-y-2.5">
+      {/* Unified Compact Toolbar: Search + Category Filter Pills + Tree / List / Grid Switcher */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full sm:w-56 lg:w-60">
+          <SearchField
+            aria-label={tx(
+              locale,
+              "ค้นหาเอกสารในรายวิชานี้",
+              "Search course files",
+            )}
+            placeholder={tx(
+              locale,
+              "ค้นหาชื่อไฟล์ หรือแท็ก…",
+              "Search files or tags…",
+            )}
+            value={search}
+            onChange={setSearch}
+            size="small"
+          />
         </div>
 
-        {/* Clean View Switcher: Tree (Default) / List / Grid */}
+        {/* Inline Category Filter Strip (reclaims an entire separate row on desktop!) */}
+        {availableCategories.length > 1 ? (
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5">
+            <button
+              type="button"
+              onClick={() => setCategoryFilter("all")}
+              className={`feed-filter-pill inline-flex shrink-0 items-center gap-1 ${
+                categoryFilter === "all" ? "active" : ""
+              }`}
+            >
+              <span>{tx(locale, "ทั้งหมด", "All")}</span>
+              <span className="tabular-nums opacity-75">{resources.length}</span>
+            </button>
+            {availableCategories.map(([cat, count]) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={`feed-filter-pill inline-flex shrink-0 items-center gap-1 ${
+                  categoryFilter === cat ? "active" : ""
+                }`}
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ background: CATEGORY_META[cat].dotColor }}
+                />
+                <span>{getCategoryShortLabel(cat, locale)}</span>
+                <span className="tabular-nums opacity-75">{count}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex-1" />
+        )}
+
+        {/* Compact View Switcher: Tree (Default) / List / Grid */}
         <div
-          className="inline-flex h-8 shrink-0 items-center self-start rounded-xl p-0.5 sm:self-auto"
+          className="inline-flex h-7.5 shrink-0 items-center rounded-xl p-0.5"
           style={{
             background: "var(--bg-inset)",
             border: "1px solid var(--border-outer)",
@@ -452,7 +480,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
         >
           {(
             [
-              { id: "tree", label: tx(locale, "ต้นไม้", "Tree"), Icon: RiNodeTree },
+              { id: "tree", label: tx(locale, "โฟลเดอร์", "Tree"), Icon: RiNodeTree },
               { id: "list", label: tx(locale, "รายการ", "List"), Icon: RiListCheck2 },
               { id: "grid", label: tx(locale, "การ์ด", "Grid"), Icon: RiLayoutGridLine },
             ] as const
@@ -463,7 +491,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 key={id}
                 type="button"
                 onClick={() => setViewMode(id)}
-                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold transition-colors duration-150"
+                className="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-[9px] px-2 text-[11.5px] font-semibold transition-colors duration-150"
                 style={
                   active
                     ? {
@@ -475,45 +503,12 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 }
               >
                 <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
+                <span className="hidden sm:inline">{label}</span>
               </button>
             );
           })}
         </div>
       </div>
-
-      {/* Category Filter Strip */}
-      {availableCategories.length > 1 ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setCategoryFilter("all")}
-            className={`feed-filter-pill inline-flex items-center gap-1.5 ${
-              categoryFilter === "all" ? "active" : ""
-            }`}
-          >
-            <span>{tx(locale, "ทั้งหมด", "All")}</span>
-            <span className="tabular-nums opacity-75">{resources.length}</span>
-          </button>
-          {availableCategories.map(([cat, count]) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategoryFilter(cat)}
-              className={`feed-filter-pill inline-flex items-center gap-1.5 ${
-                categoryFilter === cat ? "active" : ""
-              }`}
-            >
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ background: CATEGORY_META[cat].dotColor }}
-              />
-              <span>{getCategoryShortLabel(cat, locale)}</span>
-              <span className="tabular-nums opacity-75">{count}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
 
       {/* Main Browser Body */}
       {groupedResources.length === 0 ? (
@@ -527,28 +522,28 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
           ไม่พบเอกสารที่ตรงกับเงื่อนไขการค้นหา
         </div>
       ) : viewMode === "tree" ? (
-        /* === beUI Animated File Tree + Finder Inspector Split View === */
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Left Pane: Animated Spring File Tree */}
+        /* === Full-Viewport Finder Split View: High-Density Folder Tree + Live Previewer === */
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(300px,36%)_1fr] xl:grid-cols-[minmax(340px,35%)_1fr]">
+          {/* Left Pane: Full-Height Compact Folder & File Tree */}
           <div
-            className="flex flex-col overflow-hidden rounded-2xl lg:col-span-5 xl:col-span-4"
+            className={`flex flex-col overflow-hidden rounded-2xl ${splitHeightClass}`}
             style={{
               background: "var(--bg-inset)",
               border: "1px solid var(--border-outer)",
             }}
           >
             <div
-              className="flex items-center justify-between gap-2 border-b px-3.5 py-2.5"
+              className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5"
               style={{ borderColor: "var(--border-outer)" }}
             >
-              <div className="flex items-center gap-2 text-xs font-semibold">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-semibold">
                 <RiFolderOpenLine
                   className="h-3.5 w-3.5"
                   style={{ color: "var(--accent)" }}
                 />
-                <span>{tx(locale, "โครงสร้างโฟลเดอร์", "Folder Tree")}</span>
+                <span>{tx(locale, "โฟลเดอร์และไฟล์", "Folders & Files")}</span>
                 <span
-                  className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                  className="rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums"
                   style={{
                     background: "var(--bg-card)",
                     color: "var(--text-secondary)",
@@ -556,29 +551,42 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 >
                   {groupedResources.reduce((n, [, arr]) => n + arr.length, 0)}
                 </span>
+                {geminiCount > 0 ? (
+                  <span
+                    title={tx(
+                      locale,
+                      `จัดระเบียบโดย Gemini AI (${geminiCount} ไฟล์)`,
+                      `Organized by Gemini AI (${geminiCount} files)`,
+                    )}
+                    style={{ color: "var(--accent)" }}
+                  >
+                    <RiSparkling2Line className="h-3 w-3 opacity-80" />
+                  </span>
+                ) : null}
               </div>
               <button
                 type="button"
                 onClick={() =>
                   setExpandedIds(allExpanded ? [] : allFolderIds)
                 }
-                className="cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--bg-card)]"
+                className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--bg-card)]"
                 style={{ color: "var(--text-secondary)" }}
               >
                 {allExpanded
-                  ? tx(locale, "ยุบทั้งหมด", "Collapse All")
+                  ? tx(locale, "ยุบทั้งหมด", "Collapse")
                   : tx(locale, "ขยายทั้งหมด", "Expand All")}
               </button>
             </div>
 
-            <div className="no-scrollbar max-h-[min(620px,calc(100dvh-280px))] min-h-[340px] overflow-y-auto p-2">
+            <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto p-1.5">
               <FileTree
                 value={selectedNodeId}
                 onValueChange={handleUserSelectNode}
                 expandedIds={expandedIds}
                 onExpandedChange={setExpandedIds}
                 ariaLabel="โครงสร้างเอกสารรายวิชา"
-                indent={18}
+                indent={14}
+                density="compact"
               >
                 {treeGroups.map((group) => (
                   <FileTreeFolder
@@ -637,9 +645,9 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
             </div>
           </div>
 
-          {/* Right Pane: Live Content-First File Previewer */}
+          {/* Right Pane: Full-Height Live Content-First File Previewer */}
           <div
-            className="flex flex-col overflow-hidden rounded-2xl lg:col-span-7 xl:col-span-8"
+            className={`flex flex-col overflow-hidden rounded-2xl ${splitHeightClass}`}
             style={{
               background: "var(--bg-inset)",
               border: "1px solid var(--border-outer)",
@@ -651,6 +659,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 allResources={resources}
                 readOnly={readOnly}
                 publicShareToken={publicShareToken}
+                fillParent
                 openModalSeq={
                   a4PopupSignal?.resourceId === selectedFile.id
                     ? a4PopupSignal.seq
@@ -714,6 +723,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                           allResources={resources}
                           readOnly={readOnly}
                           publicShareToken={publicShareToken}
+                          fillParent
                           onSelectResource={handleSelectResourceFromPreview}
                           onDeleteResource={onDeleteResource}
                           onToast={onToast}
@@ -725,7 +735,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
 
                 return (
                   /* Folder Overview when a folder without an inline Markdown guide is selected */
-                  <div className="space-y-4 p-5">
+                  <div className="flex h-full flex-col gap-3 p-4">
                     <div className="flex items-start gap-3">
                       <div
                         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
@@ -760,7 +770,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                     </div>
 
                     <div
-                      className="no-scrollbar max-h-[420px] divide-y overflow-y-auto rounded-xl border"
+                      className="no-scrollbar min-h-0 flex-1 divide-y overflow-y-auto rounded-xl border"
                       style={{
                         background: "var(--bg-card)",
                         borderColor: "var(--border-outer)",
@@ -837,7 +847,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
         </div>
       ) : (
         /* === List / Grid Alternate Views === */
-        <div className="space-y-4">
+        <div className="space-y-2.5">
           {groupedResources.map(([cat, items]) => {
             const meta = CATEGORY_META[cat];
             const isCollapsed = Boolean(collapsedGroups[cat]);
@@ -859,7 +869,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                 <button
                   type="button"
                   onClick={() => toggleGroup(cat)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--bg-card-hover)]"
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-2 text-left transition-colors hover:bg-[var(--bg-card-hover)]"
                   style={{
                     borderBottom: isCollapsed
                       ? "none"
@@ -930,10 +940,10 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                         return (
                           <div
                             key={r.id}
-                            className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-[var(--bg-card-hover)]"
+                            className="group flex items-center gap-2.5 px-3 py-1.5 transition-colors hover:bg-[var(--bg-card-hover)]"
                           >
                             <span
-                              className="flex h-8 w-10 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold tracking-wider"
+                              className="flex h-6.5 w-9 shrink-0 items-center justify-center rounded-md text-[9.5px] font-extrabold tracking-wider"
                               style={{
                                 background: badge.bg,
                                 color: badge.color,
@@ -1044,7 +1054,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
                       })}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-2.5 p-3 md:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-2 p-2.5 md:grid-cols-2 xl:grid-cols-3">
                       {items.map((r) => {
                         const badge = detectFileBadge(r);
                         const sizeStr = formatBytes(r.file_size);

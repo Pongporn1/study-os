@@ -55,6 +55,8 @@ export interface FileTreeProps {
   labels?: Partial<{ label: string }>;
   /** Extra left padding per nesting level in pixels (default 18). */
   indent?: number;
+  /** Visual row density: compact fits ~30% more folders & files per viewport (Finder/Explorer style). */
+  density?: "default" | "compact";
   className?: string;
   classNames?: FileTreeClassNames;
   children?: ReactNode;
@@ -96,6 +98,7 @@ interface FileTreeContextValue {
   selectedValue: string | null;
   expandedSet: Set<string>;
   indent: number;
+  density: "default" | "compact";
   classNames?: FileTreeClassNames;
   reducedMotion: boolean;
   focusableValue: string | null;
@@ -226,6 +229,7 @@ export function FileTree({
   ariaLabel,
   labels,
   indent = 18,
+  density = "default",
   className,
   classNames,
   children,
@@ -418,6 +422,7 @@ export function FileTree({
       selectedValue,
       expandedSet,
       indent,
+      density,
       classNames,
       reducedMotion: prefersReducedMotion,
       focusableValue,
@@ -432,6 +437,7 @@ export function FileTree({
       selectedValue,
       expandedSet,
       indent,
+      density,
       classNames,
       prefersReducedMotion,
       focusableValue,
@@ -451,7 +457,9 @@ export function FileTree({
           aria-label={labels?.label ?? ariaLabel ?? "Files"}
           aria-multiselectable={false}
           className={cx(
-            "flex w-full min-w-0 flex-col gap-0.5 select-none",
+            density === "compact"
+              ? "flex w-full min-w-0 flex-col gap-px select-none"
+              : "flex w-full min-w-0 flex-col gap-0.5 select-none",
             classNames?.root,
             className,
           )}
@@ -501,7 +509,8 @@ export function FileTreeFolder({
   const level = useContext(TreeLevelContext);
   const isExpanded = ctx.expandedSet.has(value);
   const isSelected = ctx.selectedValue === value;
-  const paddingLeft = 12 + level.depth * ctx.indent;
+  const isCompact = ctx.density === "compact";
+  const paddingLeft = (isCompact ? 8 : 12) + level.depth * ctx.indent;
 
   const handleClick = () => {
     if (disabled) return;
@@ -527,7 +536,9 @@ export function FileTreeFolder({
           onClick={handleClick}
           onKeyDown={(e) => ctx.onRowKeyDown(e, value, "folder")}
           className={cx(
-            "group/file-tree relative flex h-9 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-full pr-3 text-left text-[13px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-45",
+            isCompact
+              ? "group/file-tree relative flex h-7 w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-lg pr-2 text-left text-[12.5px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-45"
+              : "group/file-tree relative flex h-9 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-full pr-3 text-left text-[13px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-45",
             isSelected ? "font-semibold" : "font-medium",
             ctx.classNames?.row,
             className,
@@ -550,7 +561,10 @@ export function FileTreeFolder({
               layoutId={`file-tree-active-${ctx.treeId}`}
               transition={ROW_SPRING}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full"
+              className={cx(
+                "pointer-events-none absolute inset-0",
+                isCompact ? "rounded-lg" : "rounded-full",
+              )}
               style={{
                 background: "var(--bg-elevated)",
                 boxShadow:
@@ -560,7 +574,10 @@ export function FileTreeFolder({
           ) : (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full opacity-0 transition-opacity duration-150 group-hover/file-tree:opacity-100"
+              className={cx(
+                "pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-150 group-hover/file-tree:opacity-100",
+                isCompact ? "rounded-lg" : "rounded-full",
+              )}
               style={{ background: "var(--bg-card-hover)" }}
             />
           )}
@@ -677,7 +694,13 @@ export function FileTreeFolder({
             }
             className="overflow-hidden"
           >
-            <div className="flex flex-col gap-0.5 pt-0.5">
+            <div
+              className={
+                isCompact
+                  ? "flex flex-col gap-px pt-px"
+                  : "flex flex-col gap-0.5 pt-0.5"
+              }
+            >
               {renderLeveledChildren(children, level.depth + 1, value)}
             </div>
           </motion.div>
@@ -700,7 +723,8 @@ export function FileTreeFile({
   const ctx = useFileTreeContext();
   const level = useContext(TreeLevelContext);
   const isSelected = ctx.selectedValue === value;
-  const paddingLeft = 12 + level.depth * ctx.indent;
+  const isCompact = ctx.density === "compact";
+  const paddingLeft = (isCompact ? 8 : 12) + level.depth * ctx.indent;
 
   const handleClick = () => {
     if (disabled) return;
@@ -731,7 +755,9 @@ export function FileTreeFile({
           onDoubleClick={handleDoubleClick}
           onKeyDown={(e) => ctx.onRowKeyDown(e, value, "file", onActivate)}
           className={cx(
-            "group/file-tree relative flex h-9 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-full pr-3 text-left text-[13px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-45",
+            isCompact
+              ? "group/file-tree relative flex h-7 w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-lg pr-2 text-left text-[12.5px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-45"
+              : "group/file-tree relative flex h-9 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-full pr-3 text-left text-[13px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-45",
             isSelected ? "font-semibold" : "font-normal",
             ctx.classNames?.row,
             className,
@@ -752,7 +778,10 @@ export function FileTreeFile({
               layoutId={`file-tree-active-${ctx.treeId}`}
               transition={ROW_SPRING}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full"
+              className={cx(
+                "pointer-events-none absolute inset-0",
+                isCompact ? "rounded-lg" : "rounded-full",
+              )}
               style={{
                 background: "var(--bg-elevated)",
                 boxShadow:
@@ -762,7 +791,10 @@ export function FileTreeFile({
           ) : (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full opacity-0 transition-opacity duration-150 group-hover/file-tree:opacity-100"
+              className={cx(
+                "pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-150 group-hover/file-tree:opacity-100",
+                isCompact ? "rounded-lg" : "rounded-full",
+              )}
               style={{ background: "var(--bg-card-hover)" }}
             />
           )}

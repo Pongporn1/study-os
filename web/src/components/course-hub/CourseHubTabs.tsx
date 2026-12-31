@@ -39,7 +39,7 @@ export const CourseHubTabs = memo(function CourseHubTabs({
     <div
       role="tablist"
       aria-label="หมวดหมู่ข้อมูลรายวิชา"
-      className="no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl p-1"
+      className="no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl p-0.5"
       style={{
         background: "var(--bg-inset)",
         border: "1px solid var(--border-outer)",
@@ -55,7 +55,7 @@ export const CourseHubTabs = memo(function CourseHubTabs({
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(tab.id)}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.96]"
+            className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[9px] px-2.5 text-[11.5px] font-semibold whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.96]"
             style={
               isActive
                 ? {
@@ -73,7 +73,7 @@ export const CourseHubTabs = memo(function CourseHubTabs({
             <Icon className="h-3.5 w-3.5 shrink-0 opacity-85" />
             <span>{tab.label}</span>
             <span
-              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10.5px] font-bold tabular-nums"
+              className="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums"
               style={
                 isActive
                   ? {

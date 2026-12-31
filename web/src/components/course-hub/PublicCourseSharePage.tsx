@@ -143,7 +143,7 @@ export function PublicCourseSharePage({
           : undefined
       }
     >
-      {/* Full-Width macOS Liquid Glass Top Bar */}
+      {/* Compact Full-Width macOS Liquid Glass Top Bar */}
       <header
         className="sticky top-0 z-30 w-full border-b backdrop-blur-md"
         style={{
@@ -151,50 +151,45 @@ export function PublicCourseSharePage({
           borderColor: "var(--border-outer)",
         }}
       >
-        <div className="flex w-full items-center justify-between gap-3 px-4 py-3 md:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <StudyOsLogo size={32} className="shrink-0" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-bold tracking-tight">
-                  {data?.workspace_name ?? "StudyOS"}
-                </span>
-                <span
-                  className="hidden items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold sm:inline-flex"
-                  style={{
-                    background: "var(--success-soft)",
-                    color: "var(--success)",
-                  }}
-                >
-                  <RiGlobalLine className="h-3 w-3" />
-                  <span>Public Course Hub</span>
-                </span>
-              </div>
-              <div
-                className="truncate text-[11px]"
-                style={{ color: "var(--text-tertiary)" }}
+        <div className="flex w-full items-center justify-between gap-2.5 px-3 py-2 md:px-5 lg:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <StudyOsLogo size={26} className="shrink-0" />
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="truncate text-[13px] font-bold tracking-tight">
+                {data?.workspace_name ?? "StudyOS"}
+              </span>
+              <span
+                className="hidden items-center gap-1 rounded-full px-2 py-0.2 text-[10px] font-semibold sm:inline-flex"
+                style={{
+                  background: "var(--success-soft)",
+                  color: "var(--success)",
+                }}
               >
-                {data
-                  ? tx(
-                      locale,
-                      `แชร์โดย ${data.owner_display_name} · เปิดดูได้ไม่ต้องล็อกอิน`,
-                      `Shared by ${data.owner_display_name} · No login required`,
-                    )
-                  : tx(
-                      locale,
-                      "คลังเอกสารรายวิชาแบบแชร์สาธารณะ",
-                      "Public shared course hub",
-                    )}
-              </div>
+                <RiGlobalLine className="h-2.5 w-2.5" />
+                <span>Public Course Hub</span>
+              </span>
+              {data ? (
+                <span
+                  className="hidden truncate text-[11px] lg:inline"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  ·{" "}
+                  {tx(
+                    locale,
+                    `แชร์โดย ${data.owner_display_name}`,
+                    `Shared by ${data.owner_display_name}`,
+                  )}
+                </span>
+              ) : null}
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             {data ? (
               <button
                 type="button"
                 onClick={() => void handleCopyCurrentUrl()}
-                className="mac-btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
+                className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-semibold"
               >
                 {copiedLink ? (
                   <RiCheckLine className="h-3.5 w-3.5 text-emerald-400" />
@@ -211,7 +206,7 @@ export function PublicCourseSharePage({
 
             <a
               href="/"
-              className="mac-btn-glass inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
+              className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-semibold"
             >
               <RiLoginBoxLine className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">
@@ -229,7 +224,7 @@ export function PublicCourseSharePage({
       </header>
 
       {/* Full-Screen Edge-to-Edge Main Workspace */}
-      <main className="flex w-full flex-1 flex-col px-4 py-5 md:px-6 lg:px-8">
+      <main className="flex w-full flex-1 flex-col px-3 py-2.5 md:px-5 lg:px-6">
         {loading ? (
           <div className="space-y-4">
             <div className="mac-card h-36 animate-pulse p-6" />
@@ -284,7 +279,7 @@ export function PublicCourseSharePage({
             </div>
           </div>
         ) : (
-          <div className="flex w-full flex-1 flex-col space-y-5">
+          <div className="flex w-full flex-1 flex-col space-y-2.5">
             <CourseHeroHeader
               course={data.course}
               resourceCount={data.resources.length}
@@ -296,18 +291,14 @@ export function PublicCourseSharePage({
                 ownerName: data.owner_display_name,
                 customNote: data.share.custom_note,
               }}
+              tabsSlot={
+                <CourseHubTabs
+                  activeTab={activeTab}
+                  tabs={visibleTabs}
+                  onChange={setActiveTab}
+                />
+              }
             />
-
-            <div
-              className="border-t pt-4"
-              style={{ borderColor: "var(--border-outer)" }}
-            >
-              <CourseHubTabs
-                activeTab={activeTab}
-                tabs={visibleTabs}
-                onChange={setActiveTab}
-              />
-            </div>
 
             <div className="flex-1">
               {activeTab === "files" && data.share.show_resources ? (
@@ -315,6 +306,7 @@ export function PublicCourseSharePage({
                   resources={data.resources}
                   readOnly
                   publicShareToken={token}
+                  viewportMode="public"
                   onToast={onToast}
                 />
               ) : null}
@@ -334,9 +326,9 @@ export function PublicCourseSharePage({
         )}
       </main>
 
-      {/* Full-Width Subtle Footer */}
+      {/* Slim Footer */}
       <footer
-        className="w-full border-t px-4 py-3 text-center text-[11px] md:px-6 lg:px-8"
+        className="w-full border-t px-3 py-1.5 text-center text-[10.5px] md:px-5 lg:px-6"
         style={{
           borderColor: "var(--border-outer)",
           color: "var(--text-tertiary)",

@@ -62,6 +62,8 @@ interface ResourceContentPreviewProps {
   readOnly?: boolean;
   /** Public course share token so friends can stream videos, A4 PDFs, Word & Markdown without login */
   publicShareToken?: string;
+  /** Fill parent flex container height instead of clamping to 600px */
+  fillParent?: boolean;
   /** Incrementing signal from explicit user clicks to open the A4 popup modal immediately */
   openModalSeq?: number;
   /** Render only the popup modal portal (used when previewing from List / Grid views) */
@@ -694,6 +696,7 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
   allResources,
   readOnly = false,
   publicShareToken,
+  fillParent = false,
   openModalSeq = 0,
   modalOnly = false,
   onModalClose,
@@ -820,7 +823,9 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
   const renderContentSurface = (isFull: boolean) => {
     const heightClass = isFull
       ? "h-[calc(92dvh-64px)]"
-      : "h-[min(600px,calc(100dvh-265px))] min-h-[380px]";
+      : fillParent
+        ? "min-h-0 flex-1"
+        : "h-[min(600px,calc(100dvh-265px))] min-h-[380px]";
 
     if (loading) {
       return (
@@ -1325,7 +1330,7 @@ export const ResourceContentPreview = memo(function ResourceContentPreview({
 
   const renderHeaderBar = (isFull: boolean) => (
     <div
-      className="flex items-center justify-between gap-2 border-b px-3.5 py-2.5"
+      className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5"
       style={{
         borderColor: "var(--border-outer)",
         background: "var(--bg-inset)",

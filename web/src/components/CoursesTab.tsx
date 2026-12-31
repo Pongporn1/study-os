@@ -1,6 +1,7 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Delete02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import {
+  RiArrowLeftLine,
   RiFolderOpenLine,
   RiGlobalLine,
   RiShareForwardLine,
@@ -352,186 +353,244 @@ export const CoursesTab = memo(function CoursesTab({
     : null;
 
   return (
-    <div className="space-y-6">
-      {/* Animated 3D Course Folders Shelf (Google Drive Database Hub) */}
-      {data.courses.length > 0 ? (
-        <section>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                className="text-sm font-semibold tracking-wider uppercase"
-                style={{ color: "var(--text-tertiary)" }}
-              >
-                {tx(
-                  locale,
-                  `คลังเอกสารรายวิชา · Google Drive (${allResources.length} ไฟล์)`,
-                  `Course Drive Vault (${allResources.length} files)`,
-                )}
-              </h2>
-              {geminiOrganizedCount > 0 ? (
-                <Chip variant="caption" color="blue">
-                  {tx(
-                    locale,
-                    `ซิงก์จาก Drive ${geminiOrganizedCount} ไฟล์`,
-                    `${geminiOrganizedCount} synced from Drive`,
-                  )}
-                </Chip>
-              ) : null}
-            </div>
-            {selectedFolderCode ? (
-              <button
-                type="button"
-                onClick={() => setSelectedFolderCode(null)}
-                className="mac-btn-glass px-2.5 py-1 text-[11px] font-medium"
-              >
-                {tx(locale, "ปิดโฟลเดอร์", "Close Folder")}
-              </button>
-            ) : null}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className={activeCourse ? "space-y-2.5" : "space-y-6"}>
+      {/* Focused Course Workspace Mode: slim 1-row switcher + full-height Folder/File Hub */}
+      {activeCourse ? (
+        <section className="space-y-2.5">
+          {/* Ultra-slim Course Switcher Strip (replaces 190px 3D folder shelf while inside a course) */}
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedFolderCode(null)}
+              className="mac-btn-glass inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-semibold"
+            >
+              <RiArrowLeftLine className="h-3.5 w-3.5" />
+              <span>{tx(locale, "คลังวิชาทั้งหมด", "All Courses")}</span>
+            </button>
+            <span
+              className="mx-0.5 h-4 w-px shrink-0"
+              style={{ background: "var(--border-outer)" }}
+            />
             {data.courses.map((c) => {
-              const courseRes = resourcesByCourse.get(c.code) ?? [];
-              const isSelected = selectedFolderCode === c.code;
+              const count = (resourcesByCourse.get(c.code) ?? []).length;
+              const isCurrent = c.code === activeCourse.code;
+              const accent = courseAccentColor(c.code);
               return (
-                <CourseFolderCard
+                <button
                   key={c.code}
-                  code={c.code}
-                  name={c.name}
-                  color={courseAccentColor(c.code)}
-                  resources={courseRes}
-                  selected={isSelected}
-                  onSelect={() => openFolder(c.code)}
-                />
+                  type="button"
+                  onClick={() => {
+                    if (!isCurrent) {
+                      setSelectedFolderCode(c.code);
+                      setDrawerView("files");
+                      setShowLinkDriveInput(false);
+                      setDriveLinkInput("");
+                    }
+                  }}
+                  className="inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors"
+                  style={
+                    isCurrent
+                      ? {
+                          background: "var(--bg-elevated)",
+                          color: "var(--text-primary)",
+                          border: `1px solid ${accent}`,
+                          boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                        }
+                      : {
+                          background: "var(--bg-inset)",
+                          color: "var(--text-secondary)",
+                          border: "1px solid var(--border-outer)",
+                        }
+                  }
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: accent }}
+                  />
+                  <span>{c.code}</span>
+                  <span
+                    className="rounded-full px-1.5 py-0.2 text-[10px] tabular-nums"
+                    style={{
+                      background: isCurrent
+                        ? "var(--accent-soft)"
+                        : "var(--bg-card)",
+                      color: isCurrent
+                        ? "var(--accent)"
+                        : "var(--text-tertiary)",
+                    }}
+                  >
+                    {count}
+                  </span>
+                </button>
               );
             })}
           </div>
 
-          {/* Modular Course Hub Detail Panel */}
-          {activeCourse ? (
-            <div
-              className="mac-card mt-4 space-y-5 p-5 md:p-6"
-              style={{
-                borderTopWidth: "3px",
-                borderTopColor: courseAccentColor(activeCourse.code),
-              }}
-            >
-              <CourseHeroHeader
-                course={activeCourse}
-                resourceCount={activeCourseResources.length}
-                sessionsCount={activeCourseSessions.length}
-                openTasksCount={activeCourse.open_tasks_count}
-                share={activeShare}
-                onOpenShare={() => setShareCourseCode(activeCourse.code)}
-                onCopyGeminiPrompt={() =>
-                  void handleCopyGeminiPrompt(activeCourse)
-                }
-                onToggleLinkDrive={() => setShowLinkDriveInput((v) => !v)}
-                onOpenAddResource={() => {
-                  setRTitle("");
-                  setRUrl("");
-                  setRSummary("");
-                  setRKind("handout");
-                  setResourceModal({
-                    courseCode: activeCourse.code,
-                    targetLabel: `วิชา ${activeCourse.code}`,
-                  });
-                }}
-              />
-
-              {/* Inline Google Drive Folder Link Input */}
-              {showLinkDriveInput ? (
-                <div
-                  className="flex flex-col gap-2 rounded-2xl p-3 sm:flex-row sm:items-center"
-                  style={{
-                    background: "var(--bg-inset)",
-                    border: "1px solid var(--border-outer)",
-                  }}
-                >
-                  <input
-                    type="url"
-                    value={driveLinkInput}
-                    onChange={(e) => setDriveLinkInput(e.target.value)}
-                    placeholder="วางลิงก์โฟลเดอร์ Google Drive (https://drive.google.com/drive/folders/...)"
-                    className="mac-input min-w-0 flex-1 px-3 py-1.5 text-xs"
-                  />
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Button
-                      variant="primary"
-                      size="small"
-                      disabled={linkingDrive || !driveLinkInput.trim()}
-                      onClick={() => void handleLinkCourseDrive(activeCourse)}
-                    >
-                      {linkingDrive ? "กำลังบันทึก…" : "บันทึกโฟลเดอร์"}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      onClick={() => setShowLinkDriveInput(false)}
-                    >
-                      ยกเลิก
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-
-              {/* Crisp Horizontal Segmented Tab Bar */}
-              <div
-                className="border-t pt-4"
-                style={{ borderColor: "var(--border-outer)" }}
-              >
+          {/* Focused Course Hub Workspace (compact header + inline tabs + full-height folders & files) */}
+          <div
+            className="mac-card space-y-2.5 p-3 md:p-4"
+            style={{
+              borderTopWidth: "2px",
+              borderTopColor: courseAccentColor(activeCourse.code),
+            }}
+          >
+            <CourseHeroHeader
+              course={activeCourse}
+              resourceCount={activeCourseResources.length}
+              sessionsCount={activeCourseSessions.length}
+              openTasksCount={activeCourse.open_tasks_count}
+              share={activeShare}
+              tabsSlot={
                 <CourseHubTabs
                   activeTab={drawerView}
                   onChange={setDrawerView}
                   tabs={[
                     {
                       id: "files",
-                      label: tx(locale, "ไฟล์จาก Drive", "Drive Files"),
+                      label: tx(locale, "ไฟล์", "Files"),
                       count: activeCourseResources.length,
                     },
                     {
                       id: "sessions",
-                      label: tx(locale, "ตารางคาบเรียน", "Sessions"),
+                      label: tx(locale, "คาบเรียน", "Sessions"),
                       count: activeCourseSessions.length,
                     },
                     {
                       id: "tasks",
-                      label: tx(locale, "งาน & วันสอบ", "Tasks & Exams"),
+                      label: tx(locale, "งาน & สอบ", "Tasks"),
                       count: activeCourseTasks.length,
                     },
                   ]}
                 />
+              }
+              onOpenShare={() => setShareCourseCode(activeCourse.code)}
+              onCopyGeminiPrompt={() =>
+                void handleCopyGeminiPrompt(activeCourse)
+              }
+              onToggleLinkDrive={() => setShowLinkDriveInput((v) => !v)}
+              onOpenAddResource={() => {
+                setRTitle("");
+                setRUrl("");
+                setRSummary("");
+                setRKind("handout");
+                setResourceModal({
+                  courseCode: activeCourse.code,
+                  targetLabel: `วิชา ${activeCourse.code}`,
+                });
+              }}
+            />
+
+            {/* Inline Google Drive Folder Link Input */}
+            {showLinkDriveInput ? (
+              <div
+                className="flex flex-col gap-2 rounded-xl p-2.5 sm:flex-row sm:items-center"
+                style={{
+                  background: "var(--bg-inset)",
+                  border: "1px solid var(--border-outer)",
+                }}
+              >
+                <input
+                  type="url"
+                  value={driveLinkInput}
+                  onChange={(e) => setDriveLinkInput(e.target.value)}
+                  placeholder="วางลิงก์โฟลเดอร์ Google Drive (https://drive.google.com/drive/folders/...)"
+                  className="mac-input min-w-0 flex-1 px-3 py-1.5 text-xs"
+                />
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    variant="primary"
+                    size="small"
+                    disabled={linkingDrive || !driveLinkInput.trim()}
+                    onClick={() => void handleLinkCourseDrive(activeCourse)}
+                  >
+                    {linkingDrive ? "กำลังบันทึก…" : "บันทึกโฟลเดอร์"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    onClick={() => setShowLinkDriveInput(false)}
+                  >
+                    ยกเลิก
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Modular Tab Content */}
+            {drawerView === "files" ? (
+              <CourseResourceBrowser
+                resources={activeCourseResources}
+                viewportMode="app"
+                onDeleteResource={(id, title) =>
+                  void handleDeleteResource(id, title)
+                }
+                onToast={onToast}
+              />
+            ) : null}
+
+            {drawerView === "sessions" ? (
+              <CourseSessionsTimeline
+                sessions={activeCourseSessions}
+                today={data.today}
+              />
+            ) : null}
+
+            {drawerView === "tasks" ? (
+              <CourseTasksBoard
+                tasks={activeCourseTasks}
+                togglingTaskId={togglingTaskId}
+                onToggleTask={(taskId) => void handleToggleCourseTask(taskId)}
+              />
+            ) : null}
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Animated 3D Course Folders Shelf (Google Drive Database Hub Overview) */}
+          {data.courses.length > 0 ? (
+            <section>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2
+                    className="text-sm font-semibold tracking-wider uppercase"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    {tx(
+                      locale,
+                      `คลังเอกสารรายวิชา · Google Drive (${allResources.length} ไฟล์)`,
+                      `Course Drive Vault (${allResources.length} files)`,
+                    )}
+                  </h2>
+                  {geminiOrganizedCount > 0 ? (
+                    <Chip variant="caption" color="blue">
+                      {tx(
+                        locale,
+                        `ซิงก์จาก Drive ${geminiOrganizedCount} ไฟล์`,
+                        `${geminiOrganizedCount} synced from Drive`,
+                      )}
+                    </Chip>
+                  ) : null}
+                </div>
               </div>
 
-              {/* Modular Tab Content */}
-              {drawerView === "files" ? (
-                <CourseResourceBrowser
-                  resources={activeCourseResources}
-                  onDeleteResource={(id, title) =>
-                    void handleDeleteResource(id, title)
-                  }
-                  onToast={onToast}
-                />
-              ) : null}
-
-              {drawerView === "sessions" ? (
-                <CourseSessionsTimeline
-                  sessions={activeCourseSessions}
-                  today={data.today}
-                />
-              ) : null}
-
-              {drawerView === "tasks" ? (
-                <CourseTasksBoard
-                  tasks={activeCourseTasks}
-                  togglingTaskId={togglingTaskId}
-                  onToggleTask={(taskId) => void handleToggleCourseTask(taskId)}
-                />
-              ) : null}
-            </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {data.courses.map((c) => {
+                  const courseRes = resourcesByCourse.get(c.code) ?? [];
+                  return (
+                    <CourseFolderCard
+                      key={c.code}
+                      code={c.code}
+                      name={c.name}
+                      color={courseAccentColor(c.code)}
+                      resources={courseRes}
+                      selected={false}
+                      onSelect={() => openFolder(c.code)}
+                    />
+                  );
+                })}
+              </div>
+            </section>
           ) : null}
-        </section>
-      ) : null}
 
       {/* Courses Summary Grid */}
       <section>
@@ -909,6 +968,8 @@ export const CoursesTab = memo(function CoursesTab({
           </div>
         </section>
       ) : null}
+        </>
+      )}
 
       {/* Public Course Share Sheet Modal */}
       <CourseShareModal

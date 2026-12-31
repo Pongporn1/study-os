@@ -4,13 +4,14 @@ import {
   RiExternalLinkLine,
   RiFolder3Line,
   RiFolderOpenLine,
-  RiGlobalLine,
+  RiInformationLine,
   RiLinksLine,
   RiMapPinLine,
   RiShareForwardLine,
   RiSparkling2Line,
   RiUser3Line,
 } from "@remixicon/react";
+import { useState, type ReactNode } from "react";
 
 import { courseAccentColor, isSafeExternalUrl } from "@/lib/format";
 import { tx, useLocale } from "@/lib/i18n";
@@ -29,6 +30,8 @@ interface CourseHeroHeaderProps {
     ownerName: string;
     customNote?: string | null;
   };
+  /** Optional inline tab switcher rendered cleanly alongside the compact header bar. */
+  tabsSlot?: ReactNode;
   onOpenShare?: () => void;
   onCopyGeminiPrompt?: () => void;
   onOpenAddResource?: () => void;
@@ -43,89 +46,97 @@ export function CourseHeroHeader({
   readOnly = false,
   share,
   publicMeta,
+  tabsSlot,
   onOpenShare,
   onCopyGeminiPrompt,
   onOpenAddResource,
   onToggleLinkDrive,
 }: CourseHeroHeaderProps) {
   const locale = useLocale();
+  const [showDetails, setShowDetails] = useState(false);
   const accent = courseAccentColor(course.code);
   const isSharedLive = Boolean(share?.enabled);
 
   return (
-    <div className="space-y-4">
-      {/* Top Row: Identity + Clean Uniform Action Bar */}
-      <div className="flex flex-col gap-3.5 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="inline-flex h-6 items-center rounded-full px-2.5 text-xs font-bold tracking-wide text-white"
-              style={{ background: accent }}
-            >
-              {course.code}
-            </span>
-            <span
-              className="inline-flex h-6 items-center rounded-full px-2.5 text-[11px] font-semibold"
-              style={{
-                background: "var(--bg-inset)",
-                color: "var(--text-secondary)",
-                border: "1px solid var(--border-outer)",
-              }}
-            >
-              {tx(locale, `ภาคเรียน ${course.term}`, `Term ${course.term}`)}
-            </span>
-            {readOnly ? (
-              <span
-                className="inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold"
-                style={{
-                  background: "var(--success-soft)",
-                  color: "var(--success)",
-                }}
-              >
-                <RiGlobalLine className="h-3 w-3" />
-                <span>
-                  {tx(
-                    locale,
-                    "แชร์สาธารณะ · อ่านอย่างเดียว",
-                    "Public Share · Read-only",
-                  )}
-                </span>
-              </span>
-            ) : isSharedLive ? (
-              <button
-                type="button"
-                onClick={onOpenShare}
-                className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition-opacity hover:opacity-85"
-                style={{
-                  background: "var(--success-soft)",
-                  color: "var(--success)",
-                }}
-                title={tx(
-                  locale,
-                  "จัดการลิงก์แชร์สาธารณะ",
-                  "Manage public share link",
-                )}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                <span>
-                  {tx(locale, "กำลังแชร์สาธารณะ", "Publicly Shared")}
-                </span>
-              </button>
-            ) : null}
-          </div>
-
-          <h2 className="text-xl leading-tight font-bold tracking-tight md:text-[22px]">
+    <div className="space-y-2">
+      {/* Ultra-Compact Single-Row Course Bar (maximizes screen height for folders & files) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Left: Course Code + Title + Optional inline Tabs */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span
+            className="inline-flex h-6 shrink-0 items-center rounded-lg px-2 text-[11px] font-bold tracking-wide text-white"
+            style={{ background: accent }}
+          >
+            {course.code}
+          </span>
+          <h2 className="truncate text-[15px] leading-tight font-bold tracking-tight sm:text-base">
             {course.name}
           </h2>
+          <span
+            className="hidden text-[11px] font-medium xl:inline"
+            style={{ color: "var(--text-tertiary)" }}
+          >
+            {course.term}
+          </span>
+          {!readOnly && isSharedLive ? (
+            <button
+              type="button"
+              onClick={onOpenShare}
+              className="inline-flex h-5.5 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold transition-opacity hover:opacity-85"
+              style={{
+                background: "var(--success-soft)",
+                color: "var(--success)",
+              }}
+              title={tx(
+                locale,
+                "จัดการลิงก์แชร์สาธารณะ",
+                "Manage public share link",
+              )}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+              <span className="hidden sm:inline">
+                {tx(locale, "แชร์อยู่", "Shared")}
+              </span>
+            </button>
+          ) : null}
+          {tabsSlot ? (
+            <div className="ml-0 sm:ml-1">{tabsSlot}</div>
+          ) : null}
         </div>
 
-        {/* Uniform Height Action Pills */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Right: Slim Uniform Action Bar + On-Demand Course Info Button */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowDetails((v) => !v)}
+            className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-lg px-2 text-[11.5px] font-medium"
+            style={
+              showDetails
+                ? {
+                    borderColor: "var(--accent)",
+                    color: "var(--accent)",
+                    background: "var(--accent-soft)",
+                  }
+                : undefined
+            }
+            title={tx(
+              locale,
+              "ดูรายละเอียดผู้สอน ห้องเรียน และตาราง",
+              "Toggle instructor, room & schedule info",
+            )}
+            aria-expanded={showDetails}
+          >
+            <RiInformationLine className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">
+              {tx(locale, "ข้อมูลวิชา", "Info")}
+            </span>
+          </button>
+
           {!readOnly && onOpenShare ? (
             <button
               type="button"
               onClick={onOpenShare}
-              className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+              className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-lg px-2.5 text-[11.5px] font-semibold"
               style={
                 isSharedLive
                   ? {
@@ -136,10 +147,8 @@ export function CourseHeroHeader({
               }
             >
               <RiShareForwardLine className="h-3.5 w-3.5" />
-              <span>
-                {isSharedLive
-                  ? tx(locale, "จัดการลิงก์แชร์", "Manage Share")
-                  : tx(locale, "แชร์สาธารณะ", "Share")}
+              <span className="hidden sm:inline">
+                {tx(locale, "แชร์", "Share")}
               </span>
             </button>
           ) : null}
@@ -149,20 +158,23 @@ export function CourseHeroHeader({
               href={course.drive_url!}
               target="_blank"
               rel="noopener noreferrer"
-              className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+              className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-lg px-2.5 text-[11.5px] font-semibold"
+              title="Google Drive"
             >
               <RiFolderOpenLine className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Google Drive</span>
-              <RiExternalLinkLine className="h-3 w-3 opacity-60" />
+              <span className="hidden md:inline">Drive</span>
+              <RiExternalLinkLine className="h-2.5 w-2.5 opacity-60" />
             </a>
           ) : !readOnly && onToggleLinkDrive ? (
             <button
               type="button"
               onClick={onToggleLinkDrive}
-              className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+              className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-lg px-2.5 text-[11.5px] font-semibold"
             >
               <RiFolder3Line className="h-3.5 w-3.5 text-emerald-400" />
-              <span>{tx(locale, "ผูกโฟลเดอร์ Drive", "Link Drive")}</span>
+              <span className="hidden sm:inline">
+                {tx(locale, "ผูก Drive", "Link Drive")}
+              </span>
             </button>
           ) : null}
 
@@ -171,10 +183,11 @@ export function CourseHeroHeader({
               href={course.lms_url!}
               target="_blank"
               rel="noopener noreferrer"
-              className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+              className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-lg px-2 text-[11.5px] font-semibold"
+              title="LMS"
             >
               <RiLinksLine className="h-3.5 w-3.5 text-indigo-400" />
-              <span>LMS</span>
+              <span className="hidden md:inline">LMS</span>
             </a>
           ) : null}
 
@@ -182,7 +195,7 @@ export function CourseHeroHeader({
             <button
               type="button"
               onClick={onCopyGeminiPrompt}
-              className="mac-btn-glass inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+              className="mac-btn-glass inline-flex h-7.5 items-center gap-1 rounded-lg px-2 text-[11.5px] font-semibold"
               title={tx(
                 locale,
                 "คัดลอกคำสั่งให้ Gemini MCP จัดระเบียบไฟล์จาก Google Drive",
@@ -190,7 +203,7 @@ export function CourseHeroHeader({
               )}
             >
               <RiSparkling2Line className="h-3.5 w-3.5 text-sky-400" />
-              <span>{tx(locale, "Gemini จัดระเบียบ", "Gemini Organize")}</span>
+              <span className="hidden lg:inline">Gemini</span>
             </button>
           ) : null}
 
@@ -198,115 +211,122 @@ export function CourseHeroHeader({
             <button
               type="button"
               onClick={onOpenAddResource}
-              className="mac-btn-primary inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
+              className="mac-btn-primary inline-flex h-7.5 items-center gap-1 rounded-lg px-2.5 text-[11.5px] font-semibold"
             >
               <RiAddLine className="h-3.5 w-3.5" />
-              <span>{tx(locale, "แนบเอกสาร", "Attach File")}</span>
+              <span className="hidden sm:inline">
+                {tx(locale, "แนบไฟล์", "Attach")}
+              </span>
             </button>
           ) : null}
         </div>
       </div>
 
-      {/* Editorial 4-Cell Info Strip */}
-      <div
-        className="grid grid-cols-1 gap-2 rounded-2xl p-3 sm:grid-cols-2 xl:grid-cols-4"
-        style={{
-          background: "var(--bg-inset)",
-          border: "1px solid var(--border-outer)",
-        }}
-      >
-        <div className="flex items-start gap-2.5 px-1">
-          <RiUser3Line
-            className="mt-0.5 h-4 w-4 shrink-0"
-            style={{ color: "var(--text-tertiary)" }}
-          />
-          <div className="min-w-0">
-            <div
-              className="text-[10.5px] font-medium"
+      {/* Collapsible Course Metadata Strip (hidden by default to maximize folder/file viewing space) */}
+      {showDetails ? (
+        <div
+          className="grid grid-cols-1 gap-2 rounded-xl p-2.5 sm:grid-cols-2 xl:grid-cols-4"
+          style={{
+            background: "var(--bg-inset)",
+            border: "1px solid var(--border-outer)",
+          }}
+        >
+          <div className="flex items-start gap-2 px-1">
+            <RiUser3Line
+              className="mt-0.5 h-3.5 w-3.5 shrink-0"
               style={{ color: "var(--text-tertiary)" }}
-            >
-              {tx(locale, "ผู้สอน", "Instructor")}
+            />
+            <div className="min-w-0">
+              <div
+                className="text-[10px] font-medium"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                {tx(locale, "ผู้สอน", "Instructor")}
+              </div>
+              <div
+                className="truncate text-[11.5px] font-semibold"
+                title={course.instructor ?? undefined}
+              >
+                {course.instructor || tx(locale, "ไม่ระบุผู้สอน", "TBA")}
+              </div>
             </div>
-            <div className="truncate text-xs font-semibold" title={course.instructor ?? undefined}>
-              {course.instructor || tx(locale, "ไม่ระบุผู้สอน", "TBA")}
+          </div>
+
+          <div className="flex items-start gap-2 px-1">
+            <RiMapPinLine
+              className="mt-0.5 h-3.5 w-3.5 shrink-0"
+              style={{ color: "var(--text-tertiary)" }}
+            />
+            <div className="min-w-0">
+              <div
+                className="text-[10px] font-medium"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                {tx(locale, "ตารางและห้องเรียน", "Schedule & Room")}
+              </div>
+              <div
+                className="truncate text-[11.5px] font-semibold"
+                title={course.schedule_summary ?? undefined}
+              >
+                {course.room
+                  ? tx(locale, `ห้อง ${course.room} · `, `Room ${course.room} · `)
+                  : ""}
+                {course.schedule_summary ||
+                  tx(locale, "ดูในแท็บคาบเรียน", "See Sessions tab")}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2 px-1">
+            <RiFolderOpenLine
+              className="mt-0.5 h-3.5 w-3.5 shrink-0"
+              style={{ color: "var(--text-tertiary)" }}
+            />
+            <div className="min-w-0">
+              <div
+                className="text-[10px] font-medium"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                {tx(locale, "คลังเอกสาร", "Resources")}
+              </div>
+              <div className="text-[11.5px] font-semibold tabular-nums">
+                {tx(
+                  locale,
+                  `${resourceCount} ไฟล์และลิงก์`,
+                  `${resourceCount} files & links`,
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2 px-1">
+            <RiCalendarLine
+              className="mt-0.5 h-3.5 w-3.5 shrink-0"
+              style={{ color: "var(--text-tertiary)" }}
+            />
+            <div className="min-w-0">
+              <div
+                className="text-[10px] font-medium"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                {tx(locale, "ภาพรวม", "Overview")}
+              </div>
+              <div className="text-[11.5px] font-semibold tabular-nums">
+                {tx(
+                  locale,
+                  `${sessionsCount} คาบเรียน · ${openTasksCount} งานเปิดอยู่`,
+                  `${sessionsCount} sessions · ${openTasksCount} open tasks`,
+                )}
+              </div>
             </div>
           </div>
         </div>
+      ) : null}
 
-        <div className="flex items-start gap-2.5 px-1">
-          <RiMapPinLine
-            className="mt-0.5 h-4 w-4 shrink-0"
-            style={{ color: "var(--text-tertiary)" }}
-          />
-          <div className="min-w-0">
-            <div
-              className="text-[10.5px] font-medium"
-              style={{ color: "var(--text-tertiary)" }}
-            >
-              {tx(locale, "ตารางและห้องเรียน", "Schedule & Room")}
-            </div>
-            <div
-              className="truncate text-xs font-semibold"
-              title={course.schedule_summary ?? undefined}
-            >
-              {course.room
-                ? tx(locale, `ห้อง ${course.room} · `, `Room ${course.room} · `)
-                : ""}
-              {course.schedule_summary ||
-                tx(locale, "ดูในแท็บคาบเรียน", "See Sessions tab")}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-start gap-2.5 px-1">
-          <RiFolderOpenLine
-            className="mt-0.5 h-4 w-4 shrink-0"
-            style={{ color: "var(--text-tertiary)" }}
-          />
-          <div className="min-w-0">
-            <div
-              className="text-[10.5px] font-medium"
-              style={{ color: "var(--text-tertiary)" }}
-            >
-              {tx(locale, "คลังเอกสาร", "Resources")}
-            </div>
-            <div className="text-xs font-semibold tabular-nums">
-              {tx(
-                locale,
-                `${resourceCount} ไฟล์และลิงก์`,
-                `${resourceCount} files & links`,
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-start gap-2.5 px-1">
-          <RiCalendarLine
-            className="mt-0.5 h-4 w-4 shrink-0"
-            style={{ color: "var(--text-tertiary)" }}
-          />
-          <div className="min-w-0">
-            <div
-              className="text-[10.5px] font-medium"
-              style={{ color: "var(--text-tertiary)" }}
-            >
-              {tx(locale, "ภาพรวมความคืบหน้า", "Overview")}
-            </div>
-            <div className="text-xs font-semibold tabular-nums">
-              {tx(
-                locale,
-                `${sessionsCount} คาบเรียน · ${openTasksCount} งานเปิดอยู่`,
-                `${sessionsCount} sessions · ${openTasksCount} open tasks`,
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Optional Owner Note on Public Share Page */}
+      {/* Slim Owner Note on Public Share Page */}
       {publicMeta?.customNote ? (
         <div
-          className="rounded-2xl px-4 py-3 text-xs leading-relaxed"
+          className="rounded-xl px-3 py-1.5 text-[11.5px] leading-snug"
           style={{
             background: "var(--accent-soft)",
             border: "1px solid var(--border-subtle)",
@@ -316,7 +336,7 @@ export function CourseHeroHeader({
           <span className="font-bold">
             {tx(
               locale,
-              `โน้ตจากผู้แชร์ (${publicMeta.ownerName}): `,
+              `โน้ตจาก ${publicMeta.ownerName}: `,
               `Note from ${publicMeta.ownerName}: `,
             )}
           </span>
