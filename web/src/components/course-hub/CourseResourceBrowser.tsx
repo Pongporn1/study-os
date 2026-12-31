@@ -433,7 +433,7 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
     allFolderIds.length > 0 && expandedIds.length >= allFolderIds.length;
   const splitHeightClass =
     viewportMode === "public"
-      ? "h-[calc(100dvh-145px)] min-h-[500px]"
+      ? "h-[calc(100dvh-180px)] min-h-[500px]"
       : "h-[calc(100dvh-230px)] min-h-[500px]";
 
   return (

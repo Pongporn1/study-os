@@ -91,9 +91,9 @@ export const CourseFolderCard = memo(function CourseFolderCard({
         selected ? "is-selected" : ""
       } ${archived ? "opacity-80 hover:opacity-100" : ""}`}
     >
-      {/* Top-Left Status Pills (Pinned / Archived / Space Kind) */}
+      {/* Top-Left Status Pills (Static Pinned indicator only when no interactive pin button; Archived / Space Kind) */}
       <div className="pointer-events-none absolute top-2 left-2 z-20 flex items-center gap-1">
-        {pinned ? (
+        {pinned && !onTogglePin ? (
           <span
             className="inline-flex h-5 w-5 items-center justify-center rounded-full"
             style={{

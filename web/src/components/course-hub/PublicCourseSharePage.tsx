@@ -33,6 +33,7 @@ import {
 import { CourseResourceBrowser } from "@/components/course-hub/CourseResourceBrowser";
 import { CourseSessionsTimeline } from "@/components/course-hub/CourseSessionsTimeline";
 import { CourseTasksBoard } from "@/components/course-hub/CourseTasksBoard";
+import { CourseFolderCard } from "@/components/CourseFolderCard";
 import { StudyOsLogo } from "@/components/StudyOsLogo";
 import { TopBarControls } from "@/components/TopBarControls";
 import { ApiError, studyApi } from "@/lib/api";
@@ -130,6 +131,7 @@ export function PublicCourseSharePage({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SharedWorkspaceTab>("files");
+  const [folderOpened, setFolderOpened] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -165,13 +167,15 @@ export function PublicCourseSharePage({
           setCalMonth(parts[1] - 1);
           setSelectedDate(res.today);
         }
-        // Choose first available section automatically (Files first!)
+        // Choose first available section automatically (Shared Course Folder Vault first!)
         if (res.share.show_resources) {
           setActiveTab("files");
+          setFolderOpened(false);
         } else if (res.share.show_sessions || res.share.show_tasks) {
           setActiveTab("overview");
         } else {
           setActiveTab("files");
+          setFolderOpened(false);
         }
         document.title = `${res.course.code} ${res.course.name} · Shared Workspace`;
       })
@@ -235,8 +239,8 @@ export function PublicCourseSharePage({
     if (data.share.show_resources) {
       items.push({
         id: "files",
-        label: tx(locale, "ไฟล์และโฟลเดอร์", "Files & Folders"),
-        shortLabel: tx(locale, "ไฟล์", "Files"),
+        label: tx(locale, "คลังรายวิชา & ไฟล์", "Course Vault & Files"),
+        shortLabel: tx(locale, "คลังวิชา", "Vault"),
         count: data.resources.length,
         Icon: RiFolder3Line,
       });
@@ -829,14 +833,132 @@ export function PublicCourseSharePage({
         {/* Active Isolated Workspace View */}
         <div className="min-h-0 flex-1">
           {activeTab === "files" && data.share.show_resources ? (
-            <CourseResourceBrowser
-              resources={data.resources}
-              readOnly
-              publicShareToken={token}
-              viewportMode="public"
-              focusResourceSignal={focusResourceSignal}
-              onToast={onToast}
-            />
+            folderOpened ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFolderOpened(false)}
+                    className="mac-btn-glass inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-semibold"
+                  >
+                    <RiArrowLeftLine className="h-3.5 w-3.5" />
+                    <span>{tx(locale, "กลับไปหน้าโฟลเดอร์", "Back to Folder")}</span>
+                  </button>
+                  <span
+                    className="text-[11px] tabular-nums"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    {data.course.code} · {data.resources.length}{" "}
+                    {tx(locale, "ไฟล์", "files")}
+                  </span>
+                </div>
+                <CourseResourceBrowser
+                  resources={data.resources}
+                  readOnly
+                  publicShareToken={token}
+                  viewportMode="public"
+                  focusResourceSignal={focusResourceSignal}
+                  onToast={onToast}
+                />
+              </div>
+            ) : (
+              /* Iconic 3D Shared Course Folder Vault (shows ONLY the designated shared course!) */
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h2
+                      className="text-xs font-bold tracking-wider uppercase"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      {tx(
+                        locale,
+                        `คลังเอกสารที่แชร์ให้คุณ (1 รายวิชา · ${data.resources.length} ไฟล์)`,
+                        `Shared Course Vault (1 Course · ${data.resources.length} files)`,
+                      )}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFolderOpened(true)}
+                    className="mac-btn-primary inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
+                  >
+                    <RiFolderOpenLine className="h-3.5 w-3.5" />
+                    <span>
+                      {tx(locale, "เปิดโฟลเดอร์ไฟล์ทั้งหมด", "Open Course Files")}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  <CourseFolderCard
+                    code={data.course.code}
+                    name={data.course.name}
+                    term={data.course.term}
+                    color={accent}
+                    resources={data.resources}
+                    selected={false}
+                    onSelect={() => setFolderOpened(true)}
+                  />
+                </div>
+
+                {/* Helpful Course Quick Glance Card beneath the 3D Folder */}
+                <div
+                  className="mac-card flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+                  style={{ borderLeft: `3px solid ${accent}` }}
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold">{data.course.name}</span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                        style={{
+                          background: "var(--bg-inset)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {tx(locale, `เทอม ${data.course.term}`, `Term ${data.course.term}`)}
+                      </span>
+                    </div>
+                    <p
+                      className="text-xs leading-relaxed"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {tx(
+                        locale,
+                        "คลิกที่โฟลเดอร์ด้านบนเพื่อดูไฟล์เอกสาร สตรีมวิดีโอการสอน อ่าน PDF แบบกระดาษ A4 และเช็กลิสต์เตรียมสอบทั้งหมดได้ทันทีโดยไม่ต้องล็อกอิน",
+                        "Click the 3D folder above to browse files, stream lecture videos, read PDFs in A4 paper mode, and follow study checklists with no login required.",
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {data.share.show_sessions || data.share.show_tasks ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("overview")}
+                        className="mac-btn-glass inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+                      >
+                        <RiCalendarEventLine className="h-3.5 w-3.5" />
+                        <span>{tx(locale, "ดูปฏิทินวิชานี้", "View Calendar")}</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setFolderOpened(true)}
+                      className="mac-btn-primary inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
+                    >
+                      <RiFolderOpenLine className="h-3.5 w-3.5" />
+                      <span>
+                        {tx(
+                          locale,
+                          `เปิดดู ${data.resources.length} ไฟล์`,
+                          `Browse ${data.resources.length} Files`,
+                        )}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
           ) : null}
 
           {activeTab === "overview" &&
@@ -1028,11 +1150,15 @@ export function PublicCourseSharePage({
             tasks={data.share.show_tasks ? data.tasks : []}
             projects={[]}
             onOpenFolder={() => {
-              if (data.share.show_resources) setActiveTab("files");
+              if (data.share.show_resources) {
+                setActiveTab("files");
+                setFolderOpened(true);
+              }
             }}
             onOpenFile={(res) => {
               if (data.share.show_resources) {
                 setActiveTab("files");
+                setFolderOpened(true);
                 setFocusResourceSignal({
                   resourceId: res.id,
                   openA4: true,
