@@ -112,6 +112,78 @@ function renderFileIcon(r: ResourceRow): ReactNode {
   }
 }
 
+function extractLeadingNum(s: string): number | null {
+  const m = /^\s*0*(\d+)(?:[\s._\-·)]|$)/.exec(s);
+  return m ? Number.parseInt(m[1]!, 10) : null;
+}
+
+function extractSequenceNum(title: string): number | null {
+  // 1. Explicit EP / Episode number anywhere in title (keeps EP 1..11 ordered even when Thai prefixes differ)
+  const epMatch =
+    /(?:^|[\s_\-·([/])(?:ep|episode)\s*[-_.]?\s*0*(\d+)(?:\b|(?=\D)|$)/i.exec(
+      title,
+    );
+  if (epMatch) return Number.parseInt(epMatch[1]!, 10);
+
+  // 2. Leading sequence number (e.g. "01 [Part 1] ...", "00_แผน...", "02 - ...")
+  const lead = extractLeadingNum(title);
+  if (lead !== null) return lead;
+
+  // 3. Explicit clip/video/handout/chapter number (e.g. "คลิป 01", "วิดีโอ 1", "ho00")
+  const namedMatch =
+    /(?:^|[\s_\-·([/])(?:คลิป|วิดีโอ|ตอน(?:ที่)?|ho)\s*[-_.]?\s*0*(\d+)(?:\b|(?=\D)|$)/i.exec(
+      title,
+    );
+  if (namedMatch) return Number.parseInt(namedMatch[1]!, 10);
+
+  return null;
+}
+
+function resourceSortBucket(r: ResourceRow): number {
+  const titleLower = r.title.toLowerCase();
+  if (
+    titleLower.endsWith(".md") ||
+    (r.mime_type ?? "").toLowerCase().includes("markdown")
+  ) {
+    return 0;
+  }
+  if (
+    r.kind === "drive_folder" ||
+    r.mime_type === "application/vnd.google-apps.folder"
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
+function compareSubfoldersSmart(a: string, b: string): number {
+  const na = extractLeadingNum(a);
+  const nb = extractLeadingNum(b);
+  if (na !== null && nb !== null && na !== nb) return na - nb;
+  if (na !== null && nb === null) return -1;
+  if (na === null && nb !== null) return 1;
+  return a.localeCompare(b, "th", { numeric: true, sensitivity: "base" });
+}
+
+function compareResourcesSmart(a: ResourceRow, b: ResourceRow): number {
+  const ba = resourceSortBucket(a);
+  const bb = resourceSortBucket(b);
+  if (ba !== bb) return ba - bb;
+
+  const seqA = extractSequenceNum(a.title);
+  const seqB = extractSequenceNum(b.title);
+  if (seqA !== null && seqB !== null && seqA !== seqB) {
+    return seqA - seqB;
+  }
+  if (seqA !== null && seqB === null) return -1;
+  if (seqA === null && seqB !== null) return 1;
+
+  return a.title.localeCompare(b.title, "th", {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
 function buildCategoryTreeGroups(
   grouped: Array<[ResourceCategory, ResourceRow[]]>,
   locale: AppLocale,
@@ -144,35 +216,40 @@ function buildCategoryTreeGroups(
       (subEntries.length >= 2 || items.length >= 3);
 
     if (!shouldNest) {
+      const sortedItems = [...items].sort(compareResourcesSmart);
       return {
         id: folderId,
         category: cat,
         label: catLabel,
         dotColor: meta.dotColor,
-        items,
+        items: sortedItems,
         subfolders: [],
-        directItems: items,
+        directItems: sortedItems,
       };
     }
 
     const subfolders: SubfolderBucket[] = subEntries
-      .sort(([a], [b]) => a.localeCompare(b, "th", { numeric: true }))
+      .sort(([a], [b]) => compareSubfoldersSmart(a, b))
       .map(([label, list]) => ({
         id: `sub:${cat}:${label}`,
         label,
-        items: [...list].sort((a, b) =>
-          a.title.localeCompare(b.title, "th", { numeric: true }),
-        ),
+        items: [...list].sort(compareResourcesSmart),
       }));
+
+    const sortedDirect = [...noSub].sort(compareResourcesSmart);
+    const orderedAll = [
+      ...subfolders.flatMap((sf) => sf.items),
+      ...sortedDirect,
+    ];
 
     return {
       id: folderId,
       category: cat,
       label: catLabel,
       dotColor: meta.dotColor,
-      items,
+      items: orderedAll,
       subfolders,
-      directItems: noSub,
+      directItems: sortedDirect,
     };
   });
 }
@@ -248,9 +325,24 @@ export const CourseResourceBrowser = memo(function CourseResourceBrowser({
       list.push(r);
       map.set(cat, list);
     }
-    return Array.from(map.entries()).sort(
-      (a, b) => CATEGORY_META[a[0]].order - CATEGORY_META[b[0]].order,
-    );
+    return Array.from(map.entries())
+      .map<[ResourceCategory, ResourceRow[]]>(([cat, list]) => [
+        cat,
+        [...list].sort((a, b) => {
+          const sfA = a.subfolder?.trim() ?? "";
+          const sfB = b.subfolder?.trim() ?? "";
+          if (sfA !== sfB) {
+            if (!sfA) return 1;
+            if (!sfB) return -1;
+            const sfCmp = compareSubfoldersSmart(sfA, sfB);
+            if (sfCmp !== 0) return sfCmp;
+          }
+          return compareResourcesSmart(a, b);
+        }),
+      ])
+      .sort(
+        (a, b) => CATEGORY_META[a[0]].order - CATEGORY_META[b[0]].order,
+      );
   }, [resources, deferredSearch, categoryFilter]);
 
   const treeGroups = useMemo(
