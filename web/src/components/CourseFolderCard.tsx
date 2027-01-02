@@ -1,27 +1,17 @@
 import {
   RiArchiveDrawerLine,
   RiBriefcase4Line,
-  RiFilePdf2Line,
-  RiFileTextLine,
-  RiFilmLine,
-  RiFolder3Line,
   RiInboxUnarchiveLine,
-  RiLinksLine,
   RiPushpin2Fill,
   RiPushpin2Line,
   RiRocket2Line,
   RiUserSmileLine,
 } from "@remixicon/react";
-import { motion, useReducedMotion } from "motion/react";
-import { memo, useMemo, useState } from "react";
+import { memo } from "react";
 
 import { detectAttachmentType } from "@/components/AttachmentCard";
 import { tx, useLocale } from "@/lib/i18n";
 import type { ResourceRow, SpaceKind } from "@/lib/types";
-
-/** Unified smooth macOS / Apple-style folder silhouette in a 260×200 coordinate space. */
-export const FOLDER_SILHOUETTE_PATH =
-  "M 20 2 H 82 C 92 2 98 6 104 14 C 110 22 116 25 126 25 H 240 C 250 25 258 33 258 43 V 180 C 258 190 250 198 240 198 H 20 C 10 198 2 190 2 180 V 20 C 2 10 10 2 20 2 Z";
 
 interface CourseFolderCardProps {
   code: string;
@@ -39,135 +29,22 @@ interface CourseFolderCardProps {
   onToggleArchive?: () => void;
 }
 
-interface PreviewCardVisual {
-  label: string;
-  gradient: string;
-  accent: string;
-  isVideo?: boolean;
-  isPdf?: boolean;
-  isDoc?: boolean;
-  isDrive?: boolean;
-}
-
-function getPreviewVisual(res: ResourceRow, fallbackColor: string): PreviewCardVisual {
-  const lower = res.title.toLowerCase();
-  const mime = (res.mime_type ?? "").toLowerCase();
-
-  if (mime.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(lower)) {
-    return {
-      label: "MP4",
-      gradient: "linear-gradient(145deg, #f43f5e 0%, #fb7185 45%, #be123c 100%)",
-      accent: "#fda4af",
-      isVideo: true,
-    };
-  }
-  if (mime.includes("pdf") || lower.endsWith(".pdf")) {
-    return {
-      label: "PDF",
-      gradient: "linear-gradient(145deg, #ef4444 0%, #f97316 100%)",
-      accent: "#fecaca",
-      isPdf: true,
-    };
-  }
-  if (mime.includes("markdown") || lower.endsWith(".md")) {
-    return {
-      label: "MD",
-      gradient: "linear-gradient(145deg, #6366f1 0%, #8b5cf6 100%)",
-      accent: "#c4b5fd",
-      isDoc: true,
-    };
-  }
-  const kindType = res.url
-    ? detectAttachmentType(res.title, res.url, res.kind)
-    : "note";
-  switch (kindType) {
-    case "docx":
-      return {
-        label: "DOC",
-        gradient: "linear-gradient(145deg, #2563eb 0%, #38bdf8 100%)",
-        accent: "#bae6fd",
-        isDoc: true,
-      };
-    case "pptx":
-      return {
-        label: "PPT",
-        gradient: "linear-gradient(145deg, #ea580c 0%, #fbbf24 100%)",
-        accent: "#fde68a",
-        isPdf: true,
-      };
-    case "xlsx":
-      return {
-        label: "XLS",
-        gradient: "linear-gradient(145deg, #16a34a 0%, #34d399 100%)",
-        accent: "#a7f3d0",
-        isDoc: true,
-      };
-    case "drive":
-      return {
-        label: "DRV",
-        gradient: "linear-gradient(145deg, #059669 0%, #10b981 100%)",
-        accent: "#a7f3d0",
-        isDrive: true,
-      };
-    case "lms":
-      return {
-        label: "LMS",
-        gradient: "linear-gradient(145deg, #4f46e5 0%, #06b6d4 100%)",
-        accent: "#a5f3fc",
-        isDoc: true,
-      };
-    default:
-      return {
-        label: "FILE",
-        gradient: `linear-gradient(145deg, ${fallbackColor} 0%, #0f172a 100%)`,
-        accent: "#e2e8f0",
-        isDoc: true,
-      };
-  }
-}
-
-/** Picks up to 3 visually distinct resources so the frosted pocket glows with varied file art. */
-function selectPreviewItems(resources: ResourceRow[]): ResourceRow[] {
-  if (resources.length <= 3) return resources;
-  const picked: ResourceRow[] = [];
-  const seenBuckets = new Set<string>();
-  const bucketOf = (r: ResourceRow): string => {
-    const l = r.title.toLowerCase();
-    const m = (r.mime_type ?? "").toLowerCase();
-    if (m.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(l)) return "vid";
-    if (m.includes("pdf") || l.endsWith(".pdf")) return "pdf";
-    if (m.includes("markdown") || l.endsWith(".md")) return "md";
-    return r.category ?? r.kind ?? "other";
-  };
-
-  for (const r of resources) {
-    if (r.kind === "drive_folder") continue;
-    const b = bucketOf(r);
-    if (!seenBuckets.has(b)) {
-      seenBuckets.add(b);
-      picked.push(r);
-      if (picked.length === 3) return picked;
-    }
-  }
-  for (const r of resources) {
-    if (!picked.includes(r)) {
-      picked.push(r);
-      if (picked.length === 3) break;
-    }
-  }
-  return picked;
-}
-
-const SPRING_FAST = {
-  type: "spring" as const,
-  stiffness: 380,
-  damping: 28,
-  mass: 0.8,
+const SHEET_BADGE: Record<string, { label: string; bg: string }> = {
+  pdf: { label: "PDF", bg: "#ef4444" },
+  pptx: { label: "P", bg: "#f97316" },
+  docx: { label: "W", bg: "#3b82f6" },
+  xlsx: { label: "X", bg: "#16a34a" },
+  drive: { label: "D", bg: "#10b981" },
+  lms: { label: "L", bg: "#6366f1" },
+  repo: { label: "</>", bg: "#8b5cf6" },
+  note: { label: "N", bg: "#0ea5e9" },
+  image: { label: "IMG", bg: "#ec4899" },
+  link: { label: "↗", bg: "#64748b" },
 };
 
 /**
- * Apple / Cosmos-style Frosted Glass Pocket Folder with dynamic 0/1/2/3+ fanning file previews.
- * Translucent lower frosted pocket lets tucked preview cards subtly bleed color & blur through.
+ * Interactive 3D Animated Space / Course Folder (macOS style).
+ * Supports pinning, archiving (graduation / career history), and space kinds (course / work / project / personal).
  */
 export const CourseFolderCard = memo(function CourseFolderCard({
   code,
@@ -185,12 +62,8 @@ export const CourseFolderCard = memo(function CourseFolderCard({
   onToggleArchive,
 }: CourseFolderCardProps) {
   const locale = useLocale();
-  const reduceMotion = useReducedMotion();
-  const [hovered, setHovered] = useState(false);
-
+  const previewFiles = resources.slice(0, 3);
   const count = resources.length;
-  const previewFiles = useMemo(() => selectPreviewItems(resources), [resources]);
-  const fanned = hovered || selected;
 
   const spaceBadge =
     spaceKind === "work"
@@ -201,65 +74,11 @@ export const CourseFolderCard = memo(function CourseFolderCard({
           ? { label: tx(locale, "ส่วนตัว", "Personal"), Icon: RiUserSmileLine, tone: "#10b981" }
           : null;
 
-  // Arrange 3 cards as [left, center-hero, right] so center card renders on top like the reference
-  const cardPose = (idx: number, total: number) => {
-    if (total === 1) {
-      return {
-        zIndex: 3,
-        rest: { x: 0, y: 2, rotate: 0, scale: 1 },
-        hover: { x: 0, y: -10, rotate: 0, scale: 1.04 },
-      };
-    }
-    if (total === 2) {
-      if (idx === 0) {
-        return {
-          zIndex: 2,
-          rest: { x: -24, y: 6, rotate: -7, scale: 0.94 },
-          hover: { x: -32, y: -6, rotate: -10, scale: 0.98 },
-        };
-      }
-      return {
-        zIndex: 3,
-        rest: { x: 24, y: 4, rotate: 7, scale: 0.96 },
-        hover: { x: 32, y: -8, rotate: 10, scale: 1.0 },
-      };
-    }
-    // 3 cards: idx 0 = left, idx 1 = center (hero on top!), idx 2 = right
-    if (idx === 0) {
-      return {
-        zIndex: 2,
-        rest: { x: -42, y: 11, rotate: -10, scale: 0.89 },
-        hover: { x: -50, y: -1, rotate: -14, scale: 0.93 },
-      };
-    }
-    if (idx === 1) {
-      return {
-        zIndex: 4,
-        rest: { x: 0, y: 0, rotate: 0, scale: 1 },
-        hover: { x: 0, y: -12, rotate: 0, scale: 1.05 },
-      };
-    }
-    return {
-      zIndex: 3,
-      rest: { x: 42, y: 12, rotate: 10, scale: 0.89 },
-      hover: { x: 50, y: 0, rotate: 14, scale: 0.93 },
-    };
-  };
-
   return (
-    <motion.div
-      layout={!reduceMotion}
-      initial={reduceMotion ? false : { opacity: 0, scale: 0.92 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={reduceMotion ? undefined : { opacity: 0, scale: 0.92 }}
-      transition={SPRING_FAST}
+    <div
       role="button"
       tabIndex={0}
       onClick={onSelect}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setHovered(true)}
-      onBlur={() => setHovered(false)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
@@ -267,51 +86,30 @@ export const CourseFolderCard = memo(function CourseFolderCard({
         }
       }}
       aria-pressed={selected}
-      data-open={fanned ? "true" : "false"}
-      className={`frosted-folder group relative aspect-[13/10] w-full cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
+      data-open={selected ? "true" : "false"}
+      className={`study-folder group relative flex w-full cursor-pointer flex-col items-center rounded-2xl px-3 pt-7 pb-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
         selected ? "is-selected" : ""
-      } ${archived ? "opacity-75 hover:opacity-100" : ""}`}
+      } ${archived ? "opacity-80 hover:opacity-100" : ""}`}
     >
-      {/* Layer 1: Unified Smooth Folder Back Silhouette (SVG) */}
-      <svg
-        viewBox="0 0 260 200"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        className="frosted-folder-back pointer-events-none absolute inset-0 z-[1] h-full w-full"
-      >
-        <path
-          d={FOLDER_SILHOUETTE_PATH}
-          className="frosted-folder-back-fill"
-          strokeWidth="1.25"
-        />
-      </svg>
-
-      {/* Subtle course accent glow tucked deep inside the folder well */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-4 top-[18%] bottom-[22%] z-[2] rounded-2xl opacity-20 blur-xl transition-opacity duration-300 group-hover:opacity-35"
-        style={{ background: color }}
-      />
-
-      {/* Top-Left Status Pills inside the folder tab */}
-      <div className="pointer-events-none absolute top-[4%] left-[5%] z-20 flex items-center gap-1">
+      {/* Top-Left Status Pills (Static Pinned indicator only when no interactive pin button; Archived / Space Kind) */}
+      <div className="pointer-events-none absolute top-2 left-2 z-20 flex items-center gap-1">
         {pinned && !onTogglePin ? (
           <span
-            className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full"
             style={{
               background: "var(--warning-soft)",
               color: "var(--warning)",
             }}
             title={tx(locale, "ปักหมุดไว้ด้านบน", "Pinned")}
           >
-            <RiPushpin2Fill className="h-2.5 w-2.5" />
+            <RiPushpin2Fill className="h-3 w-3" />
           </span>
         ) : null}
         {archived ? (
           <span
-            className="rounded-full px-1.5 py-0.2 text-[9px] font-bold"
+            className="rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold"
             style={{
-              background: "var(--bg-card)",
+              background: "var(--bg-inset)",
               color: "var(--text-tertiary)",
               border: "1px solid var(--border-outer)",
             }}
@@ -320,37 +118,24 @@ export const CourseFolderCard = memo(function CourseFolderCard({
           </span>
         ) : spaceBadge ? (
           <span
-            className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.2 text-[9px] font-bold"
+            className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold"
             style={{
-              background: `${spaceBadge.tone}24`,
+              background: `${spaceBadge.tone}22`,
               color: spaceBadge.tone,
             }}
           >
             <spaceBadge.Icon className="h-2.5 w-2.5" />
             <span>{spaceBadge.label}</span>
           </span>
-        ) : (
-          <span
-            className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.2 font-mono text-[9.5px] font-bold"
-            style={{
-              color: "var(--text-secondary)",
-            }}
-          >
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ background: color }}
-            />
-            <span>{code}</span>
-          </span>
-        )}
+        ) : null}
       </div>
 
       {/* Top-Right Quick Actions (Pin & Archive / Restore) */}
       {onTogglePin || onToggleArchive ? (
         <div
-          className={`absolute top-[16%] right-[4.5%] z-30 flex items-center gap-1 transition-opacity duration-150 ${
+          className={`absolute top-2 right-2 z-20 flex items-center gap-1 transition-opacity duration-150 ${
             pinned || archived
-              ? "opacity-95 sm:opacity-80 sm:group-hover:opacity-100"
+              ? "opacity-90 sm:opacity-75 sm:group-hover:opacity-100"
               : "opacity-85 sm:opacity-0 sm:group-hover:opacity-100"
           }`}
         >
@@ -361,7 +146,7 @@ export const CourseFolderCard = memo(function CourseFolderCard({
                 e.stopPropagation();
                 onTogglePin();
               }}
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full shadow-xs transition-transform hover:scale-105"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-inset)]"
               style={{
                 background: pinned ? "var(--warning-soft)" : "var(--bg-card)",
                 color: pinned ? "var(--warning)" : "var(--text-secondary)",
@@ -392,7 +177,7 @@ export const CourseFolderCard = memo(function CourseFolderCard({
                 e.stopPropagation();
                 onToggleArchive();
               }}
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full shadow-xs transition-transform hover:scale-105"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-inset)]"
               style={{
                 background: "var(--bg-card)",
                 color: archived ? "var(--success)" : "var(--text-secondary)",
@@ -419,102 +204,111 @@ export const CourseFolderCard = memo(function CourseFolderCard({
         </div>
       ) : null}
 
-      {/* Layer 2: Dynamic Peeking File Preview Cards (0 = empty, 1 / 2 / 3 fanned behind frosted pocket) */}
-      {previewFiles.length > 0 ? (
-        <div className="pointer-events-none absolute inset-x-[6%] top-[16%] bottom-[16%] z-[5] flex items-start justify-center">
-          {previewFiles.map((res, idx) => {
-            const pose = cardPose(idx, previewFiles.length);
-            const vis = getPreviewVisual(res, color);
-            const isHero =
-              previewFiles.length === 1 ||
-              (previewFiles.length === 3 && idx === 1);
+      {/* 3D Folder Assembly */}
+      <div className="folder-stage relative h-[86px] w-[124px]">
+        {/* Folder Back Tab */}
+        <div
+          className="folder-tab absolute top-0 left-0 h-4 w-12 rounded-t-lg"
+          style={{
+            background: `linear-gradient(180deg, ${color}dd 0%, ${color}99 100%)`,
+          }}
+        />
+
+        {/* Folder Back Plate */}
+        <div
+          className="folder-back absolute inset-x-0 top-2.5 bottom-0 rounded-xl"
+          style={{
+            background: `linear-gradient(160deg, ${color}cc 0%, ${color}77 100%)`,
+            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.35), 0 10px 24px -10px ${color}88`,
+          }}
+        />
+
+        {/* Peeking Real Document Sheets (tucked behind front cover, fan out on hover) */}
+        <div className="folder-sheets pointer-events-none absolute inset-x-2 top-3 bottom-2">
+          {(previewFiles.length > 0
+            ? previewFiles
+            : [
+                {
+                  id: `${code}-empty`,
+                  title: tx(locale, "ยังไม่มีเอกสาร", "No files yet"),
+                  kind: "handout" as const,
+                  url: "",
+                },
+              ]
+          ).map((res, idx) => {
+            const type = res.url
+              ? detectAttachmentType(res.title, res.url, res.kind)
+              : "note";
+            const badge = SHEET_BADGE[type] ?? SHEET_BADGE.link;
+            const slotClass =
+              idx === 0
+                ? "folder-sheet-0"
+                : idx === 1
+                  ? "folder-sheet-1"
+                  : "folder-sheet-2";
 
             return (
-              <motion.div
+              <div
                 key={res.id}
-                initial={
-                  reduceMotion
-                    ? false
-                    : { opacity: 0, y: 24, scale: 0.85, rotate: 0 }
-                }
-                animate={
-                  reduceMotion
-                    ? { opacity: 1, ...pose.rest }
-                    : { opacity: 1, ...(fanned ? pose.hover : pose.rest) }
-                }
-                transition={SPRING_FAST}
-                style={{
-                  zIndex: pose.zIndex,
-                  background: vis.gradient,
-                }}
-                className={`frosted-preview-sheet absolute top-[4%] flex flex-col justify-between overflow-hidden rounded-[12px] p-2 text-white shadow-md ${
-                  isHero ? "h-[68%] w-[52%]" : "h-[62%] w-[46%]"
-                }`}
+                className={`folder-sheet ${slotClass} absolute inset-x-1 top-1 flex h-[54px] flex-col justify-between rounded-lg p-1.5`}
               >
-                {/* Top miniature badge + icon */}
-                <div className="flex items-center justify-between gap-1">
-                  <span className="inline-flex items-center gap-0.5 rounded-md bg-black/28 px-1.5 py-0.5 text-[7.5px] font-extrabold tracking-wider uppercase backdrop-blur-xs">
-                    {vis.isVideo ? (
-                      <RiFilmLine className="h-2.5 w-2.5" />
-                    ) : vis.isPdf ? (
-                      <RiFilePdf2Line className="h-2.5 w-2.5" />
-                    ) : vis.isDrive ? (
-                      <RiFolder3Line className="h-2.5 w-2.5" />
-                    ) : vis.isDoc ? (
-                      <RiFileTextLine className="h-2.5 w-2.5" />
-                    ) : (
-                      <RiLinksLine className="h-2.5 w-2.5" />
-                    )}
-                    <span>{vis.label}</span>
-                  </span>
+                <div className="flex items-center gap-1">
                   <span
-                    className="h-1.5 w-1.5 rounded-full opacity-80"
-                    style={{ background: vis.accent }}
-                  />
-                </div>
-
-                {/* Miniature artwork / title peek */}
-                <div className="space-y-1">
-                  <div className="line-clamp-2 text-[8.5px] leading-tight font-semibold text-white/95 drop-shadow-xs">
+                    className="flex h-3.5 min-w-3.5 shrink-0 items-center justify-center rounded px-1 text-[7px] font-bold text-white"
+                    style={{ background: badge.bg }}
+                  >
+                    {badge.label}
+                  </span>
+                  <span className="truncate text-[8px] font-semibold text-slate-700 dark:text-slate-200">
                     {res.title}
-                  </div>
-                  <div className="flex items-center gap-1 opacity-55">
-                    <div className="h-1 w-3/5 rounded-full bg-white" />
-                    <div className="h-1 w-1/4 rounded-full bg-white/70" />
-                  </div>
+                  </span>
                 </div>
-              </motion.div>
+                <div className="space-y-1 opacity-40">
+                  <div className="h-1 w-4/5 rounded-full bg-slate-400 dark:bg-slate-500" />
+                  <div className="h-1 w-3/5 rounded-full bg-slate-400 dark:bg-slate-500" />
+                </div>
+              </div>
             );
           })}
         </div>
-      ) : null}
 
-      {/* Layer 3: Signature Frosted Glass Lower Pocket (blurs & bleeds card colors underneath) */}
-      <div className="frosted-folder-pocket absolute inset-x-[1.5px] bottom-[1.5px] z-[10] flex h-[54%] flex-col justify-end rounded-[16px] px-4 pb-3.5 pt-2.5">
-        <div className="min-w-0">
-          <div className="truncate text-[14.5px] leading-tight font-semibold tracking-tight">
-            {name}
-          </div>
-          <div
-            className="mt-0.5 flex items-center gap-1.5 truncate text-[12px] font-medium tabular-nums"
-            style={{
-              color: selected ? "var(--accent)" : "var(--text-secondary)",
-            }}
-          >
-            <span>
-              {count === 0
-                ? tx(locale, "ว่างอยู่", "Empty")
-                : tx(locale, `${count} ไฟล์`, `${count} ${count === 1 ? "file" : "files"}`)}
+        {/* Solid Specular 3D Front Flap (always sits in front of the tucked document sheets) */}
+        <div
+          className="folder-front absolute inset-x-0 top-5 bottom-0 flex flex-col justify-between rounded-xl p-2.5"
+          style={{
+            background: `linear-gradient(155deg, ${color}fc 0%, ${color}ea 100%)`,
+            border: "1px solid rgba(255, 255, 255, 0.36)",
+            boxShadow: `inset 0 1.5px 0 rgba(255, 255, 255, 0.5), 0 8px 20px -8px rgba(0, 0, 0, 0.45)`,
+          }}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="rounded-md bg-black/22 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-tight text-white">
+              {code}
             </span>
-            {groupName || term ? (
-              <>
-                <span className="opacity-45">·</span>
-                <span className="truncate opacity-80">{groupName ?? term}</span>
-              </>
-            ) : null}
+            <span className="rounded-full bg-white/22 px-1.5 py-0.5 text-[9.5px] font-bold text-white tabular-nums">
+              {count} {tx(locale, "ไฟล์", "files")}
+            </span>
+          </div>
+          <div className="truncate text-[10.5px] font-semibold text-white/95 drop-shadow-xs">
+            {name}
           </div>
         </div>
       </div>
-    </motion.div>
+
+      {/* Caption under folder */}
+      <div className="mt-2.5 w-full text-center">
+        <div className="truncate text-xs font-semibold">{name}</div>
+        <div
+          className="mt-0.5 truncate text-[10.5px]"
+          style={{ color: selected ? "var(--accent)" : "var(--text-tertiary)" }}
+        >
+          {groupName
+            ? `${groupName} · ${count} ${tx(locale, "ไฟล์", "files")}`
+            : term
+              ? `${term} · ${count} ${tx(locale, "ไฟล์", "files")}`
+              : `${code} · ${count} ${tx(locale, "ไฟล์", "files")}`}
+        </div>
+      </div>
+    </div>
   );
 });

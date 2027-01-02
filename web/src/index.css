@@ -1055,185 +1055,106 @@ html.dark .bloom-panel {
   transform: scale(0.97);
 }
 
-/* Frosted Glass Pocket Folder & Inline Morph New Collection (Apple / Cosmos craft) */
-.frosted-folder {
+/* Interactive 3D Animated Course Folder */
+.study-folder {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  contain: layout style;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, transform 180ms ease-out;
+}
+
+.study-folder:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.study-folder.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow-card);
+}
+
+.study-folder:active {
+  transform: scale(0.98);
+}
+
+.folder-stage {
+  perspective: 720px;
   isolation: isolate;
-  filter: drop-shadow(0 8px 20px rgba(15, 23, 42, 0.08));
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), filter 200ms ease-out;
 }
 
-.frosted-folder:hover {
-  filter: drop-shadow(0 14px 28px rgba(15, 23, 42, 0.13));
+.folder-tab,
+.folder-back {
+  z-index: 1;
 }
 
-.frosted-folder:active {
-  transform: scale(0.985);
+.folder-sheets {
+  z-index: 2;
+  isolation: isolate;
 }
 
-html.dark .frosted-folder {
-  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.38));
+.folder-front {
+  z-index: 10;
+  transform-origin: bottom center;
+  transition: transform 260ms cubic-bezier(0.2, 0, 0, 1);
+  backface-visibility: hidden;
 }
 
-html.dark .frosted-folder:hover {
-  filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.5));
+.study-folder:hover .folder-front,
+.study-folder[data-open="true"] .folder-front {
+  transform: rotateX(-24deg) translateY(2px);
 }
 
-.frosted-folder-back-fill {
-  fill: rgba(232, 235, 241, 0.92);
-  stroke: rgba(15, 23, 42, 0.08);
-  transition: fill 180ms ease-out, stroke 180ms ease-out;
+.folder-sheet {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.24);
+  transform-origin: bottom center;
+  transition: transform 280ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.frosted-folder:hover .frosted-folder-back-fill {
-  fill: rgba(226, 230, 238, 0.96);
-  stroke: rgba(15, 23, 42, 0.13);
+html.dark .folder-sheet {
+  background: rgba(34, 41, 58, 0.98);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.52);
 }
 
-.frosted-folder.is-selected .frosted-folder-back-fill {
-  stroke: var(--accent);
+.folder-sheet-0 {
+  transform: translateY(8px) rotate(-2deg) scale(0.95);
+  z-index: 1;
 }
 
-html.dark .frosted-folder-back-fill {
-  fill: rgba(41, 48, 66, 0.88);
-  stroke: rgba(255, 255, 255, 0.11);
+.folder-sheet-1 {
+  transform: translateY(6px) rotate(1deg) scale(0.97);
+  z-index: 2;
 }
 
-html.dark .frosted-folder:hover .frosted-folder-back-fill {
-  fill: rgba(49, 57, 78, 0.94);
-  stroke: rgba(255, 255, 255, 0.18);
+.folder-sheet-2 {
+  transform: translateY(4px) rotate(0deg) scale(0.99);
+  z-index: 3;
 }
 
-.frosted-preview-sheet {
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  box-shadow: 0 8px 18px -6px rgba(15, 23, 42, 0.32);
+.study-folder:hover .folder-sheet-0,
+.study-folder[data-open="true"] .folder-sheet-0 {
+  transform: translate(-13px, -18px) rotate(-10deg) scale(0.98);
 }
 
-html.dark .frosted-preview-sheet {
-  border-color: rgba(255, 255, 255, 0.24);
-  box-shadow: 0 10px 22px -6px rgba(0, 0, 0, 0.55);
+.study-folder:hover .folder-sheet-1,
+.study-folder[data-open="true"] .folder-sheet-1 {
+  transform: translate(0px, -24px) rotate(0deg) scale(1);
 }
 
-.frosted-folder-pocket {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.66) 0%,
-    rgba(249, 250, 252, 0.9) 42%,
-    rgba(245, 247, 250, 0.97) 100%
-  );
-  backdrop-filter: blur(14px) saturate(165%);
-  -webkit-backdrop-filter: blur(14px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  border-top-color: rgba(255, 255, 255, 0.98);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 -4px 16px -6px rgba(15, 23, 42, 0.08);
-  color: var(--text-primary);
-}
-
-html.dark .frosted-folder-pocket {
-  background: linear-gradient(
-    180deg,
-    rgba(30, 36, 52, 0.58) 0%,
-    rgba(22, 27, 40, 0.84) 48%,
-    rgba(18, 22, 34, 0.95) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-top-color: rgba(255, 255, 255, 0.24);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 -6px 18px -6px rgba(0, 0, 0, 0.42);
-}
-
-/* Dashed "+ New collection" Ghost Folder */
-.new-collection-folder-path {
-  fill: transparent;
-  stroke: rgba(100, 116, 139, 0.34);
-  transition: fill 180ms ease-out, stroke 180ms ease-out;
-}
-
-.new-collection-folder:hover .new-collection-folder-path,
-.new-collection-folder:focus-visible .new-collection-folder-path {
-  fill: rgba(148, 163, 184, 0.1);
-  stroke: rgba(100, 116, 139, 0.58);
-}
-
-html.dark .new-collection-folder-path {
-  stroke: rgba(148, 163, 184, 0.28);
-}
-
-html.dark .new-collection-folder:hover .new-collection-folder-path,
-html.dark .new-collection-folder:focus-visible .new-collection-folder-path {
-  fill: rgba(148, 163, 184, 0.09);
-  stroke: rgba(226, 232, 240, 0.46);
-}
-
-.new-collection-input {
-  background: rgba(15, 23, 42, 0.065);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  color: var(--text-primary);
-  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
-}
-
-.new-collection-input:focus {
-  background: rgba(255, 255, 255, 0.85);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-
-html.dark .new-collection-input {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
-html.dark .new-collection-input:focus {
-  background: rgba(15, 23, 42, 0.65);
-  border-color: var(--accent);
-}
-
-.new-collection-create-btn {
-  background: #111827;
-  color: #ffffff;
-  box-shadow: 0 4px 12px -4px rgba(17, 24, 39, 0.45);
-}
-
-.new-collection-create-btn:hover:not(:disabled) {
-  background: #030712;
-  transform: translateY(-0.5px);
-}
-
-html.dark .new-collection-create-btn {
-  background: #f8fafc;
-  color: #0f172a;
-  box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.55);
-}
-
-html.dark .new-collection-create-btn:hover:not(:disabled) {
-  background: #ffffff;
-}
-
-.new-collection-cancel-btn {
-  background: rgba(15, 23, 42, 0.065);
-  color: var(--text-primary);
-}
-
-.new-collection-cancel-btn:hover:not(:disabled) {
-  background: rgba(15, 23, 42, 0.12);
-}
-
-html.dark .new-collection-cancel-btn {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--text-primary);
-}
-
-html.dark .new-collection-cancel-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.15);
+.study-folder:hover .folder-sheet-2,
+.study-folder[data-open="true"] .folder-sheet-2 {
+  transform: translate(13px, -17px) rotate(10deg) scale(0.98);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bloom-plus-icon,
   .bloom-panel,
   .bloom-item,
-  .frosted-folder {
+  .folder-front,
+  .folder-sheet {
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
   }
