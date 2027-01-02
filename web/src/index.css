@@ -946,6 +946,460 @@ html.dark .glass-dialog-panel {
   contain: layout style;
 }
 
+/* ============================================================================
+   BoardUI Pro Calendar Tokens & Components (Light + Dark)
+   ============================================================================ */
+:root {
+  --bui-cal-tray: #f3f4f6;
+  --bui-cal-surface: #ffffff;
+  --bui-cal-outside: #e7e9ed;
+  --bui-cal-subcard: #f4f5f7;
+  --bui-cal-pill-bg: #e5e7eb;
+  --bui-cal-pill-text: #52525b;
+  --bui-cal-border: #e4e4e7;
+  --bui-cal-border-strong: #d4d4d8;
+  --bui-cal-text: #111827;
+  --bui-cal-muted: #6b7280;
+  --bui-cal-hover: #f4f4f5;
+  --bui-cal-card-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.03);
+  --bui-cal-dropdown-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), 0 14px 32px -6px rgba(15, 23, 42, 0.14);
+  --bui-cal-popover-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 12px 28px -4px rgba(15, 23, 42, 0.14);
+}
+
+html.dark {
+  --bui-cal-tray: #13151b;
+  --bui-cal-surface: #22252d;
+  --bui-cal-outside: #181a21;
+  --bui-cal-subcard: #282b34;
+  --bui-cal-pill-bg: #353945;
+  --bui-cal-pill-text: #a1a1aa;
+  --bui-cal-border: rgba(255, 255, 255, 0.09);
+  --bui-cal-border-strong: rgba(255, 255, 255, 0.14);
+  --bui-cal-text: #f4f4f5;
+  --bui-cal-muted: #8e92a0;
+  --bui-cal-hover: rgba(255, 255, 255, 0.06);
+  --bui-cal-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --bui-cal-dropdown-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --bui-cal-popover-shadow: 0 22px 54px -10px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.bui-cal-tray {
+  background: var(--bui-cal-tray);
+  contain: layout style;
+}
+
+.bui-cal-weekday {
+  color: var(--bui-cal-muted);
+}
+
+.bui-cal-cell {
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 140ms ease-out, box-shadow 140ms ease-out;
+}
+
+.bui-cal-cell.is-current {
+  background: var(--bui-cal-surface);
+  box-shadow: var(--bui-cal-card-shadow);
+}
+
+.bui-cal-cell.is-outside {
+  background: var(--bui-cal-outside);
+}
+
+.bui-cal-cell:hover {
+  filter: brightness(0.985);
+}
+
+html.dark .bui-cal-cell.is-current:hover {
+  background: #282c36;
+  filter: none;
+}
+
+html.dark .bui-cal-cell.is-outside:hover {
+  background: #1d2029;
+  filter: none;
+}
+
+.bui-cal-cell.is-selected {
+  box-shadow: inset 0 0 0 1.5px #2563eb, var(--bui-cal-card-shadow);
+}
+
+.bui-cal-day-num {
+  color: var(--bui-cal-text);
+}
+
+.bui-cal-day-num.is-outside {
+  color: var(--bui-cal-muted);
+}
+
+.bui-cal-day-num.is-today {
+  background: #1668ff;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.bui-cal-cell-add {
+  color: var(--bui-cal-muted);
+}
+
+.bui-cal-cell-add:hover {
+  background: var(--bui-cal-hover);
+  color: var(--bui-cal-text);
+}
+
+@keyframes buiCalRingPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.bui-cal-highlight-ring {
+  box-shadow: inset 0 0 0 2px #2563eb;
+  animation: buiCalRingPulse 1.45s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.bui-cal-more-btn {
+  color: var(--bui-cal-muted);
+  transition: color 120ms ease-out;
+}
+
+.bui-cal-more-btn:hover {
+  color: var(--bui-cal-text);
+}
+
+/* Header Controls */
+.bui-cal-icon-btn {
+  background: var(--bui-cal-surface);
+  border: 1px solid var(--bui-cal-border);
+  color: var(--bui-cal-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.bui-cal-icon-btn:hover,
+.bui-cal-icon-btn.is-open {
+  background: var(--bui-cal-hover);
+  border-color: var(--bui-cal-border-strong);
+}
+
+.bui-cal-badge-dot {
+  background: #2563eb;
+  box-shadow: 0 0 0 2px var(--bui-cal-surface);
+}
+
+.bui-cal-filter-tag {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+}
+
+html.dark .bui-cal-filter-tag {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+
+.bui-cal-primary-btn {
+  background: #1668ff;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(22, 104, 255, 0.3);
+  transition: background-color 140ms ease-out, transform 120ms ease-out;
+}
+
+.bui-cal-primary-btn:hover {
+  background: #1258db;
+}
+
+.bui-cal-primary-btn:active {
+  transform: scale(0.98);
+}
+
+/* Expandable Month Switcher Pill */
+.bui-cal-switcher {
+  background: var(--bui-cal-surface);
+  border: 1px solid var(--bui-cal-border);
+  color: var(--bui-cal-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: box-shadow 160ms ease-out, border-color 160ms ease-out;
+}
+
+.bui-cal-switcher.is-open {
+  border-color: var(--bui-cal-border-strong);
+  box-shadow: var(--bui-cal-dropdown-shadow);
+}
+
+.bui-cal-switcher-arrow {
+  color: var(--bui-cal-text);
+  transition: background-color 120ms ease-out;
+}
+
+.bui-cal-switcher-arrow:hover {
+  background: var(--bui-cal-hover);
+}
+
+.bui-cal-weekday-mini {
+  color: var(--bui-cal-muted);
+}
+
+.bui-cal-mini-day {
+  color: var(--bui-cal-text);
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.bui-cal-mini-day:hover {
+  background: var(--bui-cal-hover);
+}
+
+.bui-cal-mini-day.is-outside {
+  color: var(--bui-cal-muted);
+  opacity: 0.55;
+}
+
+.bui-cal-mini-day.is-selected {
+  background: rgba(37, 99, 235, 0.14);
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+html.dark .bui-cal-mini-day.is-selected {
+  background: rgba(59, 130, 246, 0.24);
+  color: #93c5fd;
+}
+
+.bui-cal-mini-day.is-today {
+  background: #1668ff;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.bui-cal-mini-dot {
+  background: #2563eb;
+}
+
+/* Inbox Feed Dropdown */
+.bui-cal-dropdown {
+  background: var(--bui-cal-surface);
+  border: 1px solid var(--bui-cal-border);
+  color: var(--bui-cal-text);
+  box-shadow: var(--bui-cal-dropdown-shadow);
+  animation: calPopoverIn 140ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.bui-cal-dropdown-heading {
+  color: var(--bui-cal-muted);
+}
+
+.bui-cal-dropdown-row {
+  color: var(--bui-cal-text);
+  transition: background-color 120ms ease-out;
+}
+
+.bui-cal-dropdown-row:hover,
+.bui-cal-dropdown-row.is-active {
+  background: var(--bui-cal-hover);
+}
+
+.bui-cal-dropdown-divider {
+  background: var(--bui-cal-border);
+}
+
+.bui-cal-dropdown-footer {
+  background: var(--bui-cal-surface);
+  border: 1px solid var(--bui-cal-border);
+  color: var(--bui-cal-text);
+  transition: background-color 120ms ease-out;
+}
+
+.bui-cal-dropdown-footer:hover {
+  background: var(--bui-cal-hover);
+}
+
+/* Colored Feed & Avatar Icon Badges */
+.bui-feed-icon--blue {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.bui-feed-icon--lime {
+  background: #e2f5c8;
+  color: #3f6212;
+}
+.bui-feed-icon--pink {
+  background: #fce7f3;
+  color: #be185d;
+}
+.bui-feed-icon--purple {
+  background: #f3e8ff;
+  color: #7e22ce;
+}
+.bui-feed-icon--teal {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+.bui-feed-icon--red {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+html.dark .bui-feed-icon--blue {
+  background: rgba(59, 130, 246, 0.25);
+  color: #93c5fd;
+}
+html.dark .bui-feed-icon--lime {
+  background: rgba(132, 204, 22, 0.24);
+  color: #bef264;
+}
+html.dark .bui-feed-icon--pink {
+  background: rgba(236, 72, 153, 0.26);
+  color: #f9a8d4;
+}
+html.dark .bui-feed-icon--purple {
+  background: rgba(168, 85, 247, 0.26);
+  color: #d8b4fe;
+}
+html.dark .bui-feed-icon--teal {
+  background: rgba(20, 184, 166, 0.24);
+  color: #5eead4;
+}
+html.dark .bui-feed-icon--red {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+
+/* BoardUI 5-Tone Tinted Pill Event Chips */
+.bui-cal-chip {
+  transition: filter 140ms ease-out, transform 120ms ease-out, box-shadow 140ms ease-out;
+}
+
+.bui-cal-chip:hover {
+  filter: brightness(0.95);
+}
+
+html.dark .bui-cal-chip:hover {
+  filter: brightness(1.12);
+}
+
+.bui-cal-chip:active {
+  transform: scale(0.985);
+}
+
+.bui-cal-chip.is-done {
+  opacity: 0.56;
+}
+
+.bui-cal-chip.is-active {
+  box-shadow: 0 0 0 2px #2563eb;
+}
+
+.bui-cal-chip-time {
+  opacity: 0.72;
+}
+
+/* Light Mode Event Palettes (BoardUI exact pastel tints) */
+.bui-cal-chip--blue {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.bui-cal-chip--lime {
+  background: #e2f6c5;
+  color: #3f6212;
+}
+.bui-cal-chip--pink {
+  background: #fde2f0;
+  color: #9d174d;
+}
+.bui-cal-chip--purple {
+  background: #ede2fe;
+  color: #6b21a8;
+}
+.bui-cal-chip--emerald {
+  background: #d1fae5;
+  color: #065f46;
+}
+.bui-cal-chip--neutral {
+  background: #e5e7eb;
+  color: #4b5563;
+}
+
+/* Dark Mode Event Palettes (BoardUI deep saturated tints + crisp pastel ink) */
+html.dark .bui-cal-chip--blue {
+  background: #173461;
+  color: #93c5fd;
+}
+html.dark .bui-cal-chip--lime {
+  background: #243b14;
+  color: #bef264;
+}
+html.dark .bui-cal-chip--pink {
+  background: #5b1438;
+  color: #f9a8d4;
+}
+html.dark .bui-cal-chip--purple {
+  background: #3d1c66;
+  color: #d8b4fe;
+}
+html.dark .bui-cal-chip--emerald {
+  background: #114034;
+  color: #6ee7b7;
+}
+html.dark .bui-cal-chip--neutral {
+  background: #2f333f;
+  color: #a1a1aa;
+}
+
+/* Anchored Event Details Popover & Nested Sub-cards */
+.bui-cal-popover {
+  background: var(--bui-cal-surface);
+  border: 1px solid var(--bui-cal-border);
+  color: var(--bui-cal-text);
+  box-shadow: var(--bui-cal-popover-shadow);
+  animation: calPopoverIn 150ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.bui-cal-subcard {
+  background: var(--bui-cal-subcard);
+  color: var(--bui-cal-text);
+}
+
+.bui-cal-muted {
+  color: var(--bui-cal-muted);
+}
+
+.bui-cal-pill {
+  background: var(--bui-cal-pill-bg);
+  color: var(--bui-cal-pill-text);
+}
+
+.bui-cal-mini-action {
+  background: var(--bui-cal-surface);
+  border: 1px solid var(--bui-cal-border);
+  color: var(--bui-cal-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.bui-cal-mini-action:hover {
+  background: var(--bui-cal-hover);
+  border-color: var(--bui-cal-border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bui-cal-highlight-ring,
+  .bui-cal-dropdown,
+  .bui-cal-popover {
+    animation: none !important;
+  }
+}
+
 /* Attachment Card (clean rounded pill with file-type media tile) */
 .attachment-card {
   background: rgba(255, 255, 255, 0.72);
