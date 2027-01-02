@@ -1400,6 +1400,14 @@ html.dark .bui-cal-chip--neutral {
   }
 }
 
+/* Crisp inline KaTeX formula sizing inside StudyOS Markdown previews */
+.study-inline-math .katex {
+  font-size: 0.96em;
+}
+.katex-display {
+  margin: 0 !important;
+}
+
 /* Attachment Card (clean rounded pill with file-type media tile) */
 .attachment-card {
   background: rgba(255, 255, 255, 0.72);

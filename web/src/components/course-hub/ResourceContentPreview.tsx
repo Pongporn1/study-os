@@ -34,6 +34,7 @@ import {
   formatBytes,
   parseTags,
 } from "@/components/course-hub/resource-meta";
+import { MathFormula } from "./MathFormula";
 import { studyApi } from "@/lib/api";
 import { formatThaiDateShort, isSafeExternalUrl } from "@/lib/format";
 import { tx, useLocale } from "@/lib/i18n";
@@ -136,58 +137,10 @@ function buildPublicFallbackPreview(r: ResourceRow): ResourcePreviewResponse {
   };
 }
 
-/**
- * Lightly prettifies inline LaTeX math expressions so formulas in Calculus / Prob & Stat
- * checklists read naturally without needing a heavy MathJax/KaTeX bundle.
- */
-function prettifyMath(raw: string): string {
-  let out = raw.trim();
-  // Common fractions & binomials (handle simple single-level braces)
-  out = out.replace(/\\binom\{([^{}]+)\}\{([^{}]+)\}/g, "C($1, $2)");
-  out = out.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)");
-  out = out.replace(/\\text\{([^{}]+)\}/g, "$1");
-  out = out.replace(/\\left|\\right|\\;|\\,|\\!/g, "");
-  const replacements: Array<[RegExp, string]> = [
-    [/\\implies/g, "⇒"],
-    [/\\Rightarrow/g, "⇒"],
-    [/\\to\b/g, "→"],
-    [/\\le\b/g, "≤"],
-    [/\\ge\b/g, "≥"],
-    [/\\neq\b/g, "≠"],
-    [/\\pm\b/g, "±"],
-    [/\\times\b/g, "×"],
-    [/\\cdot\b/g, "·"],
-    [/\\infty\b/g, "∞"],
-    [/\\int\b/g, "∫"],
-    [/\\sum\b/g, "∑"],
-    [/\\partial\b/g, "∂"],
-    [/\\nabla\b/g, "∇"],
-    [/\\alpha\b/g, "α"],
-    [/\\beta\b/g, "β"],
-    [/\\lambda\b/g, "λ"],
-    [/\\mu\b/g, "μ"],
-    [/\\sigma\b/g, "σ"],
-    [/\\mid\b/g, "|"],
-    [/\\in\b/g, "∈"],
-    [/\\cup\b/g, "∪"],
-    [/\\cap\b/g, "∩"],
-    [/\\dots\b/g, "…"],
-    [/\\sin\b/g, "sin"],
-    [/\\cos\b/g, "cos"],
-    [/\\ln\b/g, "ln"],
-  ];
-  for (const [re, rep] of replacements) {
-    out = out.replace(re, rep);
-  }
-  out = out.replace(/\^\{([^{}]+)\}/g, "^($1)");
-  out = out.replace(/_\{([^{}]+)\}/g, "_$1");
-  return out;
-}
-
 function renderInlineMarkdown(text: string): ReactNode[] {
   // Tokenize links, inline code, inline math ($...$), bold (**...**), and italic (*...*)
   const tokenRe =
-    /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\$([^$]+)\$|\*\*([^*]+)\*\*|\*([^*]+)\*)/g;
+    /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\$([^$\n]+)\$|\*\*([^*]+)\*\*|\*([^*]+)\*)/g;
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -225,18 +178,7 @@ function renderInlineMarkdown(text: string): ReactNode[] {
         </code>,
       );
     } else if (match[5] !== undefined) {
-      nodes.push(
-        <span
-          key={`ma-${keyIdx++}`}
-          className="rounded px-1 py-0.5 font-serif text-[13px] tracking-wide"
-          style={{
-            background: "var(--accent-soft)",
-            color: "var(--text-primary)",
-          }}
-        >
-          {prettifyMath(match[5])}
-        </span>,
-      );
+      nodes.push(<MathFormula key={`ma-${keyIdx++}`} tex={match[5]} />);
     } else if (match[6] !== undefined) {
       nodes.push(
         <strong key={`b-${keyIdx++}`} className="font-semibold">
@@ -334,6 +276,39 @@ const MarkdownContentView = memo(function MarkdownContentView({
 
       if (!trimmed) {
         i += 1;
+        continue;
+      }
+
+      // Display LaTeX math block ($$ ... $$)
+      if (trimmed.startsWith("$$")) {
+        if (trimmed.endsWith("$$") && trimmed.length > 4) {
+          const tex = trimmed.slice(2, -2).trim();
+          elements.push(
+            <MathFormula key={`math-${blockKey++}`} tex={tex} displayMode />,
+          );
+          i += 1;
+          continue;
+        }
+        const mathLines: string[] = [];
+        const firstRemainder = trimmed.slice(2).trim();
+        if (firstRemainder) mathLines.push(firstRemainder);
+        i += 1;
+        while (i < lines.length && !(lines[i] ?? "").trim().endsWith("$$")) {
+          mathLines.push(lines[i] ?? "");
+          i += 1;
+        }
+        if (i < lines.length) {
+          const lastLine = (lines[i] ?? "").trim().slice(0, -2).trim();
+          if (lastLine) mathLines.push(lastLine);
+          i += 1;
+        }
+        elements.push(
+          <MathFormula
+            key={`math-${blockKey++}`}
+            tex={mathLines.join("\n")}
+            displayMode
+          />,
+        );
         continue;
       }
 

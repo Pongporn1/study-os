@@ -1,3 +1,4 @@
+import NumberFlow from "@number-flow/react";
 import {
   RiArrowLeftLine,
   RiCalendarEventLine,
@@ -949,7 +950,7 @@ export function PublicCourseSharePage({
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2">
                     <span className="text-xl font-bold tabular-nums">
-                      {openTasksCount}
+                      <NumberFlow value={openTasksCount} />
                     </span>
                     <span
                       className="text-xs"

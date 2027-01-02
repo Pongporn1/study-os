@@ -1,9 +1,11 @@
+import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
   Calendar03Icon,
   Clock01Icon,
 } from "@hugeicons/core-free-icons";
+import NumberFlow from "@number-flow/react";
 import { memo, useState } from "react";
 
 import { StudyMonthCalendar } from "@/components/StudyMonthCalendar";
@@ -67,6 +69,10 @@ export const OverviewTab = memo(function OverviewTab({
   const [overrideStatus, setOverrideStatus] = useState<SessionStatus>("no_class");
   const [overrideNote, setOverrideNote] = useState("");
   const [savingOverride, setSavingOverride] = useState(false);
+  const [examsListRef] = useAutoAnimate<HTMLDivElement>({
+    duration: 200,
+    easing: "ease-out",
+  });
 
   if (!data) {
     return (
@@ -222,16 +228,19 @@ export const OverviewTab = memo(function OverviewTab({
             </span>
           </div>
           <div
-            className="mt-1 text-lg font-bold tracking-tight tabular-nums xl:text-[19px]"
+            className="mt-1 flex items-baseline gap-1 text-lg font-bold tracking-tight tabular-nums xl:text-[19px]"
             style={{
               color: stats.urgent > 0 ? "var(--warning)" : "var(--success)",
             }}
           >
-            {tx(
-              locale,
-              `${stats.urgent} รายการ`,
-              `${stats.urgent} ${stats.urgent === 1 ? "item" : "items"}`,
-            )}
+            <NumberFlow value={stats.urgent} />
+            <span>
+              {tx(
+                locale,
+                "รายการ",
+                stats.urgent === 1 ? "item" : "items",
+              )}
+            </span>
           </div>
           <div
             className="mt-0.5 text-[11.5px]"
@@ -262,15 +271,14 @@ export const OverviewTab = memo(function OverviewTab({
               className="rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums"
               style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
             >
-              {stats.completion_pct}%
+              <NumberFlow value={stats.completion_pct} suffix="%" />
             </span>
           </div>
-          <div className="mt-1 text-lg font-bold tracking-tight tabular-nums xl:text-[19px]">
-            {tx(
-              locale,
-              `${stats.done} / ${stats.total} เสร็จแล้ว`,
-              `${stats.done} / ${stats.total} done`,
-            )}
+          <div className="mt-1 flex items-baseline gap-1 text-lg font-bold tracking-tight tabular-nums xl:text-[19px]">
+            <NumberFlow value={stats.done} />
+            <span className="opacity-55">/</span>
+            <NumberFlow value={stats.total} />
+            <span className="ml-0.5">{tx(locale, "เสร็จแล้ว", "done")}</span>
           </div>
           <div
             className="mt-2 h-1.5 w-full overflow-hidden rounded-full"
@@ -369,6 +377,7 @@ export const OverviewTab = memo(function OverviewTab({
             </div>
           ) : (
             <div
+              ref={examsListRef}
               className={
                 calendarExpanded
                   ? "grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3"

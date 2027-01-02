@@ -71,6 +71,9 @@ export default defineConfig({
           if (id.includes("mammoth")) {
             return "vendor-mammoth";
           }
+          if (id.includes("katex")) {
+            return "vendor-katex";
+          }
           return undefined;
         },
       },
