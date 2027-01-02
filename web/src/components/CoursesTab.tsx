@@ -18,6 +18,7 @@ import {
   RiSparkling2Line,
   RiUserSmileLine,
 } from "@remixicon/react";
+import { AnimatePresence, LayoutGroup } from "motion/react";
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 
 import { AttachmentCard } from "@/components/AttachmentCard";
@@ -37,6 +38,7 @@ import {
   RESOURCE_KINDS,
 } from "@/components/course-hub/resource-meta";
 import { CourseFolderCard } from "@/components/CourseFolderCard";
+import { NewCollectionFolderCard } from "@/components/NewCollectionFolderCard";
 import { studyApi } from "@/lib/api";
 import { courseAccentColor, isSafeExternalUrl } from "@/lib/format";
 import { tx, useLocale } from "@/lib/i18n";
@@ -579,6 +581,37 @@ export const CoursesTab = memo(function CoursesTab({
       await onRefresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : "ลบเอกสารไม่สำเร็จ", "error");
+    }
+  };
+
+  const handleQuickCreateFolder = async (payload: {
+    code: string;
+    name: string;
+    term: string;
+    spaceKind: SpaceKind;
+  }) => {
+    try {
+      await studyApi.upsertCourse({
+        code: payload.code,
+        term: payload.term,
+        space_kind: payload.spaceKind,
+        name: payload.name,
+      });
+      onToast(
+        tx(
+          locale,
+          `สร้างโฟลเดอร์ "${payload.name}" เรียบร้อย`,
+          `Created "${payload.name}"`,
+        ),
+        "success",
+      );
+      await onRefresh();
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : "สร้างโฟลเดอร์ไม่สำเร็จ",
+        "error",
+      );
+      throw err;
     }
   };
 
@@ -1230,8 +1263,11 @@ export const CoursesTab = memo(function CoursesTab({
               </div>
             </div>
 
-            {/* Folder Vault Body: 3D Folders View OR High-Density Compact List View */}
-            {filteredVaultCourses.length === 0 ? (
+            {/* Folder Vault Body: Frosted Glass Pocket Folders OR High-Density Compact List View */}
+            {filteredVaultCourses.length === 0 &&
+            (lifecycleTab === "archived" ||
+              shelfView === "list" ||
+              deferredVaultQuery.trim().length > 0) ? (
               <div
                 className="mac-card flex flex-col items-center justify-center gap-2.5 py-12 text-center"
                 style={{ color: "var(--text-tertiary)" }}
@@ -1266,29 +1302,56 @@ export const CoursesTab = memo(function CoursesTab({
                 )}
               </div>
             ) : shelfView === "folders" ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {filteredVaultCourses.map((c) => {
-                  const courseRes = resourcesByCourse.get(c.code) ?? [];
-                  return (
-                    <CourseFolderCard
-                      key={c.code}
-                      code={c.code}
-                      name={c.name}
-                      term={c.term}
-                      spaceKind={c.space_kind}
-                      groupName={c.group_name}
-                      pinned={c.pinned === 1}
-                      archived={c.archived === 1}
-                      color={courseAccentColor(c.code)}
-                      resources={courseRes}
-                      selected={false}
-                      onSelect={() => openFolder(c.code)}
-                      onTogglePin={() => void handleTogglePin(c)}
-                      onToggleArchive={() => void handleToggleArchive(c)}
+              <LayoutGroup>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  <AnimatePresence mode="popLayout">
+                    {filteredVaultCourses.map((c) => {
+                      const courseRes = resourcesByCourse.get(c.code) ?? [];
+                      return (
+                        <CourseFolderCard
+                          key={c.code}
+                          code={c.code}
+                          name={c.name}
+                          term={c.term}
+                          spaceKind={c.space_kind}
+                          groupName={c.group_name}
+                          pinned={c.pinned === 1}
+                          archived={c.archived === 1}
+                          color={courseAccentColor(c.code)}
+                          resources={courseRes}
+                          selected={false}
+                          onSelect={() => openFolder(c.code)}
+                          onTogglePin={() => void handleTogglePin(c)}
+                          onToggleArchive={() => void handleToggleArchive(c)}
+                        />
+                      );
+                    })}
+                  </AnimatePresence>
+
+                  {lifecycleTab !== "archived" ? (
+                    <NewCollectionFolderCard
+                      existingCodes={allCourses.map((c) => c.code)}
+                      defaultTerm={
+                        termFilter !== "all"
+                          ? termFilter
+                          : availableTerms[0]?.[0] ?? "2/2569"
+                      }
+                      defaultSpaceKind={
+                        spaceFilter !== "all" ? spaceFilter : "course"
+                      }
+                      onQuickCreate={handleQuickCreateFolder}
+                      onOpenAdvancedModal={(prefill) => {
+                        setCSpaceKind(
+                          spaceFilter !== "all" ? spaceFilter : "course",
+                        );
+                        setCCode(prefill.code);
+                        setCName(prefill.name);
+                        setCourseModal(true);
+                      }}
                     />
-                  );
-                })}
-              </div>
+                  ) : null}
+                </div>
+              </LayoutGroup>
             ) : (
               /* High-Density Scalable Compact List (built for 20–100+ courses & work folders) */
               <div
