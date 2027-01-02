@@ -58,14 +58,21 @@ export const upsertWorkspaceMemberSchema = z
 
 export const agentAvatarConfigSchema = z
   .object({
-    // Cute Paper Avatar fields (v2)
+    // BoardUI Folded-Paper Avatar fields (v3) + legacy v2 compatibility
     shape: z
       .enum([
+        "star",
+        "heart",
         "cloud",
+        "diamond",
+        "shield",
+        "slender",
+        "pocket",
+        "petal",
+        "flower",
+        // Legacy v2 shapes kept accepted for existing records
         "clover",
         "squircle",
-        "flower",
-        "star",
         "blob",
         "cat",
         "ticket",
@@ -73,9 +80,29 @@ export const agentAvatarConfigSchema = z
       ])
       .default("star"),
     expression: z
-      .enum(["smile", "happy", "wink", "curious", "sparkle", "calm"])
-      .default("happy"),
-    color: z.string().trim().min(1).max(32).default("#7DA6FF"),
+      .enum([
+        "neutral",
+        "happy",
+        "angry",
+        "thinking",
+        "shook",
+        "curious",
+        "wink",
+        "sleepy",
+        "sad",
+        "worried",
+        "skeptical",
+        "focused",
+        "excited",
+        "calm",
+        "shy",
+        "confused",
+        // Legacy v2 expressions kept accepted for existing records
+        "smile",
+        "sparkle",
+      ])
+      .default("neutral"),
+    color: z.string().trim().min(1).max(32).default("#437EF7"),
     language: z.string().trim().min(1).max(24).default("auto"),
     notifyEnabled: z.boolean().default(true),
     voiceName: z.string().trim().min(1).max(160).default("system"),
