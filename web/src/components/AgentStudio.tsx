@@ -25,11 +25,11 @@ import {
   syncBotRosterFromAgents,
 } from "@/components/AgentBotAvatar";
 import {
+  derivePaperPalette,
   PAPER_COLORS,
   PAPER_EXPRESSIONS,
   PAPER_SHAPES,
   PaperAvatar,
-  PaperShapeIcon,
   type PaperAvatarState,
   type PaperExpression,
   type PaperShape,
@@ -142,7 +142,7 @@ function newBlankDraft(defaultScope: WorkspaceMode = "personal"): DraftAgent {
   const randomShape =
     PAPER_SHAPES[Math.floor(Math.random() * PAPER_SHAPES.length)]?.id ?? "cloud";
   const randomColor =
-    PAPER_COLORS[Math.floor(Math.random() * PAPER_COLORS.length)]?.hex ?? "#7DA6FF";
+    PAPER_COLORS[Math.floor(Math.random() * PAPER_COLORS.length)]?.hex ?? "#437EF7";
   return {
     name: "น้องผู้ช่วย StudyOS",
     short_name: "Helper",
@@ -717,163 +717,189 @@ export function AgentStudioPanel({
             </div>
           </div>
 
-          {/* Centered Big Interactive Paper Mascot */}
-          <div className="my-4 flex flex-col items-center justify-center">
-            <div title="คลิกเพื่อให้น้องกระโดดดึ๋ง!">
-              <PaperAvatar
-                shape={draft.shape}
-                expression={draft.expression}
-                color={draft.color}
-                size={104}
-                state={speaking ? "working" : previewState}
-                interactive={true}
-                seed={0.22}
-                label={draft.name}
-              />
-            </div>
-            <span
-              className="mt-1.5 text-[10.5px]"
-              style={{ color: "var(--text-tertiary)" }}
-            >
-              คลิกที่น้องเพื่อทดสอบแอนิเมชัน
-            </span>
-          </div>
+          {/* BoardUI Circular 16-Emotion Wheel + Big 162px Interactive Folded-Paper Avatar */}
+          {(() => {
+            const palette = derivePaperPalette(draft.color);
+            const activeShapeIdx = Math.max(
+              0,
+              PAPER_SHAPES.findIndex((s) => s.id === draft.shape),
+            );
+            const shapeCount = PAPER_SHAPES.length;
+            const arcOffsets = [-2, -1, 0, 1, 2];
 
-          {/* Inline 9-Shape Selector */}
-          <div className="space-y-3 border-t pt-3" style={{ borderColor: "var(--border-outer)" }}>
-            <div>
-              <div
-                className="mb-1.5 text-[11px] font-semibold"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                ทรงกระดาษ (9 แบบ)
-              </div>
-              <div className="grid grid-cols-9 gap-1">
-                {PAPER_SHAPES.map((s) => {
-                  const active = draft.shape === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => setDraft((p) => ({ ...p, shape: s.id }))}
-                      title={`${s.label} (${s.en})`}
-                      aria-label={s.label}
-                      className="flex h-9 items-center justify-center rounded-xl transition-[background-color,border-color,transform]"
-                      style={{
-                        background: active
-                          ? `${draft.color}28`
-                          : "var(--bg-inset)",
-                        color: active ? draft.color : "var(--text-secondary)",
-                        border: active
-                          ? `1.5px solid ${draft.color}`
-                          : "1px solid var(--border-outer)",
-                        transform: active ? "scale(1.06)" : undefined,
-                      }}
-                    >
-                      <PaperShapeIcon shape={s.id} className="h-5 w-5" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Inline 6-Face Expression Selector */}
-            <div>
-              <div
-                className="mb-1.5 text-[11px] font-semibold"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                สีหน้า (6 อารมณ์)
-              </div>
-              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
-                {PAPER_EXPRESSIONS.map((exp) => {
-                  const active = draft.expression === exp.id;
-                  return (
-                    <button
-                      key={exp.id}
-                      type="button"
-                      onClick={() =>
-                        setDraft((p) => ({ ...p, expression: exp.id }))
-                      }
-                      className="flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10.5px] font-medium transition-[background-color,border-color,color]"
-                      style={{
-                        background: active
-                          ? "var(--accent-soft)"
-                          : "var(--bg-inset)",
-                        color: active ? "var(--accent)" : "var(--text-secondary)",
-                        border: active
-                          ? "1.5px solid var(--accent)"
-                          : "1px solid var(--border-outer)",
-                      }}
-                    >
-                      <PaperAvatar
-                        shape={draft.shape}
-                        expression={exp.id}
-                        color={draft.color}
-                        size={26}
-                        paused={true}
-                      />
-                      <span>{exp.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Inline Paper Color Swatches + Custom Color Picker */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className="text-[11px] font-semibold"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                สีกระดาษ
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {PAPER_COLORS.map((swatch) => {
-                  const active =
-                    draft.color.toLowerCase() === swatch.hex.toLowerCase();
-                  return (
-                    <button
-                      key={swatch.hex}
-                      type="button"
-                      onClick={() =>
-                        setDraft((p) => ({ ...p, color: swatch.hex }))
-                      }
-                      title={swatch.name}
-                      aria-label={swatch.name}
-                      className="h-6 w-6 rounded-full transition-transform"
-                      style={{
-                        background: swatch.hex,
-                        border: active
-                          ? "2.5px solid var(--text-primary)"
-                          : "2px solid rgba(255,255,255,0.75)",
-                        transform: active ? "scale(1.18)" : undefined,
-                      }}
-                    />
-                  );
-                })}
-                <label
-                  className="flex h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-[10px] font-semibold"
-                  style={{
-                    background: "var(--bg-inset)",
-                    border: "1px solid var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
-                  title="เลือกสีเอง"
+            return (
+              <div className="mt-3 flex flex-col items-center">
+                <div
+                  role="group"
+                  aria-label="Agent emotion"
+                  className="relative flex h-[268px] w-[268px] items-center justify-center"
                 >
-                  <input
-                    type="color"
-                    value={draft.color}
-                    onChange={(e) =>
-                      setDraft((p) => ({ ...p, color: e.target.value }))
-                    }
-                    className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
-                  />
-                  <span>สีอื่น</span>
-                </label>
+                  {/* 16 circular emotion buttons orbiting the hero avatar */}
+                  {PAPER_EXPRESSIONS.map((exp, idx) => {
+                    const angleDeg = (idx / PAPER_EXPRESSIONS.length) * 360;
+                    const active = draft.expression === exp.id;
+                    return (
+                      <button
+                        key={exp.id}
+                        type="button"
+                        onClick={() =>
+                          setDraft((p) => ({ ...p, expression: exp.id }))
+                        }
+                        title={`${exp.en} (${exp.label})`}
+                        aria-label={exp.en}
+                        aria-pressed={active}
+                        className="absolute top-1/2 left-1/2 flex h-[34px] w-[34px] -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 transition-[transform,box-shadow,border-color] duration-150 hover:scale-110"
+                        style={{
+                          backgroundColor: palette.wheelBg,
+                          borderColor: active
+                            ? "var(--text-primary)"
+                            : "rgba(255,255,255,0.65)",
+                          boxShadow: active
+                            ? "0 4px 12px rgba(0,0,0,0.22)"
+                            : "0 1px 4px rgba(0,0,0,0.08)",
+                          transform: `rotate(${angleDeg}deg) translateY(-116px) rotate(${-angleDeg}deg)${active ? " scale(1.16)" : ""}`,
+                        }}
+                      >
+                        <PaperAvatar
+                          expression={exp.id}
+                          color={draft.color}
+                          size={28}
+                          faceOnly
+                          paused
+                          label={exp.en}
+                        />
+                      </button>
+                    );
+                  })}
+
+                  {/* Centered 162×162 Live Canvas Avatar */}
+                  <div title="ขยับเมาส์หรือคลิกที่น้องเพื่อทดสอบแอนิเมชัน">
+                    <PaperAvatar
+                      shape={draft.shape}
+                      expression={draft.expression}
+                      color={draft.color}
+                      size={162}
+                      state={speaking ? "working" : previewState}
+                      interactive={true}
+                      seed={0.22}
+                      label={draft.name}
+                    />
+                  </div>
+                </div>
+
+                {/* Curved 9-Shape Silhouette Arc Carousel (matches BoardUI Agent Creator) */}
+                <div
+                  role="listbox"
+                  aria-label="Avatar shape"
+                  className="relative mt-1 flex h-[76px] w-full max-w-[330px] items-center justify-center overflow-hidden"
+                >
+                  {arcOffsets.map((offset) => {
+                    const idx =
+                      (activeShapeIdx + offset + shapeCount) % shapeCount;
+                    const s = PAPER_SHAPES[idx]!;
+                    const active = offset === 0;
+                    const tx = offset * 62;
+                    const ty = Math.abs(offset) === 2 ? -10 : Math.abs(offset) === 1 ? -2 : 4;
+                    const scale = active ? 1.04 : Math.abs(offset) === 1 ? 0.92 : 0.84;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => setDraft((p) => ({ ...p, shape: s.id }))}
+                        title={`${s.en} (${s.label})`}
+                        aria-label={`${s.en} shape`}
+                        className="absolute flex h-14 w-14 cursor-pointer items-center justify-center rounded-2xl transition-[transform,background-color,box-shadow,opacity] duration-200 hover:opacity-100"
+                        style={{
+                          transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+                          opacity: active ? 1 : Math.abs(offset) === 1 ? 0.88 : 0.68,
+                          background: active
+                            ? "var(--bg-inset)"
+                            : "transparent",
+                          border: active
+                            ? "1.5px solid var(--border-strong)"
+                            : "1.5px solid transparent",
+                          boxShadow: active
+                            ? "0 4px 12px rgba(0,0,0,0.08)"
+                            : "none",
+                        }}
+                      >
+                        <PaperAvatar
+                          shape={s.id}
+                          color={draft.color}
+                          size={48}
+                          silhouetteOnly
+                          paused
+                          label={`${s.en} silhouette`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* All 9 Shapes Quick Dots + 10 BoardUI Glossy Color Swatches */}
+                <div
+                  role="group"
+                  aria-label="Avatar color"
+                  className="mt-3 flex flex-wrap items-center justify-center gap-2 border-t pt-3"
+                  style={{ borderColor: "var(--border-outer)" }}
+                >
+                  {PAPER_COLORS.map((swatch) => {
+                    const active =
+                      draft.color.toLowerCase() === swatch.hex.toLowerCase();
+                    return (
+                      <button
+                        key={swatch.hex}
+                        type="button"
+                        onClick={() =>
+                          setDraft((p) => ({ ...p, color: swatch.hex }))
+                        }
+                        title={swatch.name}
+                        aria-label={swatch.name}
+                        className="relative h-[26px] w-[26px] cursor-pointer overflow-hidden rounded-full transition-transform duration-150 ease-out hover:scale-110"
+                        style={{
+                          background: `radial-gradient(closest-side circle at 50% 50%, ${swatch.hex} 0%, ${swatch.edge} 100%)`,
+                          boxShadow: active
+                            ? "0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-primary)"
+                            : "inset 0 1px 2px rgba(255,255,255,0.45), 0 1px 3px rgba(0,0,0,0.18)",
+                          transform: active ? "scale(1.12)" : undefined,
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-1 top-0.5 h-2.5 rounded-full bg-gradient-to-b from-[#ffffff88] to-[#ffffff00] blur-[0.5px]"
+                        />
+                      </button>
+                    );
+                  })}
+                  <label
+                    className="relative flex h-[26px] w-[26px] cursor-pointer items-center justify-center overflow-hidden rounded-full transition-transform duration-150 ease-out hover:scale-110"
+                    style={{
+                      background:
+                        "conic-gradient(from 0deg, #ff5f6d, #ffc371, #f9f871, #38ef7d, #00c9ff, #8e54e9, #ff5f6d)",
+                      boxShadow: "0 1px 3px rgba(0,0,0,0.22)",
+                    }}
+                    title="เลือกสีเอง (Custom color)"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-1 top-0.5 h-2.5 rounded-full bg-gradient-to-b from-[#ffffff99] to-[#ffffff00] blur-[0.5px]"
+                    />
+                    <input
+                      type="color"
+                      value={draft.color}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, color: e.target.value }))
+                      }
+                      aria-label="Custom avatar color"
+                      className="h-full w-full cursor-pointer opacity-0"
+                    />
+                  </label>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
         </div>
 
         {/* 2. Profile Fields (Name / Label / Description) */}

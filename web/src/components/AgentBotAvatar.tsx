@@ -28,7 +28,7 @@ export interface AgentBotProfile {
 const VALID_SHAPES = new Set<string>(PAPER_SHAPES.map((s) => s.id));
 const VALID_EXPRESSIONS = new Set<string>(PAPER_EXPRESSIONS.map((e) => e.id));
 
-/** Maps both new PaperShape names and legacy bot-avatars `type` values cleanly. */
+/** Maps both new BoardUI PaperShape names and legacy bot-avatars/paper values cleanly. */
 export function resolvePaperShape(
   raw: unknown,
   fallback: PaperShape = "star",
@@ -36,39 +36,49 @@ export function resolvePaperShape(
   if (typeof raw !== "string") return fallback;
   if (VALID_SHAPES.has(raw)) return raw as PaperShape;
   const legacyMap: Record<string, PaperShape> = {
-    droid: "squircle",
-    mech: "squircle",
-    square: "squircle",
-    pill: "blob",
-    pebble: "blob",
-    puddle: "blob",
+    squircle: "pocket",
+    droid: "pocket",
+    mech: "shield",
+    square: "pocket",
+    pill: "slender",
+    pebble: "slender",
+    puddle: "slender",
+    blob: "slender",
     ghost: "cloud",
-    circle: "ticket",
-    hexagon: "ticket",
-    triangle: "drop",
-    alien: "cat",
+    circle: "petal",
+    hexagon: "diamond",
+    triangle: "diamond",
+    drop: "petal",
+    ticket: "flower",
+    clover: "flower",
+    cat: "shield",
+    alien: "heart",
   };
   return legacyMap[raw] ?? fallback;
 }
 
-/** Maps both new PaperExpression names and legacy `face` values cleanly. */
+/** Maps both new 16 BoardUI PaperExpression names and legacy `face` values cleanly. */
 export function resolvePaperExpression(
   raw: unknown,
-  fallback: PaperExpression = "happy",
+  fallback: PaperExpression = "neutral",
 ): PaperExpression {
   if (typeof raw !== "string") return fallback;
   if (VALID_EXPRESSIONS.has(raw)) return raw as PaperExpression;
-  if (raw === "mouth") return "happy";
-  if (raw === "eyes") return "smile";
-  return fallback;
+  const legacyMap: Record<string, PaperExpression> = {
+    smile: "neutral",
+    sparkle: "excited",
+    mouth: "happy",
+    eyes: "neutral",
+  };
+  return legacyMap[raw] ?? fallback;
 }
 
 export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   mcp: {
     source: "mcp",
     shape: "star",
-    expression: "happy",
-    color: "#7DA6FF",
+    expression: "thinking",
+    color: "#f47327",
     language: "auto",
     notifyEnabled: true,
     voiceName: "system",
@@ -82,7 +92,7 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
     source: "drive",
     shape: "cloud",
     expression: "curious",
-    color: "#5EEAD4",
+    color: "#27b5a2",
     language: "auto",
     notifyEnabled: true,
     voiceName: "system",
@@ -94,9 +104,9 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   },
   cron: {
     source: "cron",
-    shape: "cat",
-    expression: "smile",
-    color: "#FFD166",
+    shape: "shield",
+    expression: "neutral",
+    color: "#1bb4ce",
     language: "th",
     notifyEnabled: true,
     voiceName: "system",
@@ -108,9 +118,9 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   },
   proposal: {
     source: "proposal",
-    shape: "clover",
-    expression: "wink",
-    color: "#FF8FA3",
+    shape: "flower",
+    expression: "happy",
+    color: "#8554F6",
     language: "th",
     notifyEnabled: true,
     voiceName: "system",
@@ -122,7 +132,7 @@ export const DEFAULT_BOT_ROSTER: Record<AgentAlertSource, AgentBotProfile> = {
   },
 };
 
-const STORAGE_KEY = "study-os-paper-roster-v2";
+const STORAGE_KEY = "study-os-boardui-roster-v3";
 
 type BotRosterMap = Record<AgentAlertSource, AgentBotProfile>;
 
