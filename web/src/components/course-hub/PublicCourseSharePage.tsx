@@ -121,6 +121,10 @@ function buildSharedCalendarDays(
   return days;
 }
 
+type ShareLoadError =
+  | { kind: "not_found" }
+  | { kind: "generic"; detail?: string };
+
 export function PublicCourseSharePage({
   token,
   isDark,
@@ -130,7 +134,7 @@ export function PublicCourseSharePage({
   const locale = useLocale();
   const [data, setData] = useState<PublicSharedCourseResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ShareLoadError | null>(null);
   const [activeTab, setActiveTab] = useState<SharedWorkspaceTab>("files");
   const [folderOpened, setFolderOpened] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -155,7 +159,7 @@ export function PublicCourseSharePage({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    setErrorMsg(null);
+    setLoadError(null);
     studyApi
       .getPublicCourse(token)
       .then((res) => {
@@ -183,23 +187,12 @@ export function PublicCourseSharePage({
       .catch((err) => {
         if (!active) return;
         if (err instanceof ApiError && err.status === 404) {
-          setErrorMsg(
-            tx(
-              locale,
-              "ลิงก์แชร์รายวิชานี้ถูกปิดใช้งานหรือไม่มีอยู่แล้ว",
-              "This shared course link is disabled or no longer exists.",
-            ),
-          );
+          setLoadError({ kind: "not_found" });
         } else {
-          setErrorMsg(
-            err instanceof Error
-              ? err.message
-              : tx(
-                  locale,
-                  "ไม่สามารถโหลดข้อมูลรายวิชาที่แชร์ได้",
-                  "Could not load shared course workspace.",
-                ),
-          );
+          setLoadError({
+            kind: "generic",
+            detail: err instanceof Error ? err.message : undefined,
+          });
         }
       })
       .finally(() => {
@@ -208,7 +201,22 @@ export function PublicCourseSharePage({
     return () => {
       active = false;
     };
-  }, [token, locale]);
+  }, [token]);
+
+  const errorMsg = loadError
+    ? loadError.kind === "not_found"
+      ? tx(
+          locale,
+          "ลิงก์แชร์รายวิชานี้ถูกปิดใช้งานหรือไม่มีอยู่แล้ว",
+          "This shared course link is disabled or no longer exists.",
+        )
+      : loadError.detail ||
+        tx(
+          locale,
+          "ไม่สามารถโหลดข้อมูลรายวิชาที่แชร์ได้",
+          "Could not load shared course workspace.",
+        )
+    : null;
 
   // Scoped Cmd/Ctrl+K shortcut inside the shared workspace
   useEffect(() => {

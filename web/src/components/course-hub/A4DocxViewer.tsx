@@ -11,9 +11,29 @@ import { tx, useLocale } from "@/lib/i18n";
 
 const A4_WIDTH_PX = 794;
 const A4_RATIO = 297 / 210;
+const MAX_DOCX_CACHE_ENTRIES = 12;
 
-// In-memory cache for converted & sanitized DOCX HTML
+// Bounded LRU in-memory cache for converted & sanitized DOCX HTML
 const docxHtmlCache = new Map<string, string>();
+
+function getCachedDocxHtml(key: string): string | undefined {
+  const value = docxHtmlCache.get(key);
+  if (value === undefined) return undefined;
+  // Refresh LRU recency on hit
+  docxHtmlCache.delete(key);
+  docxHtmlCache.set(key, value);
+  return value;
+}
+
+function setCachedDocxHtml(key: string, html: string): void {
+  docxHtmlCache.delete(key);
+  docxHtmlCache.set(key, html);
+  while (docxHtmlCache.size > MAX_DOCX_CACHE_ENTRIES) {
+    const oldestKey = docxHtmlCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    docxHtmlCache.delete(oldestKey);
+  }
+}
 
 const ALLOWED_TAGS = new Set([
   "h1",
@@ -145,9 +165,11 @@ export const A4DocxViewer = memo(function A4DocxViewer({
     variant === "modal" ? 840 : 540,
   );
   const [html, setHtml] = useState<string | null>(
-    () => docxHtmlCache.get(mediaUrl) ?? null,
+    () => getCachedDocxHtml(mediaUrl) ?? null,
   );
-  const [loading, setLoading] = useState<boolean>(() => !docxHtmlCache.has(mediaUrl));
+  const [loading, setLoading] = useState<boolean>(
+    () => !docxHtmlCache.has(mediaUrl),
+  );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -164,7 +186,7 @@ export const A4DocxViewer = memo(function A4DocxViewer({
   }, []);
 
   useEffect(() => {
-    const cached = docxHtmlCache.get(mediaUrl);
+    const cached = getCachedDocxHtml(mediaUrl);
     if (cached !== undefined) {
       setHtml(cached);
       setLoading(false);
@@ -173,38 +195,50 @@ export const A4DocxViewer = memo(function A4DocxViewer({
     }
 
     let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
 
     const run = async () => {
       try {
-        const res = await fetch(mediaUrl, { credentials: "include" });
+        const res = await fetch(mediaUrl, {
+          credentials: "include",
+          signal: controller.signal,
+        });
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
         const arrayBuffer = await res.arrayBuffer();
+        if (!active || controller.signal.aborted) return;
         const mammothMod = await import("mammoth/mammoth.browser.min.js");
         const mammoth = mammothMod.default ?? (mammothMod as unknown as typeof mammothMod.default);
         const result = await mammoth.convertToHtml({ arrayBuffer });
         const safe = sanitizeDocxHtml(result.value);
-        docxHtmlCache.set(mediaUrl, safe);
+        setCachedDocxHtml(mediaUrl, safe);
         if (active) {
           setHtml(safe);
           setLoading(false);
         }
       } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : "Failed to render Word document",
-          );
-          setLoading(false);
+        if (
+          !active ||
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError") ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
         }
+        setError(
+          err instanceof Error ? err.message : "Failed to render Word document",
+        );
+        setLoading(false);
       }
     };
 
     void run();
     return () => {
       active = false;
+      controller.abort();
     };
   }, [mediaUrl]);
 

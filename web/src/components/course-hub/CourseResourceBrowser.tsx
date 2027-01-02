@@ -36,6 +36,10 @@ import {
   resolveCategory,
 } from "@/components/course-hub/resource-meta";
 import {
+  compareResourcesSmart,
+  compareSubfoldersSmart,
+} from "@/components/course-hub/resource-sort";
+import {
   isA4DocumentResource,
   ResourceContentPreview,
 } from "@/components/course-hub/ResourceContentPreview";
@@ -110,78 +114,6 @@ function renderFileIcon(r: ResourceRow): ReactNode {
     default:
       return <RiFileTextLine className={`${cls} text-slate-400`} />;
   }
-}
-
-function extractLeadingNum(s: string): number | null {
-  const m = /^\s*0*(\d+)(?:[\s._\-·)]|$)/.exec(s);
-  return m ? Number.parseInt(m[1]!, 10) : null;
-}
-
-function extractSequenceNum(title: string): number | null {
-  // 1. Explicit EP / Episode number anywhere in title (keeps EP 1..11 ordered even when Thai prefixes differ)
-  const epMatch =
-    /(?:^|[\s_\-·([/])(?:ep|episode)\s*[-_.]?\s*0*(\d+)(?:\b|(?=\D)|$)/i.exec(
-      title,
-    );
-  if (epMatch) return Number.parseInt(epMatch[1]!, 10);
-
-  // 2. Leading sequence number (e.g. "01 [Part 1] ...", "00_แผน...", "02 - ...")
-  const lead = extractLeadingNum(title);
-  if (lead !== null) return lead;
-
-  // 3. Explicit clip/video/handout/chapter number (e.g. "คลิป 01", "วิดีโอ 1", "ho00")
-  const namedMatch =
-    /(?:^|[\s_\-·([/])(?:คลิป|วิดีโอ|ตอน(?:ที่)?|ho)\s*[-_.]?\s*0*(\d+)(?:\b|(?=\D)|$)/i.exec(
-      title,
-    );
-  if (namedMatch) return Number.parseInt(namedMatch[1]!, 10);
-
-  return null;
-}
-
-function resourceSortBucket(r: ResourceRow): number {
-  const titleLower = r.title.toLowerCase();
-  if (
-    titleLower.endsWith(".md") ||
-    (r.mime_type ?? "").toLowerCase().includes("markdown")
-  ) {
-    return 0;
-  }
-  if (
-    r.kind === "drive_folder" ||
-    r.mime_type === "application/vnd.google-apps.folder"
-  ) {
-    return 2;
-  }
-  return 1;
-}
-
-function compareSubfoldersSmart(a: string, b: string): number {
-  const na = extractLeadingNum(a);
-  const nb = extractLeadingNum(b);
-  if (na !== null && nb !== null && na !== nb) return na - nb;
-  if (na !== null && nb === null) return -1;
-  if (na === null && nb !== null) return 1;
-  return a.localeCompare(b, "th", { numeric: true, sensitivity: "base" });
-}
-
-function compareResourcesSmart(a: ResourceRow, b: ResourceRow): number {
-  const ba = resourceSortBucket(a);
-  const bb = resourceSortBucket(b);
-  if (ba !== bb) return ba - bb;
-
-  const seqA = extractSequenceNum(a.title);
-  const seqB = extractSequenceNum(b.title);
-  if (seqA !== null && seqB !== null && seqA !== seqB) {
-    return seqA - seqB;
-  }
-  if (seqA !== null && seqB === null) return -1;
-  if (seqA === null && seqB !== null) return 1;
-
-  return a.title.localeCompare(b.title, "th", {
-    numeric: true,
-    sensitivity: "base",
-  });
 }
 
 function buildCategoryTreeGroups(

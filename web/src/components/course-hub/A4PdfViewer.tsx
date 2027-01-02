@@ -279,6 +279,8 @@ export const A4PdfViewer = memo(function A4PdfViewer({
   const locale = useLocale();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
+  const onTotalPagesChangeRef = useRef(onTotalPagesChange);
+  onTotalPagesChangeRef.current = onTotalPagesChange;
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState<number>(
     variant === "modal" ? 840 : 540,
@@ -349,7 +351,7 @@ export const A4PdfViewer = memo(function A4PdfViewer({
         if (!active) return;
         setPdfDoc(doc);
         setNumPages(doc.numPages);
-        onTotalPagesChange?.(doc.numPages);
+        onTotalPagesChangeRef.current?.(doc.numPages);
         setLoadingDoc(false);
       })
       .catch((err) => {
@@ -364,7 +366,7 @@ export const A4PdfViewer = memo(function A4PdfViewer({
       active = false;
       void loadingTask.destroy();
     };
-  }, [mediaUrl, onTotalPagesChange]);
+  }, [mediaUrl]);
 
   // Smooth jump to requested page in continuous scroll mode
   useEffect(() => {

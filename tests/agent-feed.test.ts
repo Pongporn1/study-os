@@ -41,7 +41,7 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
   async function loginCookie(): Promise<string> {
     const res = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
       body: JSON.stringify({ token: authToken }),
     });
     expect(res.status).toBe(200);
@@ -215,6 +215,7 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
       method: "PATCH",
       headers: {
         Cookie: cookie,
+        Origin: baseUrl,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ read: true, starred: true }),
@@ -234,6 +235,7 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
       method: "PATCH",
       headers: {
         Cookie: cookie,
+        Origin: baseUrl,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ read: false }),
@@ -252,6 +254,7 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
       method: "POST",
       headers: {
         Cookie: cookie,
+        Origin: baseUrl,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({}),
@@ -269,6 +272,7 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
       method: "PATCH",
       headers: {
         Cookie: cookie,
+        Origin: baseUrl,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ archived: true }),
@@ -287,6 +291,7 @@ describe("StudyOS Gemini Agent Feed API & Real Source Integration", () => {
       method: "PATCH",
       headers: {
         Cookie: cookie,
+        Origin: baseUrl,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ read: true }),

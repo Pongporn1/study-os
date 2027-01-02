@@ -75,7 +75,7 @@ describe("StudyOS Public Course Sharing (/api/courses/:code/share & /api/public/
   async function loginAndGetCookie(): Promise<string> {
     const res = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
       body: JSON.stringify({ token: authToken }),
     });
     expect(res.status).toBe(200);
@@ -105,6 +105,7 @@ describe("StudyOS Public Course Sharing (/api/courses/:code/share & /api/public/
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Origin: baseUrl,
         Cookie: cookie,
       },
       body: JSON.stringify({
@@ -185,7 +186,7 @@ describe("StudyOS Public Course Sharing (/api/courses/:code/share & /api/public/
     // 1. Enable with sessions & tasks hidden
     const firstRes = await fetch(`${baseUrl}/api/courses/261306/share`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie },
+      headers: { "Content-Type": "application/json", Origin: baseUrl, Cookie: cookie },
       body: JSON.stringify({
         enabled: true,
         show_resources: true,
@@ -211,7 +212,7 @@ describe("StudyOS Public Course Sharing (/api/courses/:code/share & /api/public/
     // 2. Disable sharing -> public route immediately 404s
     const disableRes = await fetch(`${baseUrl}/api/courses/261306/share`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie },
+      headers: { "Content-Type": "application/json", Origin: baseUrl, Cookie: cookie },
       body: JSON.stringify({ enabled: false }),
     });
     expect(disableRes.status).toBe(200);
@@ -224,7 +225,7 @@ describe("StudyOS Public Course Sharing (/api/courses/:code/share & /api/public/
     // 3. Re-enable with regenerated token -> old token 404s, new token 200s
     const regenRes = await fetch(`${baseUrl}/api/courses/261306/share`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie },
+      headers: { "Content-Type": "application/json", Origin: baseUrl, Cookie: cookie },
       body: JSON.stringify({ enabled: true, regenerate_token: true }),
     });
     expect(regenRes.status).toBe(200);

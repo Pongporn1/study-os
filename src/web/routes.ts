@@ -578,18 +578,43 @@ async function streamResourceMediaResponse(
                 : resRow.mime_type || "application/octet-stream";
 
   const upstreamType = upstream.headers.get("content-type");
-  const contentType =
+  const resolvedContentType =
     upstreamType && upstreamType !== "application/octet-stream"
       ? upstreamType
       : resRow.mime_type || fallbackType;
 
-  const wantsDownload = url.searchParams.get("download") === "1";
+  // Defend against Same-Origin XSS when Google Drive hosts scriptable documents (.html/.svg/.xml/.js)
+  const mimeEssence =
+    resolvedContentType.split(";")[0]?.trim().toLowerCase() ||
+    "application/octet-stream";
+  const isActiveContentType =
+    mimeEssence === "text/html" ||
+    mimeEssence === "application/xhtml+xml" ||
+    mimeEssence === "image/svg+xml" ||
+    mimeEssence === "application/xml" ||
+    mimeEssence === "text/xml" ||
+    mimeEssence === "text/javascript" ||
+    mimeEssence === "application/javascript" ||
+    mimeEssence === "application/x-javascript" ||
+    mimeEssence === "application/ecmascript" ||
+    /\.(?:html?|xhtml|svgz?|xml|m?js)$/i.test(lowerTitle);
+
+  const contentType = isActiveContentType
+    ? "application/octet-stream"
+    : resolvedContentType;
+
+  const wantsDownload =
+    url.searchParams.get("download") === "1" || isActiveContentType;
   const safeRawName =
     resRow.title.replace(/[\r\n"\\/:*?<>|]+/g, "_").trim() || "document";
   const asciiName = safeRawName.replace(/[^\x20-\x7e]/g, "_") || "document";
   const contentDisposition = wantsDownload
     ? `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeRawName)}`
     : "inline";
+
+  const mediaCsp = isActiveContentType
+    ? "default-src 'none'; script-src 'none'; sandbox; frame-ancestors 'self'"
+    : "default-src 'none'; script-src 'none'; media-src 'self'; img-src 'self'; object-src 'self'; frame-ancestors 'self'";
 
   const outHeaders = new Headers({
     "Content-Type": contentType,
@@ -598,7 +623,7 @@ async function streamResourceMediaResponse(
     "Cache-Control": "private, max-age=300",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "SAMEORIGIN",
-    "Content-Security-Policy": "frame-ancestors 'self'",
+    "Content-Security-Policy": mediaCsp,
     "Referrer-Policy": "same-origin",
   });
 

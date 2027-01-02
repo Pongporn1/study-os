@@ -373,7 +373,23 @@ export function isCsrfOriginAllowed(request: Request): boolean {
     }
   }
 
-  return true;
+  // If browser explicitly asserts same-origin without Origin/Referer (e.g. stripped by proxy)
+  if (normalizedFetchSite === "same-origin") {
+    return true;
+  }
+
+  // Allow non-browser Bearer API clients and requests carrying a non-simple custom header
+  // (cross-origin HTML forms / simple fetches cannot attach Authorization or X-Requested-With).
+  const auth = request.headers.get("authorization");
+  if (auth && /^bearer\s+\S+/i.test(auth.trim())) {
+    return true;
+  }
+  const xRequestedWith = request.headers.get("x-requested-with");
+  if (xRequestedWith && xRequestedWith.trim().length > 0) {
+    return true;
+  }
+
+  return false;
 }
 
 /**
@@ -393,6 +409,7 @@ export function sanitizeNextPath(rawNext: string | undefined): string {
 // Lightweight per-isolate login brute-force throttle for static token form
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 10;
+const LOGIN_MAX_TRACKED_IPS = 500;
 const loginFailuresByIp = new Map<string, { count: number; resetAt: number }>();
 
 function getClientIpKey(request: Request): string {
@@ -418,18 +435,33 @@ export function recordLoginFailure(request: Request, nowMs: number): void {
   const key = getClientIpKey(request);
   const existing = loginFailuresByIp.get(key);
   if (!existing || existing.resetAt <= nowMs) {
+    // Refresh insertion order on new/expired window
+    loginFailuresByIp.delete(key);
     loginFailuresByIp.set(key, { count: 1, resetAt: nowMs + LOGIN_WINDOW_MS });
   } else {
     existing.count += 1;
   }
-  // Keep map bounded
-  if (loginFailuresByIp.size > 500) {
+  // Keep map strictly bounded even under distributed brute-force (>500 IPs within window)
+  if (loginFailuresByIp.size > LOGIN_MAX_TRACKED_IPS) {
     for (const [k, v] of loginFailuresByIp) {
       if (v.resetAt <= nowMs) loginFailuresByIp.delete(k);
+    }
+    while (loginFailuresByIp.size > LOGIN_MAX_TRACKED_IPS) {
+      const oldestKey = loginFailuresByIp.keys().next().value;
+      if (oldestKey === undefined) break;
+      loginFailuresByIp.delete(oldestKey);
     }
   }
 }
 
 export function clearLoginFailures(request: Request): void {
   loginFailuresByIp.delete(getClientIpKey(request));
+}
+
+export function getLoginFailureTrackerSize(): number {
+  return loginFailuresByIp.size;
+}
+
+export function resetLoginFailureTracker(): void {
+  loginFailuresByIp.clear();
 }

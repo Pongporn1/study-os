@@ -76,7 +76,10 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
   async function loginAndGetCookie(): Promise<string> {
     const res = await fetch(`${baseUrl}/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Origin: baseUrl,
+      },
       body: new URLSearchParams({ token: authToken, next: "/" }).toString(),
       redirect: "manual",
     });
@@ -120,7 +123,10 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
   it("rejects wrong token on POST /login with 401, sets HttpOnly cookie on valid token, and blocks cross-origin CSRF", async () => {
     const badFormRes = await fetch(`${baseUrl}/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Origin: baseUrl,
+      },
       body: new URLSearchParams({ token: "wrong-token" }).toString(),
       redirect: "manual",
     });
@@ -129,7 +135,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
 
     const badJsonRes = await fetch(`${baseUrl}/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
       body: JSON.stringify({ token: "wrong-token" }),
     });
     expect(badJsonRes.status).toBe(401);
@@ -137,7 +143,10 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     // Open redirect attempt must fall back to "/"
     const safeRedirectRes = await fetch(`${baseUrl}/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Origin: baseUrl,
+      },
       body: new URLSearchParams({
         token: authToken,
         next: "//evil.example/phish",
@@ -206,6 +215,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       method: "POST",
       headers: {
         Cookie: cookie,
+        Origin: baseUrl,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -273,7 +283,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     // Toggle 1: todo -> done
     const res1 = await fetch(`${baseUrl}/api/tasks/261449-a1/toggle`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: "{}",
     });
     expect(res1.status).toBe(200);
@@ -355,7 +365,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       `${baseUrl}/api/proposals/${pApprove.proposal_id}/approve`,
       {
         method: "POST",
-        headers: { Cookie: cookie, "Content-Type": "application/json" },
+        headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
         body: JSON.stringify({ note: "Approved from mobile" }),
       },
     );
@@ -380,7 +390,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       `${baseUrl}/api/proposals/${pApprove.proposal_id}/approve`,
       {
         method: "POST",
-        headers: { Cookie: cookie, "Content-Type": "application/json" },
+        headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
         body: "{}",
       },
     );
@@ -391,7 +401,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       `${baseUrl}/api/proposals/${pReject.proposal_id}/reject`,
       {
         method: "POST",
-        headers: { Cookie: cookie, "Content-Type": "application/json" },
+        headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
         body: JSON.stringify({ note: "OCR hallucination" }),
       },
     );
@@ -411,7 +421,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
 
     const calRes = await fetch(`${baseUrl}/api/sync/calendar`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({ dry_run: true }),
     });
     expect(calRes.status).toBe(200);
@@ -425,7 +435,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
 
     const drvRes = await fetch(`${baseUrl}/api/sync/drive`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({ dry_run: true }),
     });
     expect(drvRes.status).toBe(200);
@@ -453,7 +463,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     // Create & override & delete session
     const sessCreate = await fetch(`${baseUrl}/api/sessions`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({
         course_code: "261449",
         date: "2027-01-14",
@@ -467,7 +477,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
 
     const sessOverride = await fetch(`${baseUrl}/api/sessions/override`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({
         course_code: "261449",
         date: "2027-01-14",
@@ -479,7 +489,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
 
     const sessDelete = await fetch(`${baseUrl}/api/sessions/delete`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({ id: "261449-2027-01-14" }),
     });
     expect(sessDelete.status).toBe(200);
@@ -487,7 +497,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     // Create & delete reminder task
     const remCreate = await fetch(`${baseUrl}/api/tasks`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({
         id: "rem-ui-1",
         title: "เตือนเตรียมสไลด์",
@@ -500,7 +510,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
 
     const remDel = await fetch(`${baseUrl}/api/tasks/rem-ui-1/delete`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: "{}",
     });
     expect(remDel.status).toBe(200);
@@ -508,7 +518,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     // Custom alert preview (no channels configured -> 200 with formatted text + warning)
     const alertRes = await fetch(`${baseUrl}/api/notify/send`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "ทดสอบเตือน",
         message: "ข้อความทดสอบจากหน้าเว็บ",
@@ -646,14 +656,14 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     // Login via JSON /api/auth/login
     const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
       body: JSON.stringify({ token: "wrong" }),
     });
     expect(badLogin.status).toBe(401);
 
     const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
       body: JSON.stringify({ token: authToken }),
     });
     expect(loginRes.status).toBe(200);
@@ -759,7 +769,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
     // Logout clears cookie
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
       method: "POST",
-      headers: { Cookie: cookie },
+      headers: { Cookie: cookie, Origin: baseUrl },
     });
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
@@ -773,6 +783,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       method: "POST",
       headers: {
         Cookie: cookie,
+        Origin: baseUrl,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -820,6 +831,7 @@ describe("StudyOS Phase 4 — Thin Mobile-First Web Dashboard", () => {
       method: "POST",
       headers: {
         Cookie: cookie,
+        Origin: baseUrl,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ dedupe_key: geminiAlert!.action_id }),

@@ -70,6 +70,7 @@ export async function apiPost<T = Record<string, unknown>>(
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      "X-Requested-With": "XMLHttpRequest",
     },
     body: JSON.stringify(body),
   });
@@ -86,6 +87,7 @@ export async function apiPatch<T = Record<string, unknown>>(
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      "X-Requested-With": "XMLHttpRequest",
     },
     body: JSON.stringify(body),
   });

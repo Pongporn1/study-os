@@ -38,7 +38,7 @@ describe("StudyOS Workspace, Team Members, AI Agents Studio & Upload Ingest API"
   async function loginCookie(): Promise<string> {
     const res = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
       body: JSON.stringify({ token: authToken }),
     });
     expect(res.status).toBe(200);
@@ -62,7 +62,7 @@ describe("StudyOS Workspace, Team Members, AI Agents Studio & Upload Ingest API"
     // 2. PATCH /api/workspace/profile -> switch to Organization mode
     const profRes = await fetch(`${baseUrl}/api/workspace/profile`, {
       method: "PATCH",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({
         display_name: "Ball CPE",
         workspace_name: "CMU Software Lab",
@@ -81,7 +81,7 @@ describe("StudyOS Workspace, Team Members, AI Agents Studio & Upload Ingest API"
     // 3. POST /api/workspace/members -> add collaborator + delete
     const memRes = await fetch(`${baseUrl}/api/workspace/members`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({
         name: "ก้องภพ",
         email: "khongpop@cmu.ac.th",
@@ -99,7 +99,7 @@ describe("StudyOS Workspace, Team Members, AI Agents Studio & Upload Ingest API"
     // 4. POST /api/agents -> create custom org agent + run it into Agent Feed + delete
     const createAgentRes = await fetch(`${baseUrl}/api/agents`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify({
         name: "Sprint QA Reviewer",
         short_name: "QA Bot",
@@ -124,7 +124,7 @@ describe("StudyOS Workspace, Team Members, AI Agents Studio & Upload Ingest API"
       `${baseUrl}/api/agents/${encodeURIComponent(agentJson.agent.id)}/run`,
       {
         method: "POST",
-        headers: { Cookie: cookie, "Content-Type": "application/json" },
+        headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
         body: JSON.stringify({ message: "เช็คสปรินต์เรียบร้อย งานครบกำหนด 0 รายการ" }),
       },
     );
@@ -135,13 +135,13 @@ describe("StudyOS Workspace, Team Members, AI Agents Studio & Upload Ingest API"
     // Delete custom agent & member
     const delAgent = await fetch(
       `${baseUrl}/api/agents/${encodeURIComponent(agentJson.agent.id)}/delete`,
-      { method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: "{}" },
+      { method: "POST", headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" }, body: "{}" },
     );
     expect(delAgent.status).toBe(200);
 
     const delMem = await fetch(
       `${baseUrl}/api/workspace/members/${encodeURIComponent(memJson.member.id)}/delete`,
-      { method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: "{}" },
+      { method: "POST", headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" }, body: "{}" },
     );
     expect(delMem.status).toBe(200);
   });
@@ -167,7 +167,7 @@ describe("StudyOS Workspace, Team Members, AI Agents Studio & Upload Ingest API"
 
     const res = await fetch(`${baseUrl}/api/ingest/upload`, {
       method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      headers: { Cookie: cookie, Origin: baseUrl, "Content-Type": "application/json" },
       body: JSON.stringify(uploadPayload),
     });
     expect(res.status).toBe(201);
